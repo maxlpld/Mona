@@ -345,7 +345,7 @@ export class SettingsView {
     const slicer = h('input', { type: 'text', value: c.slicer_path || '', placeholder: 'found by itself', onchange: () => this.save({ slicer_path: slicer.value.trim() }) });
     p.append(h('div', { class: 'section' }, h('h2', {}, '3D printing'),
       toggle('Ask before Mona prints', c.print_ask !== false, (v) => this.save({ print_ask: v }), 'A print Mona starts, continues or stops waits for your tap on its card.'),
-      h('label', { class: 'field' }, h('span', {}, 'Slicer'), slicer, h('small', {}, 'OrcaSlicer or Bambu Studio on the computer where Mona runs: the program, or its unpacked folder. Empty: found by itself, or installed on the Printers page.')),
+      h('label', { class: 'field' }, h('span', {}, 'Slicer'), slicer, h('small', {}, 'Your own slicer on the computer where Mona runs: the program, or its unpacked folder. Empty: found by itself, or installed on the Printers page.')),
       h('div', { class: 'row' }, button('Open the Printers page', { icon: 'printer3d', onclick: () => { location.hash = '#/workshop/printers'; } }))));
   }
 

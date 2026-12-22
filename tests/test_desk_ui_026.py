@@ -242,3 +242,14 @@ def test_what_mona_does_is_shown_live_and_kept_folded(page, served):  # noqa: F8
     page.click('.msg.assistant .steps-head')
     assert 'Building the 3D model' in page.inner_text('.msg.assistant .steps-list')
     assert not page.errors, page.errors
+
+
+def test_the_interface_names_no_other_product():
+    """0.26.1: the pages say "printer account" and "the slicer", not whose they are."""
+    import re
+    from pathlib import Path
+    from agent_hub import settings_layout
+    web = Path(__file__).resolve().parents[1] / 'src' / 'agent_hub' / 'web' / 'src' / 'js'
+    for f in web.glob('*.js'):
+        assert not re.search(r'bambu|orca', f.read_text(encoding='utf8'), re.I), f.name
+    assert not re.search(r'bambu|orca', json.dumps(settings_layout.SETTINGS), re.I)

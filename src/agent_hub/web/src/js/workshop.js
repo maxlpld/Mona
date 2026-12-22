@@ -82,18 +82,18 @@ export class WorkshopView {
     const ins = s.installing;
     const run = (file = '') => api.post('/api/v1/slicer/install', { file }).then(again, (e) => toast(e.message, 'error'));
     if (ins && ins.state === 'running') {
-      put(box, h('h2', {}, 'Slicer'), h('p', { role: 'status' }, `Installing OrcaSlicer… ${ins.percent || 0} %`), h('div', { class: 'update-track' }, h('div', { class: 'update-fill', style: { width: (ins.percent || 2) + '%' } })));
+      put(box, h('h2', {}, 'Slicer'), h('p', { role: 'status' }, `Installing the slicer… ${ins.percent || 0} %`), h('div', { class: 'update-track' }, h('div', { class: 'update-fill', style: { width: (ins.percent || 2) + '%' } })));
       again(); return;
     }
     if (s.ready) {
-      put(box, h('h2', {}, 'Slicer'), h('p', {}, icon('check'), ` ${s.name} is ready${s.where && s.where !== 'here' ? ` (in ${s.where})` : ''}.`),
+      put(box, h('h2', {}, 'Slicer'), h('p', {}, icon('check'), ` The slicer is ready${s.where && s.where !== 'here' ? ` (in ${s.where})` : ''}.`),
         s.missing.length ? h('div', { class: 'print-note bad' }, icon('warning'), h('div', {}, 'It needs a few system libraries on that computer. In a terminal there: ', h('code', {}, `sudo apt install ${s.packages.join(' ') || s.missing.join(' ')}`), ' — with Docker, take the new docker-compose.yml and build again.')) : null);
       return;
     }
-    put(box, h('h2', {}, 'Slicer'), h('p', {}, 'To turn models into prints, Mona uses OrcaSlicer (free, open source) with the settings made for each printer. It runs on the computer where Mona runs.'),
+    put(box, h('h2', {}, 'Slicer'), h('p', {}, 'To turn models into prints, Mona uses a free, open source slicer with the settings made for each printer. It runs on the computer where Mona runs.'),
       ins && ins.state === 'failed' ? h('p', { class: 'cad-warn' }, ins.error) : null,
-      h('div', { class: 'row' }, button('Install OrcaSlicer', { kind: 'primary', icon: 'download', onclick: () => run() }), (s.appimages || []).map((f) => button('Use ' + f.split('/').pop(), { icon: 'file-archive', onclick: () => run(f) }))),
-      h('p', { class: 'muted small-text' }, 'About 130 MB from the project’s own releases. Already have it, or Bambu Studio? Give its place in Settings › General › 3D printing.'));
+      h('div', { class: 'row' }, button('Install the slicer', { kind: 'primary', icon: 'download', onclick: () => run() }), (s.appimages || []).map((f) => button('Use the one already downloaded', { icon: 'file-archive', title: f, onclick: () => run(f) }))),
+      h('p', { class: 'muted small-text' }, 'About 130 MB from the project’s own releases. Have your own already? Give its place in Settings › General › 3D printing.'));
     this.inApp(box);
   }
 
@@ -106,7 +106,7 @@ export class WorkshopView {
     if (!box.isConnected) return;
     const row = h('div', { class: 'print-note' }, icon('laptop'));
     const busy = st.installing && st.installing.state === 'running';
-    row.append(h('div', { class: 'grow' }, busy ? `Installing on this computer… ${st.installing.percent || 0} %` : st.name ? `${st.name} is on this computer: Mona uses it while this window is open.` : 'Mona runs on a server. The slicer can also live on this computer: this window then slices for it.',
+    row.append(h('div', { class: 'grow' }, busy ? `Installing on this computer… ${st.installing.percent || 0} %` : st.name ? 'The slicer on this computer is used while this window is open.' : 'Mona runs on a server. The slicer can also live on this computer: this window then slices for it.',
       st.installing && st.installing.state === 'failed' ? h('p', { class: 'cad-warn' }, st.installing.error) : null));
     if (!st.name && !busy && st.can_install) row.append(button('Install on this computer', { kind: 'small', onclick: async () => { await call('installSlicerHere'); this.slicer(box, (await api.get('/api/v1/printers')).slicer); } }));
     box.append(row);

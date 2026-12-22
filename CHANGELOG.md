@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.1 — No other names in the Workshop
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- The Printers page, its set-up windows and the settings no longer name other products: *Printer account*, *Install the
+  slicer*. What they do is unchanged; the guide ([docs/WORKSHOP.md](docs/WORKSHOP.md)) says which ones work.
+
 ## 0.26.0 — The Workshop: 3D models with live sliders, your printers, live apps, a terminal and boards beside the chat
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

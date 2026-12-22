@@ -66,8 +66,8 @@ export class PrintersPane {
     for (const [id, c] of [...this.cams]) if (!printers.some((p) => p.id === id && p.camera && p.online)) { c.stop(); this.cams.delete(id); }
     if (!printers.length) {
       put(this.root, h('div', { class: 'desk-empty' }, icon('printer3d'), h('h2', {}, 'Connect your printers'),
-        h('p', {}, 'Each printer on your network, or all printers of an account at once. Several accounts are fine.'),
-        h('div', { class: 'row' }, button('Printer on my network', { kind: 'primary', icon: 'plus', onclick: () => this.addLan() }), button('Bambu Lab account', { icon: 'user', onclick: () => this.addAccount() }))));
+        h('p', {}, 'Each printer on your network, or all printers of an account with their maker at once. Several accounts are fine.'),
+        h('div', { class: 'row' }, button('Printer on my network', { kind: 'primary', icon: 'plus', onclick: () => this.addLan() }), button('Printer account', { icon: 'user', onclick: () => this.addAccount() }))));
       return;
     }
     const multi = new Set(printers.map((p) => p.account || '')).size > 1 && accounts.length > 0;
@@ -112,7 +112,7 @@ export class PrintersPane {
 
   // ------------------------------------------------------------ setting up
   connectMenu(anchor) {
-    menu(anchor, [{ label: 'Printer on my network…', icon: 'printer3d', onclick: () => this.addLan() }, { label: 'Bambu Lab account…', icon: 'user', onclick: () => this.addAccount() },
+    menu(anchor, [{ label: 'Printer on my network…', icon: 'printer3d', onclick: () => this.addLan() }, { label: 'Printer account…', icon: 'user', onclick: () => this.addAccount() },
       ...(this.data.accounts.length ? ['-', ...this.data.accounts.map((a) => ({ label: `${a.email}: look for new printers`, icon: 'refresh', onclick: async () => { try { const r = await api.post(`/api/v1/printers/accounts/${a.id}/refresh`); toast(r.added ? `${r.added} new printer${r.added > 1 ? 's' : ''}` : 'No new printer'); } catch (e) { toast(e.message, 'error'); } } })),
         ...this.data.accounts.map((a) => ({ label: `Sign out ${a.email}`, icon: 'trash', danger: true, onclick: async () => { if (await confirmDialog('Sign out this account?', `The printers that Mona only knows through ${a.email} leave the list.`, 'Sign out', 'danger')) await api.del(`/api/v1/printers/accounts/${a.id}`); } }))] : [])]);
   }
@@ -177,9 +177,9 @@ export class PrintersPane {
       say('Asking for a code…');
       try { await api.post('/api/v1/printers/accounts/code', { email: email.value, region: region.value }); sent = true; second.hidden = false; go.querySelector('span:last-child').textContent = 'Sign in'; say('The code is in your e-mail.'); code.focus(); } catch (e) { say(e.message, true); }
     } });
-    const box = h('div', { class: 'form' }, h('p', { class: 'muted small-text' }, 'Mona never asks for the password: Bambu Lab sends a code to the e-mail address. Add as many accounts as you like, one after the other.'), field('E-mail of the account', email), field('Region', region), second,
+    const box = h('div', { class: 'form' }, h('p', { class: 'muted small-text' }, 'Mona never asks for the password: the maker of your printers sends a code to the e-mail address of the account. Add as many accounts as you like, one after the other.'), field('E-mail of the account', email), field('Region', region), second,
       h('details', { class: 'printer-help' }, h('summary', {}, icon('key'), 'Use an access token instead'), field('Token', token), button('Sign in with the token', { kind: 'small', onclick: () => add({ token: token.value }) })),
       h('p', { class: 'muted small-text' }, 'Through an account, Mona can watch the printers from anywhere. Their camera and controls need the address and the access code.'), status, h('div', { class: 'print-foot' }, h('span', { class: 'grow' }), go));
-    dialog('Bambu Lab account', box, []);
+    dialog('Printer account', box, []);
   }
 }
