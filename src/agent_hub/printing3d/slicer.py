@@ -357,6 +357,74 @@ def _pct(v) -> str:
     return f'{max(0, min(100, int(float(v))))}%'
 
 
+def readable(file, folder: Path, i: int) -> str:
+    """The slicer takes a binary .stl for a text one when none of the bytes after its header is above 127, which happens
+    with sizes like 10 × 10 × 8. The first normal (not used: it works them out itself) then says it is binary."""
+    p = Path(file).resolve()
+    data = p.read_bytes()
+    if len(data) < 134 or len(data) != 84 + 50 * int.from_bytes(data[80:84], 'little') or max(data[80:208]) > 127:
+        return str(p)
+    out = folder / f'part{i + 1}.stl'
+    out.write_bytes(data[:84] + b'\0\0\0\x80' * 3 + data[96:])
+    return str(out.resolve())
+
+
+def extent(files) -> tuple[float, float, float, float]:
+    """x0, y0, x1, y1 of binary .stl files together."""
+    import struct
+    x0 = y0 = float('inf')
+    x1 = y1 = float('-inf')
+    for f in files:
+        for t in struct.iter_unpack('<12fH', Path(f).read_bytes()[84:]):
+            x0, x1 = min(x0, t[3], t[6], t[9]), max(x1, t[3], t[6], t[9])
+            y0, y1 = min(y0, t[4], t[7], t[10]), max(y1, t[4], t[7], t[10])
+    return x0, y0, x1, y1
+
+
+def tower_of(gcode: Path) -> tuple[float, float] | None:
+    """The real width and depth of the tower for changing colours in a G-code (its place is the front left corner)."""
+    inside, x, y, ends, place = False, 0.0, 0.0, [0.0, 0.0], {}
+    try:
+        with open(gcode, encoding='utf8', errors='replace') as f:
+            for line in f:
+                if line.startswith('; FEATURE:'):
+                    inside = 'Prime tower' in line
+                elif inside and line.startswith('G1') and ' E' in line:
+                    m = re.search(r' X([-\d.]+) Y([-\d.]+)', line)
+                    if m:
+                        ends = [max(ends[0], float(m.group(1))), max(ends[1], float(m.group(2)))]
+                elif line.startswith('; wipe_tower_'):
+                    m = re.match(r'; wipe_tower_([xy]) = ([-\d.]+)', line)
+                    if m:
+                        place[m.group(1)] = float(m.group(2))
+    except OSError:
+        return None
+    w, d = ends[0] - place.get('x', 1e9), ends[1] - place.get('y', 1e9)
+    return (w, d) if w > 0 and d > 0 else None
+
+
+def layout(machine: dict, size: tuple[float, float], n: int, tower: tuple[float, float], gap: float) -> tuple[list, tuple]:
+    """Places for ``n`` copies of a model of this size and for the tower: ([front left corners], tower corner)."""
+    def corners(key):
+        return [tuple(float(v) for v in p.split('x')) for p in machine.get(key) or [] if re.fullmatch(r'[-\d.]+x[-\d.]+', p)]
+    bed, no = corners('printable_area'), corners('bed_exclude_area')
+    bx0, by0, bx1, by1 = min(p[0] for p in bed), min(p[1] for p in bed), max(p[0] for p in bed), max(p[1] for p in bed)
+    front = max([p[1] for p in no], default=by0) if len(no) > 2 and max(p[1] for p in no) < (by0 + by1) / 2 else by0
+    tx, ty = bx0 + 14, by1 - tower[1] - 10                             # behind on the left; its foot sticks out a little around it
+    w, d = size
+    for x0, y0, x1, y1 in ((tx + tower[0] + 10, by0 + 4, bx1 - 4, by1 - 4), (bx0 + 4, front + 2, bx1 - 4, ty - 12)):       # beside it, or before it
+        cols, rows = int((x1 - x0 + gap) // (w + gap)), int((y1 - y0 + gap) // (d + gap))
+        if cols < 1 or rows < 1 or cols * rows < n:
+            continue
+        cols = min(cols, n)
+        while cols > 1 and -(-n // (cols - 1)) <= rows and (cols - 1) * (w + gap) >= -(-n // (cols - 1)) * (d + gap):
+            cols -= 1                                                    # rather a block than one long row
+        rows = -(-n // cols)
+        ox, oy = (x0 + x1 - cols * (w + gap) + gap) / 2, (y0 + y1 - rows * (d + gap) + gap) / 2
+        return [(ox + (i % cols) * (w + gap), oy + (i // cols) * (d + gap)) for i in range(n)], (tx, ty)
+    raise SliceError('the model and the tower that printers make when they change colours do not fit on the plate together: fewer copies, a smaller model or one colour')
+
+
 def write_job(job: dict, presets: Presets, folder: Path) -> dict:
     """The slicer's input files for a job: {machine, process, filaments: [...], assemble, names}"""
     machine = presets.machine(job['printer'], str(job.get('nozzle') or '0.4'))
@@ -393,14 +461,24 @@ def write_job(job: dict, presets: Presets, folder: Path) -> dict:
         files.append(path)
     n = max(1, min(50, int(job.get('copies') or 1)))
     lift = -float(job.get('min_z') or 0)
-    objects = [{'path': str(Path(x['file']).resolve()), 'count': n, 'filaments': [int(x['filament'])], 'assemble_index': list(range(1, n + 1)),
-                'pos_x': [0.0], 'pos_y': [0.0], 'pos_z': [lift]} for x in job['parts']]
-    (folder / 'assemble.json').write_text(json.dumps({'plates': [{'plate_name': '', 'need_arrange': True, 'objects': objects}]}), encoding='utf8')
+    paths = [readable(x['file'], folder, i) for i, x in enumerate(job['parts'])]
+    # (a copy is made of the first one where it already stands: its numbers are added to those of the first)
+    objects = [{'path': path, 'count': n, 'filaments': [int(x['filament'])], 'assemble_index': list(range(1, n + 1)),
+                'pos_x': [0.0] * n, 'pos_y': [0.0] * n, 'pos_z': [lift] + [0.0] * (n - 1)} for path, x in zip(paths, job['parts'])]
+    if job.get('tower'):                                              # the slicer's own places did not work: Mona's
+        b = extent(paths)
+        spots, at = layout(m, (b[2] - b[0], b[3] - b[1]), n, job['tower'], 14 if job.get('brim') or job.get('supports') else 7)
+        first = spots[0]
+        for o in objects:
+            o.update(pos_x=[round(first[0] - b[0], 3)] + [round(x - first[0], 3) for x, _ in spots[1:]], pos_y=[round(first[1] - b[1], 3)] + [round(y - first[1], 3) for _, y in spots[1:]])
+        p.update(wipe_tower_x=[f'{at[0]:.2f}'], wipe_tower_y=[f'{at[1]:.2f}'])
+        (folder / 'process.json').write_text(json.dumps(p), encoding='utf8')
+    (folder / 'assemble.json').write_text(json.dumps({'plates': [{'plate_name': '', 'need_arrange': not job.get('tower'), 'objects': objects}]}), encoding='utf8')
     # what to load: the parts as they stand to each other — or, for a single part, the slicer may turn it (it refuses that
     # for parts that belong together)
     if job.get('orient') and len(job['parts']) == 1:
         load = ['--arrange', '1', '--orient', '1', '--ensure-on-bed', '--load-filament-ids', str(int(job['parts'][0]['filament'])), '--clone-objects', str(n),
-                str(Path(job['parts'][0]['file']).resolve())]
+                paths[0]]
     else:
         load = ['--load-assemble-list', str(folder / 'assemble.json')]
     return {'machine': machine, 'process': process, 'filaments': names, 'files': files, 'load': load}
@@ -458,6 +536,11 @@ def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 18
         lib = re.search(r'error while loading shared libraries: (\S+?):|version `(GLIBC_[\d.]+)', text)
         if lib:
             why = f'a system library is missing: {lib.group(1) or lib.group(2)}'
+        if 'unprintable area' in why:
+            tower = tower_of(out / 'plate_1.gcode') if len(job['parts']) > 1 and not job.get('tower') else None
+            if tower:                                                # it put its tower over the edge of the plate: once more, with Mona's places
+                return run(slicer, dict(job, tower=tower), folder, on_line, timeout, holder)
+            why = 'a part of the print would be outside the plate: fewer copies, or a smaller model'
         if 'not compatible with the plate' in why:
             why = 'this filament does not go on this plate: choose another plate'
         raise SliceError(why if why and why.lower() != 'success.' else 'the slicer stopped: ' + (tail[-1][:300] if tail else f'code {code}'))

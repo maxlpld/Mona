@@ -339,7 +339,7 @@ def test_a_model_is_sliced_and_printed_in_the_right_colours(workshop, tmp_path):
     assert seen['machine']['machine_start_gcode'] == 'G28 ; start' and seen['machine']['printable_area'][1] == '256x0' and seen['machine']['inherits'] == ''
     assert [f['name'] for f in seen['filaments']] == ['Matte PLA @P1S', 'Generic PLA'] and seen['filaments'][0]['filament_colour'] == ['#1C1C1E']
     objects = seen['assemble']['plates'][0]['objects']
-    assert [(o['filaments'], o['count'], o['assemble_index'], o['pos_z']) for o in objects] == [([1], 2, [1, 2], [3.0]), ([2], 2, [1, 2], [3.0])]            # lifted onto the plate, colours together
+    assert [(o['filaments'], o['count'], o['assemble_index'], o['pos_z']) for o in objects] == [([1], 2, [1, 2], [3.0, 0.0]), ([2], 2, [1, 2], [3.0, 0.0])]            # lifted onto the plate (a copy starts where the first one stands), colours together
     # started: the file is on the printer, each colour comes from its slot
     r = api.post(f"{B}/printers/{a['id']}/print", {'slice': s['id']})
     assert r['started'] and r['mapping'] == [0, 1]

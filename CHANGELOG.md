@@ -27,7 +27,9 @@ supported by this release (README).
   makes a line, a rectangle or a circle; taps select several lines; *Stop the line* and *Close the shape* are buttons (they
   were keys only). On a tablet the sketch has the whole width, and *Done* is always in view.
 - **One way to start with Mona:** *Describe it to Mona* is gone from the Workshop, *Model with Mona* does the same.
-- Printing: warnings in plain words; a model of one colour is turned for the best print when asked; the answer says when a
+- Printing: parts of certain sizes (a block of 10 × 10 × 8 mm, for example) were refused by the slicer as unreadable;
+  they are sliced now. Where the slicer puts its tower for changing colours over the edge of the plate, Mona lays out the
+  parts and the tower herself. Copies of a model that does not stand at height zero stand on the plate. Warnings in plain words; a model of one colour is turned for the best print when asked; the answer says when a
   model of several colours was not turned.
 - Tests: `tests/test_fixes_0262.py`; on GitHub the Docker image is now built and has to slice a real model.
 

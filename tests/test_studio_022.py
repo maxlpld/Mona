@@ -424,6 +424,7 @@ def test_groups_layers_paths_and_a_studio_asset(hub):
         box = page.locator('.slide-stage .slide-page').bounding_box()
         page.click('.doc-ribbon >> text=Shape')
         page.click('.menu >> text=Draw point by point')
+        box = box or page.locator('.slide-stage .slide-page').bounding_box()      # (it was being drawn again at that moment)
         for x, y in ((0.1, 0.8), (0.2, 0.6), (0.3, 0.85)):
             page.mouse.click(box['x'] + box['width'] * x, box['y'] + box['height'] * y)
         page.keyboard.press('Enter')

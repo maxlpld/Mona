@@ -289,6 +289,31 @@ def test_the_slicer_from_the_command_line(tmp_path):
     assert r.returncode in (0, 1) and ('no slicer' in r.stdout or 'Slicer:' in r.stdout), r.stderr
 
 
+def test_a_part_whose_bytes_look_like_text_is_still_read(tmp_path):
+    from agent_hub.printing3d import slicer
+    slicer.cube(tmp_path / 'text.stl', 10, 8)
+    slicer.cube(tmp_path / 'plain.stl', 20, 4)
+    assert slicer.readable(tmp_path / 'plain.stl', tmp_path, 0) == str((tmp_path / 'plain.stl').resolve())
+    fixed = Path(slicer.readable(tmp_path / 'text.stl', tmp_path, 1)).read_bytes()
+    was = (tmp_path / 'text.stl').read_bytes()
+    assert max(was[80:208]) < 128 <= max(fixed[80:208]) and fixed[96:] == was[96:] and len(fixed) == len(was)
+
+
+def test_monas_own_places_on_the_plate():
+    from agent_hub.printing3d import slicer
+    bed = {'printable_area': ['0x0', '256x0', '256x256', '0x256'], 'bed_exclude_area': ['0x0', '18x0', '18x28', '0x28']}
+    for size, n, tower in (((40, 20), 1, (45, 40)), ((40, 20), 6, (45, 40)), ((200, 120), 1, (45, 60)), ((60, 60), 4, (50, 50))):
+        spots, at = slicer.layout(bed, size, n, tower, 7)
+        boxes = [(x, y, x + size[0], y + size[1]) for x, y in spots] + [(at[0], at[1], at[0] + tower[0], at[1] + tower[1]), (0, 0, 18, 28)]
+        assert len(spots) == n
+        for i, a in enumerate(boxes):
+            assert a[0] >= 0 and a[1] >= 0 and a[2] <= 256 and a[3] <= 256
+            for b in boxes[i + 1:]:
+                assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (size, n, a, b)
+    with pytest.raises(slicer.SliceError, match='do not fit'):
+        slicer.layout(bed, (240, 240), 1, (45, 40), 7)
+
+
 def test_presets_build_on_the_shared_library(tmp_path):
     from agent_hub.printing3d.slicer import Presets
     b, lib = tmp_path / 'BBL' / 'filament', tmp_path / 'OrcaFilamentLibrary' / 'filament' / 'x'
