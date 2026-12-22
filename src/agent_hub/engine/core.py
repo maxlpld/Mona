@@ -24,7 +24,7 @@ from .. import settings as hubsettings
 from ..agents.security import atomic_json
 from ..host import current as current_host
 from ..textsafe import merge_final, plain
-from .. import commands, mentions, usage_refresh
+from .. import commands, desk_tools, mentions, usage_refresh
 from ..limits import Limits, from_claude, from_codex, from_headers
 from ..store import Store
 from ..usage import Ledger
@@ -191,7 +191,7 @@ class Run(Owner):
                 'tool_approvals': [self._tool_card(t) for t in self.tool_approvals],
                 'route': dict(self.pending_route, kind='route') if self.pending_route else None,
                 'budget': dict(self.pending_budget, kind='budget') if self.pending_budget else None,
-                'cards': list(self.cards[-10:]), 'activity': list(self.turn.get('activity', []))[-10:],
+                'cards': list(self.cards[-10:]), 'steps': list(self.turn.get('steps', [])) if self.busy else [], 'started': self.turn.get('since', 0), 'activity': list(self.turn.get('activity', []))[-10:],
                 'backend': (self.backend_info or {}).get('key', ''), 'added': self.added_public()}
 
     # ---- 0.20: a message sent while the agent works joins the task instead of being refused
@@ -412,6 +412,8 @@ class Run(Owner):
             if not brainstorming and info['tools']:
                 extra += self.engine.research_setup().get('text', '')     # 0.12: Zotero and Consensus
                 extra += self.engine.notes_setup().get('text', '')        # 0.15: notes and their files
+                if info['kind'] in ('claude-code', 'codex'):
+                    extra += self.engine.desk.instructions(chat)            # 0.26: models, apps, terminal, board, printers
             if library_text:
                 extra += '\n' + library_text
             if not brainstorming:
@@ -455,9 +457,10 @@ class Run(Owner):
         if info['kind'] in ('claude-code', 'codex'):        # 0.12: research tools follow the settings each turn
             research = self.engine.research_setup()
             notes = self.engine.notes_setup()                       # 0.15: the mona-notes tools, always there
-            self.backend.research_args = (research.get('codex_args', []) + notes.get('codex_args', [])) \
+            desk = desk_tools.setup(self.chat_id)                   # 0.26: the mona-desk tools
+            self.backend.research_args = (research.get('codex_args', []) + notes.get('codex_args', []) + desk['codex_args']) \
                 if info['kind'] == 'codex' else []
-            self.backend.research_allowed = (research.get('allowed', []) + notes.get('allowed', [])) \
+            self.backend.research_allowed = (research.get('allowed', []) + notes.get('allowed', []) + desk['allowed']) \
                 if info['kind'] == 'claude-code' else []
             if info['kind'] == 'claude-code' and getattr(self.backend, 'mcp_config', ''):
                 self.engine.mcp_config(self.chat_id)
@@ -552,6 +555,9 @@ class Run(Owner):
         backend.settled.connect(self._settled)
         backend.model.connect(self._model)
         backend.activity.connect(self._activity)
+        if hasattr(backend, 'step'):                                    # 0.26: what it is doing, step by step
+            backend.step.connect(self._step)
+            backend.thought.connect(self._thought)
         backend.status.connect(lambda text: self.info(plain(text, 300)) if plain(text) else None)
         backend.stopped.connect(self._stopped)
         self.backend = backend
@@ -600,6 +606,60 @@ class Run(Owner):
         self.turn.setdefault('activity', []).append(text[:160])
         self.turn['activity'] = self.turn['activity'][-40:]
         self.publish('run.activity', text=text[:300])
+
+    # ---- 0.26: the steps of this turn (tools and thoughts), live and kept with the reply
+    MAX_STEPS = 300
+
+    def _step(self, s: dict):
+        steps = self.turn.setdefault('steps', [])
+        now = round(time.time(), 2)
+        if s.get('end'):
+            step = next((x for x in reversed(steps) if x['id'] == s.get('id') and 'took' not in x), None)
+            if step is None:
+                return
+            step.update(took=round(max(0.0, now - step['at']), 1), ok=bool(s.get('ok', True)))
+            if s.get('result'):
+                step['result'] = str(s['result'])
+        else:
+            if len(steps) >= self.MAX_STEPS:
+                return
+            step = {'id': str(s.get('id') or card_id()), 'at': now, **{k: s[k] for k in ('kind', 'title', 'detail', 'body') if s.get(k)}}
+            step['title'] = plain(step.get('title') or 'Working', 160)
+            for x in steps:                             # a thought ends when something is done
+                if x['kind'] == 'thought' and 'took' not in x:
+                    x['took'] = round(max(0.0, now - x['at']), 1)
+            steps.append(step)
+        self.publish('run.step', step=dict(step))
+
+    def _thought(self, part):
+        steps = self.turn.setdefault('steps', [])
+        last = steps[-1] if steps else None
+        if part is None or last is None or last['kind'] != 'thought' or 'took' in last:
+            if last is not None and last['kind'] == 'thought' and 'took' not in last:
+                last['took'] = round(max(0.0, time.time() - last['at']), 1)
+            if part is None:
+                return
+            if len(steps) >= self.MAX_STEPS:
+                return
+            last = {'id': card_id(), 'at': round(time.time(), 2), 'kind': 'thought', 'title': '', 'text': ''}
+            steps.append(last)
+        last['text'] = (last['text'] + part)[-8000:]
+        now = time.monotonic()
+        if now - getattr(self, '_thought_sent', 0) > 0.25:
+            self._thought_sent = now
+            self.publish('run.step', step=dict(last))
+
+    def _kept_steps(self) -> list[dict]:
+        """The steps kept with the reply: complete titles, results cut short."""
+        out = []
+        for s in self.turn.get('steps') or []:
+            s = dict(s)
+            for k, n in (('result', 1500), ('body', 3000), ('text', 2000)):
+                if len(s.get(k) or '') > n:
+                    s[k] = s[k][:n] + '\n…'
+            if s['kind'] != 'thought' or s.get('text', '').strip():
+                out.append(s)
+        return out
 
     def _usage(self, u: dict):
         total = self.turn.setdefault('usage', {})
@@ -650,6 +710,10 @@ class Run(Owner):
                 'connection': info.get('kind', ''), 'duration_s': duration,
                 'route': list(self.turn.get('route', []))[-6:], 'activity': list(self.turn.get('activity', []))[-20:],
                 'mode': 'brainstorm' if self.brainstorming else 'normal'}
+        steps = self._kept_steps()
+        if steps:
+            from ..agents.steps import summary
+            meta['steps'], meta['steps_title'] = steps, summary(steps)
         usage = dict(self.turn.get('usage') or {})
         if usage.get('input_tokens') or usage.get('output_tokens'):
             meta['usage'] = usage
@@ -678,6 +742,10 @@ class Run(Owner):
         elif self.error_text:
             message = self.engine.store.add_message(self.chat_id, 'note', 'Error: ' + self.error_text)
             self.publish('chat.message', message=message)
+        try:
+            self.engine.desk.turn_ended(self.engine.store.get_chat(self.chat_id) or {}, plain(self.turn.get('prompt', ''), 160))
+        except Exception:
+            pass
         try:
             self.engine.ledger.record(chat=self.chat_id, project=(chat or {}).get('project', ''), backend=key,
                                       group=usage_refresh.account_group(self.backend_info, meta['actual_model']),
@@ -869,7 +937,8 @@ class Run(Owner):
     def _card(self, request: dict) -> dict:
         return {'id': request['id'], 'title': request['title'], 'detail': request['detail'], 'tool': request['tool'],
                 'outbound': request.get('outbound', ''), 'chat': self.chat_id,
-                'rule': policy.rule_for(request['tool'], request['input']) if not request.get('outbound') else None,
+                'rule': policy.rule_for(request['tool'], request['input']) if not request.get('outbound') and not request.get('own') else None,
+                'note': request.get('note', ''), 'own': bool(request.get('own')),
                 'waiting': len(self.approvals)}
 
     def ask(self, tool: str, tool_input: dict, reply):
@@ -903,6 +972,15 @@ class Run(Owner):
             self.publish('approval.asked', card=self._card(request))
         self.engine.notify('approval', 'Agent Hub: approval needed', title, chat=self.chat_id)
 
+    def ask_own(self, key: str, title: str, detail: str, note: str, reply):
+        """0.26: a question of Mona's own (start this print?), always asked, never "Always allow"."""
+        request = {'id': card_id(), 'tool': key, 'input': {}, 'reply': reply, 'title': title, 'detail': detail, 'outbound': '', 'own': True, 'note': note}
+        self.approvals.append(request)
+        self.set_state('approval')
+        if len(self.approvals) == 1:
+            self.publish('approval.asked', card=self._card(request))
+        self.engine.notify('approval', 'Mona: ' + title, detail.split('\n')[0], chat=self.chat_id)
+
     def answer_approval(self, choice: str, card: str = '', device: str = '') -> bool:
         """'allow' · 'always' · 'deny' for the oldest waiting request (``card`` must match it when given)."""
         if not self.approvals or choice not in ('allow', 'always', 'deny'):
@@ -910,6 +988,8 @@ class Run(Owner):
         if card and self.approvals[0]['id'] != card:
             return False
         request = self.approvals.pop(0)
+        if request.get('own') and choice == 'always':
+            choice = 'allow'
         if choice == 'always' and not request.get('outbound'):
             rule = policy.rule_for(request['tool'], request['input'])
             if rule:
@@ -985,6 +1065,8 @@ class Engine:
             self.apps = shared_apps(self.root)       # 0.18: linked applications (SPM Studio)
             from ..documents.service import Documents
             self.documents = Documents(self)         # 0.18: LaTeX and presentations
+            from .desk import Desk
+            self.desk = Desk(self)                   # 0.26: the tabs beside a chat, terminals, boards, printers
             self._restore_runs()
             if detect:
                 self.refresh_backends()
@@ -1261,6 +1343,8 @@ class Engine:
         notes = self.notes_setup()
         if notes:                                    # 0.15: notes and their files
             servers[notes['name']] = notes['mcp']
+        desk = desk_tools.setup(chat_id)             # 0.26
+        servers[desk['name']] = desk['mcp']
         path.write_text(json.dumps({'mcpServers': servers}), encoding='utf8')
         try:
             path.chmod(0o600)
@@ -1481,6 +1565,11 @@ class Engine:
                 'queue': [r.chat_id for r, _ in self.queue]}
 
     def shutdown(self):
+        try:
+            self.desk.stop()
+        except Exception:
+            pass
+
         def stop():
             self.save_runs()
             for run in list(self.runs.values()):

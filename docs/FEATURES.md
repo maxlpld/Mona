@@ -285,7 +285,7 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 
 | Feature | Engine | Web | Native | Note |
 |---|---|---|---|---|
-| CAD page (sidebar › Create › CAD): start screen with every part and its picture; new part, from a sketch or photo, describe it to Mona, import | ✓ | ✓ | — | `<default folder>/CAD/<part>/model.json` |
+| CAD page (sidebar › Create › Workshop since 0.26): start screen with every part and its picture; new part, from a sketch or photo, describe it to Mona, import | ✓ | ✓ | — | `<default folder>/CAD/<part>/model.json` |
 | Parametric features: sketch (on a plane or a flat face, with an offset), extrude (distance, through all, both sides), revolve, hole (M1.6–M12 clearance / tap, counterbore, countersink), fillet, chamfer, shell, box, cylinder, sphere, linear and circular patterns, mirror, move, combine parts, loft, imported STEP / STL | n/a | ✓ | — | OpenCascade (replicad) in a worker on each device; results kept per feature |
 | Variables and formulas in every value (`wall * 2`, `3 mm`, `sqrt`, trigonometry in degrees); renaming a variable renames it everywhere | n/a | ✓ | — | |
 | Sketch editor: line chains, rectangle, circle, arc, slot, polygon, point, construction geometry; snapping with automatic coincident / horizontal / vertical; constraints (parallel, perpendicular, equal, tangent, concentric, midpoint, symmetric, fix …) and dimensions; degrees of freedom shown | n/a | ✓ | — | solver: damped Gauss–Newton; formulas stay formulas |
@@ -294,3 +294,21 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Export STEP, STL, OBJ (all parts or one), the part's .zip; saved through Mona's own Save | n/a | ✓ | — | |
 | Mona builds and changes parts: a chat bound to the part, a guide to the model (`CAD/README.md`), pictures of hand sketches attached and kept in `sketches/`, Mona checks her work in `build/status.json` and the views the page writes | ✓ | ✓ | — | |
 | Same part on the phone, the tablet, the laptop and the PC: changes from Mona and other devices appear within seconds; edits made offline are sent later | ✓ | ✓ | — | |
+
+## 0.26: the desk beside a chat and the Workshop
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Panel beside a chat with tabs (3D models, live apps, boards, printers) and terminals below it; opened by Mona or with +, resizable, the same on every device | ✓ | ✓ | — | `chat.desk`; the `mona-desk` tools of Claude Code and Codex |
+| Shape models: `model.scad` with sliders, colours, reset, source, versions, export STL / 3MF; live rebuild in the page, checked by Mona on the engine (Node.js) | ✓ | ✓ | — | `<default folder>/CAD/<name>/model.scad`, `params.json` |
+| Exact parts (CAD) beside a chat, their variables as sliders | ✓ | ✓ | — | |
+| 3D files dropped into a chat or imported: STL, STEP, 3MF, OBJ, .scad | ✓ | ✓ | — | |
+| Workshop: Models (the CAD page) · Printers · Print files | ✓ | ✓ | — | |
+| Bambu Lab printers, several on the network and several accounts: status, camera, filaments, alerts, light, speed, pause, resume, stop, refresh | ✓ | ✓ | — | on the network: address and access code; accounts: a code by e-mail or a token, watching only |
+| Slicing with OrcaSlicer or Bambu Studio on the engine computer (found, or installed with one click) or in the desktop app connected to a server; a filament for each colour; time, grams, layers | ✓ | ✓ | — | not for printers with several nozzles |
+| Starting a print from the page, or by Mona after your tap | ✓ | ✓ | — | needs *LAN only* and *Developer mode* with current firmware |
+| Live apps beside a chat: reload on change, versions, saved state, errors to Mona | ✓ | ✓ | — | `<default folder>/Apps`; closed frame, no network |
+| Terminal beside a chat, read (and used) by Mona on request | ✓ | ✓ | — | devices that may use Code; Linux |
+| Boards: pen pressure, palm rejection, eraser, shapes, text, formulas, pictures, select and scale, undo; handwriting to notes and to-dos, sketches to 3D models | ✓ | ✓ | — | `<default folder>/Boards` |
+| Live steps with details and times, kept folded with each reply | ✓ | ✓ | — | Claude Code and Codex |
+| Notification when a print finishes, stops or pauses | ✓ | ✓ | — | Settings › General › Notifications |

@@ -9,6 +9,20 @@ _SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
         'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{d}</svg>')
 
 ICONS = {
+    # ---- 0.26: the desk beside a chat and the Workshop
+    'printer3d': '<path d="M4 4v16h16V4"/><path d="M4 4h16"/><path d="M4 9h16"/><path d="M10 9v2.2l2 1.8 2-1.8V9"/><path d="M8.5 20v-3.500h7V20"/>',
+    'board': '<rect x="3.5" y="4.5" width="17" height="12.5" rx="1.5"/><path d="M7 13.500c1.500-4 3-4 3.500-1.500s1.500 1 2.500-1 2-2 3.500-1.500"/><path d="M9 20l1.500-3M15 20l-1.500-3"/>',
+    'app-window': '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 8.500h17"/><path d="M6 6.500v.1M8.300 6.500v.1"/><path d="M10.500 11.500l4 2.500-4 2.500z"/>',
+    'desk-panel': '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M12.500 4.500v15"/><path d="M15 8.500h3M15 11.500h3"/>',
+    'pause': '<path d="M8.500 6v12M15.500 6v12"/>',
+    'light': '<path d="M9 16.500c0-2-2.500-3-2.500-6a5.500 5.500 0 0 1 11 0c0 3-2.500 4-2.500 6z"/><path d="M9.500 19.500h5"/>',
+    'eraser': '<path d="M9 19.500 4.500 15a1.500 1.500 0 0 1 0-2l8-8a1.500 1.500 0 0 1 2 0l5 5a1.500 1.500 0 0 1 0 2L12 19.500z"/><path d="M8.500 9l6.500 6.500"/><path d="M8 19.500h12"/>',
+    'marker': '<path d="M9 13.500l6.500-9 4 3-6.500 9z"/><path d="M9 13.500l-1 4 3.500.5 1.500-1.500"/><path d="M4 20.500h8"/>',
+    'lasso': '<path d="M6 3.500l5 14 2-5.500 5.500-2z"/>',
+    'arrow-shape': '<path d="M5 19 18.500 5.500"/><path d="M11 5.500h7.500V13"/>',
+    'thought': '<path d="M12 4.500c4.400 0 8 2.700 8 6s-3.600 6-8 6c-.8 0-1.600-.1-2.300-.3L6 18.500l.7-3.300C5 14.100 4 12.400 4 10.500c0-3.300 3.600-6 8-6z"/>',
+    'nozzle': '<path d="M8 4h8v6l-3 4v2h-2v-2l-3-4z"/><path d="M8 19.500h8"/>',
+    'spool': '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.500"/><path d="M12 4v2.500M12 17.500V20M4 12h2.500M17.500 12H20"/>',
     # ---- 0.24: window buttons drawn inside the app (Linux), and the marks of the specialist agents
     'win-min': '<path d="M6 12.5h12"/>',
     'win-max': '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',

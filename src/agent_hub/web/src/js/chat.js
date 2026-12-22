@@ -9,6 +9,8 @@ import { Recorder } from './voice.js';
 import { providerColor, providerIcon } from './usage.js';
 import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './files.js';
 import { producedFiles, renderPreview, download, kindIcon } from './preview.js';
+import { Desk, MODEL_FILES } from './desk.js';
+import { LiveSteps, stepsOf } from './steps.js';
 
 export class ChatView {
   constructor(state, hooks) {
@@ -25,6 +27,7 @@ export class ChatView {
   // ------------------------------------------------------------ mounting
   async mount(container, chatId) {
     if (this.freePreview) { this.freePreview(); this.freePreview = null; }
+    this.away();
     this.container = container;
     this.chatId = chatId;
     this.chat = null;
@@ -40,7 +43,11 @@ export class ChatView {
     // 0.13: a file an agent made opens beside the chat to be read there
     this.previewEl = h('aside', { class: 'preview-pane', hidden: true, 'aria-label': 'File preview' });
     this.chatEl = h('div', { class: 'chat' }, top, this.messagesEl, this.composer);
-    container.append(h('div', { class: 'chat-split' }, this.chatEl, this.previewEl));
+    // 0.26: the desk: models, live apps, boards and printers on the right, terminals below the messages
+    this.deskSide = h('aside', { class: 'desk-side', hidden: true, 'aria-label': 'Beside the chat' });
+    this.deskBelow = h('aside', { class: 'desk-below', hidden: true, 'aria-label': 'Terminals' });
+    container.append(h('div', { class: 'chat-split' }, h('div', { class: 'chat-column' }, this.chatEl, this.deskBelow), this.deskSide, this.previewEl));
+    if (this.hooks.desk) this.desk = new Desk(this.state, this, this.deskSide, this.deskBelow, { changed: () => this.renderHeader() });
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
     let chat;
     let seen;
@@ -53,6 +60,7 @@ export class ChatView {
     if (this.chatId !== chatId || this.container !== container) return;      // another chat was opened meanwhile
     this.chat = chat;
     keepRun(this.state, chatId, this.chat.run, seen);
+    if (this.desk) this.desk.set(chat.desk);
     this.renderAll();
     if (!this.hooks.noAutoFocus) this.input.focus();     // 0.13: on the Code page the editor keeps the focus
     if (this.state.pendingAsk && this.state.pendingAsk.chat === chatId) {     // asked by the host application
@@ -69,6 +77,26 @@ export class ChatView {
     }
     if ((waiting || []).length) this.renderAttachments();
   }
+
+  // 0.26: another page or another chat opens: nothing beside this one keeps running
+  away() { if (this.desk) { this.desk.destroy(); this.desk = null; } if (this.live) { this.live.stop(); this.live = null; } }
+
+  // a chat to work in: this one, or a new one when none is open yet
+  async ensureChat() {
+    if (this.chatId) return this.chatId;
+    const chat = await api.post('/api/v1/chats', this.choices());
+    this.draft = null;
+    this.state.chats.unshift(chat);
+    this.chatId = this.state.chatId = chat.id;
+    history.replaceState(null, '', '#/chat/' + chat.id);
+    this.chat = await api.get(`/api/v1/chats/${chat.id}`);
+    this.renderAll();
+    this.hooks.refreshList();
+    return chat.id;
+  }
+
+  // asked from something beside the chat
+  askFrom(text, send = false, files = []) { if (files.length) this.addFiles(files); this.prefill(text, send); if (!send) this.input.setSelectionRange(text.length, text.length); }
 
   refresh() { if (this.chatId) this.reload(); }
 
@@ -88,6 +116,7 @@ export class ChatView {
     }
     this.chat = chat;
     keepRun(this.state, chatId, chat.run, seen);
+    if (this.desk && !this.desk.data.tabs.length && ((chat.desk || {}).tabs || []).length) this.desk.set(chat.desk);
     this.renderAll();
   }
 
@@ -112,6 +141,7 @@ export class ChatView {
 
   renderHeader() {
     const c = this.chat;
+    if (!c) return;
     const run = this.run;
     this.titleEl.textContent = c.title || 'New chat';
     this.titleEl.title = 'Double-click to rename';
@@ -131,7 +161,17 @@ export class ChatView {
     this.syncFull();                     // 0.12.1: the octopus (full access) sits in the message box, next to the microphone
     put(this.actionsEl,
       wt.branch && wt.path ? button('Review changes', { icon: 'merge', kind: 'small', onclick: () => this.review() }) : null,
+      this.desk ? button('Terminal', { icon: 'prompt', iconOnly: true, kind: 'ghost' + (this.desk.data.open && this.desk.data.tabs.some((t) => t.kind === 'terminal') ? ' active' : ''), title: 'Terminal', onclick: () => this.toggleTerminal() }) : null,
+      this.desk ? button('Beside the chat', { icon: 'desk-panel', iconOnly: true, kind: 'ghost desk-toggle' + (this.desk.data.open ? ' active' : ''), title: '3D models, boards, live apps, printers',
+        onclick: (e) => { if (this.desk.data.tabs.length) this.desk.toggle(); else this.desk.addMenu(e.currentTarget); } }) : null,
       button('More', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.chatMenu(e.currentTarget) }));
+  }
+
+  toggleTerminal() {
+    const d = this.desk, t = d.data.tabs.find((x) => x.kind === 'terminal');
+    if (!t) d.terminal();
+    else if (d.data.open && (d.place(t) === 'below' || d.data.active === t.id)) d.toggle(false);
+    else { d.front(t); d.render(); d.save(); this.renderHeader(); }
   }
 
   chatMenu(anchor) {
@@ -164,8 +204,9 @@ export class ChatView {
         h('p', {}, this.chat.mode === 'brainstorm' ? 'Plan the work together; nothing is executed until you start it.'
           : 'Ask anything. Agents ask before acting outside the allowed folders, and always before sending anything away.'),
         h('div', { class: 'suggest' }, ['Plan my day from the calendar and to-do', 'Summarise my unread e-mail',
-          'Review the changes in this project', 'Find two free hours this week for writing'].map((t) =>
-          h('button', { type: 'button', onclick: () => { this.input.value = t; this.input.focus(); } }, t)))));
+          'Review the changes in this project', 'Find two free hours this week for writing', ...(this.desk ? ['Make a 3D model of a phone stand', 'Build a small timer app'] : [])].map((t) =>
+          h('button', { type: 'button', onclick: () => { this.input.value = t; this.input.focus(); this.autosize(); } }, t))),
+        this.desk ? h('div', { class: 'desk-quick' }, button('Board', { icon: 'board', kind: 'ghost', onclick: () => this.desk.pickBoard() }), button('Terminal', { icon: 'prompt', kind: 'ghost', onclick: () => this.desk.terminal() }), button('3D file', { icon: 'cube', kind: 'ghost', onclick: () => this.desk.addModelFile() }), button('Printers', { icon: 'printer3d', kind: 'ghost', onclick: () => this.desk.open('printers', '', '3D printers') })) : null));
     }
     for (const m of msgs) box.append(this.messageEl(m));
     box.append(this.liveEl, this.cardsEl);
@@ -214,7 +255,7 @@ export class ChatView {
       // 0.13: the files the agent made or changed in this turn: cards, the first ones readable right here
       const made = (m.files || []).length ? producedFiles(this.chatId, m.files, {
         inline: this.hooks.openFile ? 0 : 2, onOpen: (f, src) => this.openPreview(f, src) }) : null;
-      return h('div', { class: 'msg assistant' }, body, made, meta, extra);
+      return h('div', { class: 'msg assistant' }, stepsOf(m), body, made, meta, extra);        // 0.26: what was done, folded, above the reply
     }
     return h('div', { class: 'msg note' }, h('div', { class: 'body' }, m.content));
   }
@@ -254,17 +295,17 @@ export class ChatView {
   renderLive() {
     const run = this.run;
     clear(this.liveEl);
+    if (this.live && !['running', 'approval'].includes(run.state)) { this.live.stop(); this.live = null; }
     if (run.state === 'running' || (run.state === 'approval' && run.partial)) {
       const body = h('div', { class: 'body streaming' });
       body.innerHTML = markdown(requestNotes(run.partial || '')) || '';
-      body.append(h('span', { class: 'cursor' }));
+      if (run.partial) body.append(h('span', { class: 'cursor' }));
       const act = (run.activity || []).slice(-1)[0];
-      // 0.10: Mona thinks (the cat's loop), small, while the reply is prepared and written
-      const thinking = h('div', { class: 'mona-thinking', role: 'status' },
-        h('img', { src: 'img/mona-thinking.gif', alt: '', width: 34, height: 34 }),
-        h('span', {}, run.partial ? 'Mona is writing…' : act ? 'Mona is working…' : 'Mona is thinking…'));
-      this.liveEl.append(h('div', { class: 'msg assistant' }, thinking, body,
-        act ? h('div', { class: 'activity' }, icon('run'), act) : null,
+      // 0.10: Mona thinks (the cat's loop, steps.js) while the reply is prepared and written · 0.26: with what she does right now, for how long, and every step behind the arrow
+      if (!this.live) { this.live = new LiveSteps(); this.live.el.addEventListener('click', () => this.scrollDown()); }
+      this.live.update(run);
+      this.liveEl.append(h('div', { class: 'msg assistant' }, this.live.el, body,
+        act && !(run.steps || []).length ? h('div', { class: 'activity' }, icon('run'), act) : null,
         run.info ? h('div', { class: 'meta' }, run.info) : null));
     } else if (run.state === 'queued') {
       this.liveEl.append(h('div', { class: 'msg note' }, h('div', { class: 'body' }, 'Waiting in the queue: ' + (run.info || 'the account is busy.'))));
@@ -310,6 +351,7 @@ export class ChatView {
     return card(outbound ? 'outbound' : 'warn', outbound ? 'export' : 'shield', a.title, h('div', {},
       outbound ? h('p', { class: 'card-note' }, `${a.outbound}: this sends something away on your behalf. It always ` +
         'asks, also with full access, and cannot be stored as “Always allow”.') : null,
+      a.note ? h('p', { class: 'card-note' }, a.note) : null,
       h('div', { class: 'card-detail' }, a.detail || a.tool),
       h('div', { class: 'card-actions' },
         button('Allow', { kind: 'primary', icon: 'check', title: 'Alt+Y', onclick: () => answer('allow') }),
@@ -501,10 +543,12 @@ export class ChatView {
   onEvent(e) {
     if (e.type === 'skill.approval') { this.pendingSkills[e.card.id] = e.card; if (this.chatId) this.renderCards(); }
     if (e.type === 'skill.answered') { delete this.pendingSkills[e.id]; if (this.chatId) this.renderCards(); }
+    if (this.desk) this.desk.onEvent(e);
     if (!this.chatId || e.chat !== this.chatId || !this.chat) return;
     const run = this.run;
     switch (e.type) {
       case 'run.delta': this.renderLive(); break;
+      case 'run.step': if (this.live && this.live.el.isConnected) { this.live.update(run); this.scrollDown(); } else this.renderLive(); break;      // 0.26
       case 'run.state': this.renderHeader(); this.renderLive(); this.syncComposer(); break;
       case 'run.info': case 'run.model': case 'run.activity': case 'run.added': this.renderLive(); this.renderHeader(); break;
       case 'chat.message':
@@ -685,15 +729,8 @@ export class ChatView {
     }
     const failed = this.attachments.filter((a) => a.status === 'error');
     if (failed.length) { toast(`${failed[0].name}: ${failed[0].error || 'could not be attached'} — remove it or attach it again.`, 'error'); return; }
-    if (!this.chatId) {
-      const chat = await api.post('/api/v1/chats', this.choices());
-      this.draft = null;
-      this.state.chats.unshift(chat);
-      this.chatId = chat.id;
-      history.replaceState(null, '', '#/chat/' + chat.id);
-      this.chat = await api.get(`/api/v1/chats/${chat.id}`);
-      this.renderAll();
-    }
+    await this.ensureChat();
+    if (this.desk) await this.desk.flush();                 // 0.26: Mona sees the board and the sliders as they are now
     const attachments = this.attachments.map((a) => (a.id ? { id: a.id, name: a.name } : a.text !== undefined ? { name: a.name, text: a.text } : null)).filter(Boolean);
     const body = { text, attachments, ...this.choices() };
     const context = this.hooks.context ? this.hooks.context() : '';      // 0.13: the Code page's open file
@@ -758,7 +795,11 @@ export class ChatView {
   }
 
   addFiles(list) {
-    for (const file of list || []) {
+    list = [...(list || [])];
+    // 0.26: a 3D file opens beside the chat, to be turned, changed and printed
+    const models = this.desk ? list.filter((f) => MODEL_FILES.test(f.name)) : [];
+    if (models.length) this.desk.importModels(models);
+    for (const file of list.filter((f) => !models.includes(f))) {
       const entry = { name: file.name, size: file.size, kind: kindOf(file.name), status: 'uploading', progress: 0 };
       this.attachments.push(entry);
       entry.promise = upload(file, (fr) => { entry.progress = fr; this.renderAttachments(); })
@@ -772,6 +813,10 @@ export class ChatView {
 
   // a file on the engine's computer (picked in the app window, or a pasted path)
   addPath(path, name = '', size = 0) {
+    if (this.desk && MODEL_FILES.test(path) && bridge()) {          // 0.26
+      call('readFile', path).then((b64) => { if (!b64) throw new Error('the file could not be read'); this.desk.importModels([new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name || String(path).split(/[\\/]/).pop())]); }).catch((e) => toast(e.message, 'error'));
+      return;
+    }
     const entry = { name: name || String(path).split(/[\\/]/).pop(), size, kind: kindOf(name || path), status: 'reading', path };
     this.attachments.push(entry);
     entry.promise = api.post('/api/v1/files/from-path', { path })

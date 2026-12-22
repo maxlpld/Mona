@@ -219,19 +219,21 @@ class Server:
                     print(f'{self.command} {path} {args[1] if len(args) > 1 else ""}', flush=True)
 
             def _send(self, status, body: bytes, ctype='application/json; charset=utf-8', headers=None):
+                headers = dict(headers or {})
                 self.send_response(status)
                 self.send_header('Content-Type', ctype)
                 self.send_header('Content-Length', str(len(body)))
-                self.send_header('Cache-Control', 'no-store' if ctype.startswith('application/json') else 'no-cache')
+                if 'Cache-Control' not in headers:
+                    self.send_header('Cache-Control', 'no-store' if ctype.startswith('application/json') else 'no-cache')
                 self.send_header('X-Content-Type-Options', 'nosniff')
                 self.send_header('Referrer-Policy', 'no-referrer')
-                if ctype.startswith('text/html'):
+                if ctype.startswith('text/html') and 'Content-Security-Policy' not in headers:
                     self.send_header('Content-Security-Policy',
                                      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;"
                                      " img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
                                      " connect-src 'self' ws: wss:; media-src 'self' blob:; frame-src 'self' blob:;"
                                      " object-src 'self' blob:; frame-ancestors 'none'")
-                for k, v in (headers or {}).items():
+                for k, v in headers.items():
                     self.send_header(k, v)
                 self.end_headers()
                 if self.command != 'HEAD':
@@ -269,10 +271,18 @@ class Server:
 
             def _dispatch(self, method):
                 try:
-                    if not self._guard():
-                        return
                     parts = urllib.parse.urlsplit(self.path)
                     path = parts.path
+                    if path.startswith('/preview/') and method == 'GET':       # 0.26: a live app, closed in its frame
+                        if not server.host_ok(self.headers.get('Host', '')):
+                            return self._error(421, 'unknown host name')
+                        try:
+                            data, ctype, extra = server.engine.desk.serve(urllib.parse.unquote(path))
+                        except (KeyError, OSError, ValueError):
+                            return self._error(404, 'not found')
+                        return self._send(200, data, ctype, extra)
+                    if not self._guard():
+                        return
                     if path == '/api/v1/stream' and self.headers.get('Upgrade', '').lower() == 'websocket':
                         return self._websocket()
                     if path == '/api/v1/session':

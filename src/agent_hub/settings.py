@@ -54,6 +54,10 @@ DEFAULTS = {
     'code_wrap': True,                     # long lines wrap at the window's edge
     'code_font_size': 13,
     'code_format_on_save': False,          # ruff/black for Python, tidy spacing for other files
+    # ---- 0.26: 3D printing
+    'print_ask': True,                     # a print Mona starts, continues or stops waits for a tap on its card
+    'slicer_path': '',                     # '' = found, or the one Mona installed
+    'push_print': True,                    # web push: a print finished, stopped or paused
     # ---- brainstorming
     'brainstorm_backend': '',              # '' = the chat's own model
     'brainstorm_research': False,          # bounded read-only research

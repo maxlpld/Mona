@@ -341,6 +341,12 @@ export class SettingsView {
       h('label', { class: 'field' }, h('span', {}, 'Search folders'), roots,
         h('small', {}, 'Where the assistant looks for a file you name. Empty: Downloads, Desktop, Documents, then your home folder. Key and password files are never read.')),
       h('div', { class: 'row' }, button('Save folders', { onclick: () => this.save({ file_search_roots: roots.value.split('\n').map((s) => s.trim()).filter(Boolean) }) }))));
+    // 0.26: 3D printing
+    const slicer = h('input', { type: 'text', value: c.slicer_path || '', placeholder: 'found by itself', onchange: () => this.save({ slicer_path: slicer.value.trim() }) });
+    p.append(h('div', { class: 'section' }, h('h2', {}, '3D printing'),
+      toggle('Ask before Mona prints', c.print_ask !== false, (v) => this.save({ print_ask: v }), 'A print Mona starts, continues or stops waits for your tap on its card.'),
+      h('label', { class: 'field' }, h('span', {}, 'Slicer'), slicer, h('small', {}, 'OrcaSlicer or Bambu Studio on the computer where Mona runs: the program, or its unpacked folder. Empty: found by itself, or installed on the Printers page.')),
+      h('div', { class: 'row' }, button('Open the Printers page', { icon: 'printer3d', onclick: () => { location.hash = '#/workshop/printers'; } }))));
   }
 
   sec_backup(p) {
@@ -1146,6 +1152,7 @@ export class SettingsView {
         toggle('Replies ready', c.push_run_finished, (v) => this.save({ push_run_finished: v }), 'Notify you when a reply is finished.'),
         toggle('Reminders', c.push_reminder, (v) => this.save({ push_reminder: v }), 'Calendar reminders and to-do deadlines.'),
         toggle('Meetings', c.push_meeting !== false, (v) => this.save({ push_meeting: v }), 'Phone notification before a meeting, with Join.'),
+        toggle('3D prints', c.push_print !== false, (v) => this.save({ push_print: v }), 'A print finished, stopped or paused.'),
         h('p', { class: 'muted small-text' }, 'Encrypted for your device; the push service cannot read it.')));
   }
 

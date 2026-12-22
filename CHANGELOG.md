@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.26.0 — The Workshop: 3D models with live sliders, your printers, live apps, a terminal and boards beside the chat
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **Beside the chat.** The new panel button (top right of a chat) opens 3D models, live apps, boards, terminals and your
+  printers next to the conversation, in tabs, the same on every device. Mona opens them when she makes something; you
+  open them with **+**. Drag the edge to resize; on the phone the panel takes the whole page, and its first button leads back.
+- **3D models while you talk.** Ask for a model and it appears beside the chat, in its colours, with **sliders** for its
+  sizes and options: move one and the model changes at once. *Reset*, *Reset all*, the source, versions (*‹ Version 2 ›*,
+  go back to one), export to STL and 3MF. Mona knows what you moved ("what did I change?"). These *shape models* are
+  small scripts in the OpenSCAD language, built by Mona's own interpreter on the Manifold kernel, in the page and on
+  the engine; exact parts (the CAD page of 0.25) open there too, their variables as sliders.
+- **Drop a 3D file into a chat** (STL, STEP, 3MF, OBJ, .scad): it opens beside it, ready to be changed and printed.
+- **The Workshop** (sidebar › Create) holds the models (the CAD page, with everything it had), **Printers** and **Print
+  files**.
+- **All your Bambu Lab printers on one page**, on the network and from several accounts at once: state, progress, layers,
+  time left, temperatures, camera, filaments, alerts; light, speed, pause, resume, stop. Accounts sign in with the code
+  that Bambu Lab sends by e-mail (Mona never asks for the password); access codes stay on the computer where Mona runs.
+  *What a printer allows:* with current firmware, control and starting prints need the printer on your network with
+  *LAN only mode* and *Developer mode*; through an account Mona watches only, without the camera. Mona says so on the card.
+- **Slice and print**, from a model (*Print…*) or by telling Mona: quality, infill, supports, brim, copies, plate, a loaded
+  filament for each colour, then the time and grams, then *Start*. OrcaSlicer does the slicing on the computer where
+  Mona runs (one click installs it) or in the desktop app of a computer connected to a server. A print that Mona starts,
+  continues or stops waits for your tap (Settings › General › 3D printing). Printers with several nozzles are watched
+  and controlled, not sliced for. A notification says when a print finishes, stops or pauses.
+- **Live apps.** Ask for a small program (a game, a simulation, a tool): it runs beside the chat, reloads as Mona changes
+  it, keeps its versions and what it saved, and its errors have *Ask Mona to fix it*. It runs in a closed frame, without
+  access to Mona, your files or the internet.
+- **A terminal** below the chat, on the computer where Mona runs. Mona reads it when you ask her about it, and can run a
+  command in it.
+- **Boards** (sidebar, or beside a chat): handwriting with pen pressure while your hand rests on the glass, highlighter,
+  shapes, text, formulas (`$…$`), pictures, on a sheet without edges; saved by itself, merged when two devices draw at
+  once. *To a note* and *To the to-do list* turn handwriting into text you check first; *To a 3D model* builds what you
+  sketched; or tell Mona in the chat.
+- **What Mona is doing, live.** Next to the cat: the current step, what she says about it, and a clock; the arrow shows
+  every step with its command, change or result. Above each finished reply the same list stays, folded (*Ran 2 scripts ·
+  5 steps*).
+- **Calmer to look at.** The sidebar scrolls as one, pages sit in two short columns, search is next to *New chat*, chats show
+  how old they are; replies have more air, and their model, tokens and time appear when you point at them.
+- For those who run Mona on a server: the Docker image has the libraries of the slicer and ffmpeg (cameras of the X and H
+  series); without Docker, the Printers page says what is missing.
+- Tests: `tests/test_desk_026.py`, `tests/test_desk_ui_026.py` (with a pretend printer and a pretend slicer).
+
 ## 0.25.0 — CAD: parts on every device, built with Mona
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

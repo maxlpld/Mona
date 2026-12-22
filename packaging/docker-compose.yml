@@ -34,6 +34,12 @@ services:
         RUN apt-get update && for pkg in fonts-inter fonts-crosextra-carlito fonts-crosextra-caladea; do \
               apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
             && rm -rf /var/lib/apt/lists/*
+        # 0.26: the Workshop: ffmpeg (cameras of the larger 3D printers) and the libraries of the slicer that Mona
+        # installs on the Printers page (each one optional)
+        RUN apt-get update && for pkg in ffmpeg libwebkit2gtk-4.1-0 libgtk-3-0 libgl1 libegl1 libopengl0 libglu1-mesa \
+              libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libmanette-0.2-0 libdbus-1-3 libfontconfig1; do \
+              apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
+            && rm -rf /var/lib/apt/lists/*
         RUN useradd --create-home --shell /bin/bash agenthub && python3 -m venv /opt/agent-hub
         # The doubled dollar signs hand the variable to Docker's build (a single one would be filled in by Compose
         # from the host's shell); pip needs the wheel's real file name.

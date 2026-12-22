@@ -118,6 +118,15 @@ class CliEvents:
 
     def _claude(self, e):
         typ = e.get('type')
+        # 0.26: the thoughts and the tools of the agent, as steps (a helper's own steps are left inside its step)
+        inner = bool(e.get('parent_tool_use_id'))
+        if typ == 'user' and not inner:
+            from .steps import result_text
+            parts = (e.get('message') or {}).get('content')
+            return [('step', {'id': str(p.get('tool_use_id') or ''), 'end': True, 'ok': not p.get('is_error'), 'result': result_text(p.get('content'))})
+                    for p in (parts if isinstance(parts, list) else []) if isinstance(p, dict) and p.get('type') == 'tool_result']
+        if inner:
+            return []
         if typ == 'rate_limit_event' and isinstance(e.get('rate_limit_info'), dict):
             return [('limits', {'group': 'anthropic', 'info': e['rate_limit_info'],
                                 'source': 'reported by Anthropic (Claude Code rate-limit event)'})]
@@ -132,12 +141,18 @@ class CliEvents:
             if ev.get('type') == 'content_block_delta' and delta.get('type') == 'text_delta':
                 self.streamed = True
                 return [('text', str(delta.get('text', '')))]
+            if ev.get('type') == 'content_block_delta' and delta.get('type') == 'thinking_delta' and delta.get('thinking'):
+                return [('thought', str(delta['thinking']))]
+            if ev.get('type') == 'content_block_start' and (ev.get('content_block') or {}).get('type') == 'thinking':
+                return [('thought', None)]                      # a new thought begins
             return []
         if typ == 'assistant':
             out = []
             for part in ((e.get('message') or {}).get('content') or []):
                 if part.get('type') == 'tool_use':
+                    from .steps import describe
                     out.append(('activity', 'Running tool: ' + str(part.get('name', 'tool'))))
+                    out.append(('step', {'id': str(part.get('id') or ''), **describe(part.get('name'), part.get('input'))}))
                 elif part.get('type') == 'text' and not self.streamed:
                     out.append(('text', str(part.get('text', ''))))
             if self.streamed:
@@ -174,6 +189,9 @@ class CliEvents:
         if typ in ('item.started', 'item.completed'):
             item = e.get('item') or {}
             kind = item.get('type') or item.get('item_type')
+            steps = self._codex_step(kind, item, typ == 'item.completed')
+            if steps is not None:
+                return steps
             if typ == 'item.completed' and kind in ('agent_message', 'assistant_message'):
                 text = str(item.get('text', ''))
                 piece = ('\n\n' + text) if self.streamed else text
@@ -202,6 +220,39 @@ class CliEvents:
         if typ == 'error':
             return [('error', str(e.get('message') or 'Codex error'))]
         return []
+
+
+def _codex_step(self, kind, item: dict, ended: bool):
+    """0.26: a Codex item as a step (None: not one of these, handled as before)."""
+    from .steps import describe, _cut
+    if kind == 'reasoning':
+        return [('thought', None), ('thought', str(item.get('text') or ''))] if ended and item.get('text') else []
+    names = {'command_execution': ('Bash', lambda: {'command': item.get('command')}), 'web_search': ('WebSearch', lambda: {'query': item.get('query')}),
+             'todo_list': ('TodoWrite', lambda: {'todos': item.get('items')}),
+             'mcp_tool_call': ('mcp__%s__%s' % (item.get('server'), item.get('tool')), lambda: item.get('arguments') if isinstance(item.get('arguments'), dict) else {}),
+             'file_change': ('Edit', lambda: {'file_path': ', '.join(str(c.get('path')) for c in item.get('changes') or [] if isinstance(c, dict))})}
+    if kind not in names:
+        return None
+    tool, args = names[kind]
+    sid = str(item.get('id') or '')
+    out = []
+    if not ended or kind in ('file_change', 'todo_list', 'web_search'):
+        out.append(('step', {'id': sid, **describe(tool, args())}))
+    if not ended and kind == 'command_execution':
+        out.insert(0, ('activity', 'Running tool: ' + str(item.get('command', 'command'))[:80]))
+    if ended:
+        text = item.get('aggregated_output') or item.get('output') or ''
+        if kind == 'mcp_tool_call':
+            from .steps import result_text
+            res = item.get('result') if isinstance(item.get('result'), dict) else {}
+            text = result_text(res.get('content')) or str((item.get('error') or {}).get('message') if isinstance(item.get('error'), dict) else item.get('error') or '')
+        out.append(('step', {'id': sid, 'end': True, 'ok': item.get('exit_code') in (None, 0) and item.get('status') not in ('failed', 'declined'), 'result': _cut(text)}))
+        if kind == 'file_change':
+            out.append(('log', 'Codex changed files'))
+    return out
+
+
+CliEvents._codex_step = _codex_step
 
 
 def codex_model(home=None) -> str:

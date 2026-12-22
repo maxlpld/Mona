@@ -110,6 +110,9 @@ SETTINGS = {
                                                                        'approval.'),
     'push_run_finished': ('general', 'Notifications', 'Replies ready', 'Notify you when a reply is finished.'),
     'push_reminder': ('general', 'Notifications', 'Reminders', 'Calendar reminders and to-do deadlines.'),
+    'push_print': ('general', 'Notifications', '3D prints', 'A print finished, stopped or paused.'),
+    'print_ask': ('general', '3D printing', 'Ask before Mona prints', 'A print Mona starts, continues or stops waits for your tap.'),
+    'slicer_path': ('general', '3D printing', 'Slicer', 'OrcaSlicer or Bambu Studio on the computer where Mona runs. Empty: found by itself.'),
     'push_meeting': ('general', 'Notifications', 'Meetings', 'Phone notification before a meeting, with Join.'),
     # ---- Models & usage (0.24: no Auto; the user picks the model, its version and its effort)
     'default_backend': ('routing', 'New chats', 'Model', 'The model new chats start with; change it in the message '

@@ -59,6 +59,10 @@ curl -fsSL https://github.com/maxlpld/Mona/releases/latest/download/install.sh |
 | **PDF** | Merge, split, extract, reorder, rotate, compress, protect or unlock PDFs, pictures to PDF, pages to pictures — no note needed. |
 | **Presentations** | Slides with LaTeX formulas, pictures, videos and shapes, themes, speaker notes, a full-screen slide show; export to PDF, .pptx and PNG. Mona builds slides with you. |
 | **Posters** | One project per conference: the **abstract** to submit, written on a page like a text document (styles, figures the text flows around, formulas, a page limit) and exported as PDF, .docx, .odt, LaTeX and more — and its **poster**, made from the abstract with one button. Templates for both, imported from the file a conference hands out. |
+| **Workshop** | 3D models you make by talking, with sliders that change them live, or drawn feature by feature (CAD); your Bambu Lab printers on one page (status, camera, filaments, pause, stop); slicing and printing. Set-up: [docs/WORKSHOP.md](docs/WORKSHOP.md). |
+| **Boards** | A sheet without edges for handwriting, sketches and formulas; Mona turns them into notes, to-dos or 3D models. |
+
+Beside every chat you can open a model, a small live app Mona wrote, a board, a terminal or your printers.
 
 Every page where you make something (Code, LaTeX, PDF, Notes, Presentations, Posters) opens on the same kind of
 start screen: the ways to start, then your projects as cards with a preview. New projects go to your default folder

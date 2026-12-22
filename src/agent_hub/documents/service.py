@@ -192,7 +192,7 @@ class Documents:
     def roots(self) -> list[Path]:
         conf = self.conf()
         return [settings.latex_root(conf), settings.slides_root(conf), settings.templates_root(conf),
-                settings.posters_root(conf)]
+                settings.posters_root(conf), *(settings.documents_home(conf) / n for n in ('CAD', 'Apps', 'Boards'))]      # 0.26
 
     def ensure(self) -> dict:
         return store.ensure(self.conf())

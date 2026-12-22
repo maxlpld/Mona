@@ -76,9 +76,12 @@ export class Viewer {
     };
     this.scene.background = this.colors.bg;
     this.drawHelpers();
-    for (const b of this.bodies) { b.mesh.material.color.copy(this.colors.part); b.lines.material.color.copy(this.colors.edge); }
+    for (const b of this.bodies) { this.paint(b.mesh.material, b.data.color); b.lines.material.color.copy(this.colors.edge); }
     this.render();
   }
+
+  // 0.26: a part keeps the colour its model gives it; without one it has the colour of the theme
+  paint(material, color) { if (color) material.color.set(color); else material.color.copy(this.colors.part); }
 
   drawHelpers(size = 100) {
     this.helperGroup.clear();
@@ -111,10 +114,11 @@ export class Viewer {
       const mat = new THREE.MeshStandardMaterial({ color: this.colors.part, metalness: 0.05, roughness: 0.72, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: this.clip ? [this.clip] : [] });
       const mesh = new THREE.Mesh(g, mat);
+      this.paint(mat, data.color);
       mesh.userData.body = data.name;
       const lg = new THREE.BufferGeometry();
       lg.setAttribute('position', new THREE.BufferAttribute(data.lines, 3));
-      const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: this.colors.edge, clippingPlanes: this.clip ? [this.clip] : [] }));
+      const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: this.colors.edge, transparent: !!data.color, opacity: data.color ? 0.22 : 1, clippingPlanes: this.clip ? [this.clip] : [] }));
       lines.userData.body = data.name;
       this.partGroup.add(mesh, lines);
       this.bodies.push({ name: data.name, mesh, lines, data, hidden: false });
@@ -389,6 +393,7 @@ export class Viewer {
       const project = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(this.camera); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height, v.z]; };
       for (const b of visible) {
         const L = b.data.lines;
+        if (!b.data.edges) continue;                          // 0.26: a shape model has no edges to pick
         for (let gi = 0; gi < b.data.edges.length; gi++) {
           const g = b.data.edges[gi];
           for (let i = g.start; i < g.start + g.count; i += 2) {
@@ -412,7 +417,7 @@ export class Viewer {
     if (want === 'edge' || !faceHit) return null;
     const body = visible.find((b) => b.mesh === faceHit.object);
     const tri = faceHit.faceIndex * 3;
-    const index = body.data.faces.findIndex((g) => tri >= g.start && tri < g.start + g.count);
+    const index = (body.data.faces || []).findIndex((g) => tri >= g.start && tri < g.start + g.count);
     const n = faceHit.face ? faceHit.face.normal.toArray() : [0, 0, 1];
     return { kind: 'face', body: body.name, index, point: faceHit.point.toArray(), normal: n };
   }

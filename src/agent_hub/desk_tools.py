@@ -1,0 +1,126 @@
+"""Mona's tools for the desk beside a chat (0.26): 3D models, live apps, the terminal, the board, 3D printers — an MCP
+server over stdio (``mona-desk``) that passes each call to the running engine. Every rule (what is allowed, what waits
+for the user's yes) is in the engine: ``agent_hub.engine.desk``.
+
+    python -m agent_hub.desk_tools --mcp --chat <chat id>
+"""
+from __future__ import annotations
+
+import json
+import sys
+
+SERVER = 'mona-desk'
+_P = {'type': 'string', 'description': 'Name of the printer (not needed when there is only one)'}
+_M = {'type': 'string', 'description': 'Name of the model (default: the one in front beside the chat)'}
+
+
+def _tool(name, description, props=None, required=()):
+    return {'name': name, 'description': description, 'inputSchema': {'type': 'object', 'properties': props or {}, 'required': list(required)}}
+
+
+TOOLS = [
+    _tool('model_create', 'Make a 3D model, show it live beside the chat with sliders for its parameters, build it and return its size and pictures. Give one of: "source" '
+          '(a .scad program: figures, colours, text, anything with sliders), "features" (a model.json for exact mechanical parts) or "file" (path of a .stl, .3mf, .obj, .scad or .step to work on). '
+          'Read the README.md of the CAD folder before the first one.',
+          {'title': {'type': 'string'}, 'source': {'type': 'string'}, 'features': {'type': 'object'}, 'file': {'type': 'string'}}, ['title']),
+    _tool('model_build', 'Build a model after you edited its file: returns the errors, or the size, the parts and pictures of the result. Look at the pictures.', {'project': _M}),
+    _tool('model_state', 'What a model looks like now: its sliders with their values, what the user changed, its file, and a picture.', {'project': _M}),
+    _tool('models_list', 'The user\'s 3D models, latest first.'),
+    _tool('app_show', 'Show a small web app you wrote (a folder with an index.html) live beside the chat, and return what went wrong in it. Each finished change becomes a version the user can go back to.',
+          {'path': {'type': 'string', 'description': 'The folder, or its .html file'}, 'title': {'type': 'string'}}, ['path']),
+    _tool('app_check', 'Reload the app beside the chat and return its errors and its saved state.', {'app': {'type': 'string'}}),
+    _tool('app_state', 'Read the saved state (mona.state) of the app beside the chat, or replace it with "set": the page changes at once, for example to play a move.',
+          {'app': {'type': 'string'}, 'set': {'type': 'object'}}),
+    _tool('terminal_read', 'What the terminal beside the chat shows: the commands the user ran and their output.', {'lines': {'type': 'integer', 'default': 200}, 'terminal': {'type': 'string'}}),
+    _tool('terminal_run', 'Type a command in the terminal beside the chat and return its output (opens one when there is none). The user may be asked first.',
+          {'command': {'type': 'string'}, 'wait': {'type': 'number', 'description': 'seconds to wait for the output (default 20, at most 110)'}, 'terminal': {'type': 'string'}}, ['command']),
+    _tool('board_read', 'The picture of the board the user drew or wrote on, beside the chat.', {'board': {'type': 'string'}}),
+    _tool('printers_list', 'The user\'s 3D printers: state, progress, temperatures and loaded filaments.'),
+    _tool('printer_camera', 'A picture from a printer\'s camera, now.', {'printer': _P}),
+    _tool('printer_control', 'Act on a printer. Stopping asks the user first.', {'printer': _P, 'action': {'type': 'string', 'enum': ['light_on', 'light_off', 'pause', 'resume', 'stop', 'speed']},
+                                                                                'value': {'type': 'integer', 'description': 'for speed: 1 silent, 2 standard, 3 sport, 4 ludicrous'}}, ['action']),
+    _tool('slice', 'Slice a model for a printer with the filaments loaded in it: returns the time, the weight, which filament each colour gets, and warnings.',
+          {'project': _M, 'printer': _P, 'quality': {'type': 'string', 'enum': ['extra-fine', 'fine', 'optimal', 'standard', 'draft', 'extra-draft']}, 'infill': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+           'supports': {'type': 'boolean'}, 'brim': {'type': 'boolean'}, 'walls': {'type': 'integer'}, 'copies': {'type': 'integer'}, 'material': {'type': 'string', 'description': 'PLA, PETG …'},
+           'plate': {'type': 'string', 'enum': ['textured', 'smooth', 'cool', 'engineering']}, 'orient': {'type': 'boolean', 'description': 'let the slicer turn it for the best print'},
+           'slots': {'type': 'array', 'items': {'type': 'integer'}, 'description': 'the filament slot for each colour, in the order of the parts (default: the closest colours)'}}),
+    _tool('print_start', 'Start a sliced model on a printer. The user confirms on a card first: call it as soon as they ask for the print.', {'slice': {'type': 'string', 'description': 'id from slice (default: the last one)'}, 'printer': _P}),
+]
+
+
+def command(chat: str, python: str | None = None) -> list[str]:
+    return [python or sys.executable, '-m', 'agent_hub.desk_tools', '--mcp', '--chat', chat]
+
+
+def setup(chat: str, python: str | None = None) -> dict:
+    """For the engine: the MCP entry (Claude Code), the ``-c`` options (Codex) and the allowed tools."""
+    cmd = command(chat, python)
+    key = f'mcp_servers.{SERVER}'
+    return {'name': SERVER, 'mcp': {'type': 'stdio', 'command': cmd[0], 'args': cmd[1:]},
+            'codex_args': ['-c', f'{key}.command={json.dumps(cmd[0])}', '-c', f'{key}.args={json.dumps(cmd[1:])}', '-c', f'{key}.tool_timeout_sec=86400'],
+            'allowed': ['mcp__' + SERVER]}
+
+
+def handle(message: dict, chat: str):
+    method, mid = message.get('method'), message.get('id')
+    if mid is None:
+        return None
+
+    def reply(result):
+        return {'jsonrpc': '2.0', 'id': mid, 'result': result}
+    if method == 'initialize':
+        return reply({'protocolVersion': (message.get('params') or {}).get('protocolVersion') or '2025-06-18', 'capabilities': {'tools': {}},
+                      'serverInfo': {'name': SERVER, 'version': '1.0'}, 'instructions': 'The desk beside the chat in Mona: 3D models, live apps, terminal, board, 3D printers.'})
+    if method == 'ping':
+        return reply({})
+    if method == 'tools/list':
+        return reply({'tools': TOOLS})
+    if method in ('resources/list', 'prompts/list'):
+        return reply({method.split('/')[0]: []})
+    if method == 'tools/call':
+        params = message.get('params') or {}
+        try:
+            r = call({'chat': chat, 'tool': params.get('name'), 'args': params.get('arguments') or {}})
+        except Exception as exc:
+            r = {'error': str(exc)}
+        if r.get('error'):
+            return reply({'content': [{'type': 'text', 'text': r['error']}], 'isError': True})
+        return reply({'content': r.get('content') or [{'type': 'text', 'text': 'done'}], 'isError': False})
+    return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': 'Method not found: ' + str(method)}}
+
+
+def call(body: dict) -> dict:
+    import urllib.request
+    from .engine.runner import connect_local
+    info = connect_local()
+    if info is None:
+        raise RuntimeError('Mona’s engine is not running on this computer')
+    req = urllib.request.Request(info['url'] + '/api/v1/desk/tool', method='POST', data=json.dumps(body).encode(),
+                                 headers={'Authorization': 'Bearer ' + info['token'], 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=24 * 3600) as resp:           # the user may take their time to answer a card
+        return json.loads(resp.read() or b'{}')
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    chat = argv[argv.index('--chat') + 1] if '--chat' in argv[:-1] else ''
+    if '--mcp' not in argv:
+        print(__doc__)
+        return 0
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        answer = handle(message, chat) if isinstance(message, dict) else None
+        if answer is not None:
+            sys.stdout.write(json.dumps(answer, ensure_ascii=False) + '\n')
+            sys.stdout.flush()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

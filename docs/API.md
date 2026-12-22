@@ -349,6 +349,71 @@ engine keeps the files. The page's chat is `POST /api/v1/docs/chat {kind: "cad",
 | POST | `/api/v1/cad/copy` | `{project, title?}` → `{project}` (with its sketches and imports) |
 | DELETE | `/api/v1/cad/project` | `?project=`: moved to `CAD/.trash` |
 | GET | `/api/v1/cad/zip` | `?project=`: the part's folder as a .zip |
+| GET | `/api/v1/cad/script` | 0.26: a shape model: `?project=` → `{source, values, files, sources, mtime, path, node, key?}` (`key` only without Node.js on the engine: the page then builds and uploads under it) |
+| PUT | `/api/v1/cad/script` | `{project, source?, values?, base_mtime?, client?}` → `{mtime, key?}` \| `{conflict: true, …}` |
+| POST | `/api/v1/cad/build` | `{project}`: build on the engine (Node.js) when it is not up to date → `build/status.json` |
+| GET | `/api/v1/cad/versions` | `?project=` → `{versions: [{n, at, by, note}]}` |
+| GET | `/api/v1/cad/version` | `?project=&n=`: the source and values, or the model, of a version |
+| POST | `/api/v1/cad/versions` | `{project, note?}` keep a version · `{project, restore: n}` go back to one |
+
+## The desk beside a chat, the Workshop and boards (0.26)
+
+A chat has a desk: tabs of the kinds `model`, `app`, `terminal`, `board` and `printers`, the same on every device (`chat.desk`).
+Mona uses the same functions through the `mona-desk` tools of Claude Code and Codex. Events: `desk.changed` (`chat`, `desk`,
+`client`), `run.step` (`chat`, `step`: a tool or a thought, begun or — with `took` — finished), `app.changed` and `app.state` (`app`,
+`state`, `by`), `board.changed` (`board`), `term.output` (`term`, `data`, `end`: the length of everything it printed) and `term.closed`,
+`printers.changed`, `printer.changed` (`printer`), `slice.changed` (`slice` or `removed`), `slice.ask` (`slice`, `device`), and
+`notify` with kind `print`. `client` is a random word of the page that made a change, so it can ignore its own echo.
+
+| Method | Path | |
+|---|---|---|
+| PUT | `/api/v1/chats/{id}/desk` | `{tabs: [{id, kind, ref, title}], active, open, client?}` |
+| POST | `/api/v1/desk/tool` | *(engine computer)* `{chat, tool, args}`: one call of the `mona-desk` tools → `{content}` \| `{error}` |
+| GET | `/api/v1/live` | live apps `{apps: [{app, title, folder, modified, versions}], root}`; `app` is the secret part of its address |
+| GET | `/api/v1/live/{app}` | `{title, entry, folder, state, mark, versions}` |
+| PUT | `/api/v1/live/{app}/state` | `{state, client?}`: what the app keeps |
+| POST | `/api/v1/live/{app}/log` | `{items: [{level, text, where}]}`: errors of the running app, for Mona |
+| POST | `/api/v1/live/{app}/restore` | `{n}`: back to a version |
+| GET | `/preview/{app}/{live or n}/…` | the files of the app, without a sign-in (the address is the secret), in a closed frame: no access to Mona, no network |
+| POST | `/api/v1/terminals` | *(may use Code)* `{chat?, cwd?, cols, rows}`: a shell on the engine computer |
+| GET | `/api/v1/terminals` | *(may use Code)* those open |
+| GET | `/api/v1/terminals/{id}` | *(may use Code)* with `buffer` and `end` |
+| POST | `/api/v1/terminals/{id}/input` | *(may use Code)* `{data}` |
+| POST | `/api/v1/terminals/{id}/size` | *(may use Code)* `{cols, rows}` |
+| DELETE | `/api/v1/terminals/{id}` | *(may use Code)* end it |
+| GET | `/api/v1/boards` | `{boards: [{board, title, modified, preview}], root}` |
+| POST | `/api/v1/boards` | `{title?}` → `{board}` |
+| GET | `/api/v1/boards/{board}` | `{data: {items, paper}, mtime}` |
+| PUT | `/api/v1/boards/{board}` | `{data, base_mtime?, client?}` → `{mtime}` \| `{conflict: true, data, mtime}` |
+| PATCH | `/api/v1/boards/{board}` | `{title}` → `{board}` |
+| DELETE | `/api/v1/boards/{board}` | to the trash of the Boards folder |
+| GET | `/api/v1/boards/{board}/picture` | PNG |
+| PUT | `/api/v1/boards/{board}/picture` | body: PNG (what Mona sees) |
+| GET | `/api/v1/printers` | `{printers, accounts, models, slicer}`; a printer has `status`, `control`, `can_start`, `why`, `help`; never an access code |
+| POST | `/api/v1/printers` | `{host, code, serial?, name?, model?}`: tried, then kept |
+| POST | `/api/v1/printers/find` | `{seconds?}`: printers that announce themselves on the network |
+| POST | `/api/v1/printers/accounts/code` | `{email, region}`: the maker sends a code by e-mail |
+| POST | `/api/v1/printers/accounts` | `{email, region, code}` or `{token, region}` → `{account, added}` |
+| POST | `/api/v1/printers/accounts/{id}/refresh` | look for new printers |
+| DELETE | `/api/v1/printers/accounts/{id}` | sign out |
+| PATCH | `/api/v1/printers/{id}` | `{name?, model?, nozzle?}` |
+| DELETE | `/api/v1/printers/{id}` | forget it and its access code |
+| POST | `/api/v1/printers/{id}/act` | `{action: pause, resume, stop, light, speed, bed, nozzle or refresh, value?}` → `{confirmed}`; 409 with the reason when the printer refuses |
+| GET | `/api/v1/printers/{id}/camera` | the newest picture (JPEG) |
+| POST | `/api/v1/printers/{id}/match` | `{filaments: [{type, color}]}` → the loaded slot that suits each |
+| POST | `/api/v1/printers/{id}/check` | `{slice, mapping?}`: what a start would do, or why not |
+| POST | `/api/v1/printers/{id}/print` | `{slice, mapping?, options}`: send the file and start |
+| GET | `/api/v1/slices` | `{slices, slicer}` |
+| POST | `/api/v1/slices` | `{project, printer, options: {quality, infill, supports, brim, walls, copies, plate, material}, slots?}`: slice a model |
+| POST | `/api/v1/slices/file` | body: a sliced `.gcode.3mf` (`?name=`) |
+| GET | `/api/v1/slices/{id}` | state, time, grams, layers, filaments |
+| DELETE | `/api/v1/slices/{id}` | delete it (stops a running one) |
+| GET | `/api/v1/slices/{id}/picture` | PNG |
+| GET | `/api/v1/slices/{id}/file` | the sliced file |
+| GET | `/api/v1/slices/{id}/job` | the settings and shapes, for the desktop app that slices for a server |
+| POST | `/api/v1/slices/{id}/result` | `{data}` (base64) or `{error}` from that app |
+| POST | `/api/v1/slicer/install` | `{file?}`: install OrcaSlicer on the engine computer (or use a file that was found there) |
+| POST | `/api/v1/slicer/helper` | `{slicer, name}`: a desktop app says it can slice (heartbeat) |
 
 ## Skills and tool servers
 

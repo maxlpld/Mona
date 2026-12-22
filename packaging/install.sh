@@ -127,8 +127,10 @@ if command -v apt-get >/dev/null; then
     for pkg in fonts-inter fonts-crosextra-carlito fonts-crosextra-caladea; do
       dpkg -s "$pkg" >/dev/null 2>&1 || paper+=("$pkg")
     done
+    # 0.26: the camera of the larger 3D printers (the slicer says itself what it needs, on the Printers page)
+    command -v ffmpeg >/dev/null || paper+=(ffmpeg)
     if [ ${#paper[@]} -gt 0 ]; then
-      say "Installing what Purrview and the LaTeX page need: ${paper[*]}"
+      say "Installing what Purrview, the LaTeX page and 3D printers need: ${paper[*]}"
       [ ${#need[@]} -gt 0 ] || apt-get update -qq || true
       for pkg in "${paper[@]}"; do
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$pkg" >/dev/null 2>&1 \

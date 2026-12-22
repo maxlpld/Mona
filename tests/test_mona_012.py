@@ -184,7 +184,7 @@ def test_zotero_from_its_database_through_the_mcp_server_and_the_command(hub, tm
     assert any('mcp_servers.mona-research.command' in a for a in setup['codex_args'])
     assert 'Research sources the user connected' in setup['text'] and 'Consensus' not in setup['text'].split('Zotero')[0]
     config = json.loads(Path(handle.engine.mcp_config('c1')).read_text())
-    assert set(config['mcpServers']) == {'spmhub', 'mona-research', 'mona-notes'}    # 0.15: notes for every agent
+    assert set(config['mcpServers']) == {'spmhub', 'mona-research', 'mona-notes', 'mona-desk'}    # 0.15: notes for every agent
     # the chat command shows the matches without a model
     chat = api.post('/api/v1/chats', {'backend': 'fake'})
     api.post(f"/api/v1/chats/{chat['id']}/send", {'text': '/zotero coral'})

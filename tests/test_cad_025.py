@@ -167,7 +167,7 @@ def test_the_guide_describes_every_feature_the_kernel_builds():
 
 def test_the_page_is_in_the_sidebar_and_loads_nothing_from_elsewhere():
     app = (WEB / 'js' / 'app.js').read_text(encoding='utf8')
-    assert "item('cad', 'CAD', '')" in app and "views.cad = new CadView" in app
+    assert "item('cad', 'Workshop', '')" in app and "views.cad = new CadView" in app
     for f in [WEB / 'js' / 'cad.js', *CAD_JS.glob('*.js')]:
         text = f.read_text(encoding='utf8')
         assert 'http://' not in text.replace('http://www.w3.org/2000/svg', '') and 'https://' not in text, f
@@ -307,8 +307,9 @@ def test_the_start_screen_lists_the_parts(hub):
         page = _page(handle, api, browser, errors=errors)
         page.goto(handle.url + '/#/cad')
         page.wait_for_selector('.poster-choices')
-        assert page.inner_text('.nav-item.active') == 'CAD'
-        assert page.locator('.poster-choice strong').all_inner_texts() == ['New part', 'From a sketch or photo', 'Describe it to Mona', 'Import']
+        assert page.inner_text('.nav-item.active') == 'Workshop'           # 0.26: models, printers, print files
+        assert page.locator('.workshop-tabs a').all_inner_texts() == ['Models', 'Printers', 'Print files']
+        assert page.locator('.poster-choice strong').all_inner_texts() == ['Model with Mona', 'New part', 'From a sketch or photo', 'Describe it to Mona', 'Import']
         page.wait_for_selector('.proj-card')
         assert page.inner_text('.proj-card .proj-title') == 'Tip holder' and '4 features' in page.inner_text('.proj-card .proj-meta')
         # on a phone too

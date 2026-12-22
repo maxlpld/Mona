@@ -10,6 +10,9 @@ import { saveAs } from './save.js';
 import { pickFiles } from './latex.js';
 import { FEATURES, OPERATIONS, HOLES, PLANES, featureLabel, newId, emptyModel, frame, evalVars } from './cad/model.js';
 import { value, fmt, variables } from './cad/expr.js';
+import { reportBuild } from './cad/report.js';
+import { workshopTabs, modelPage } from './workshop.js';
+import { printDialog } from './slicing.js';
 
 const B = '/api/v1/cad';
 const SIZES = 'mona-cad-sizes';
@@ -65,7 +68,11 @@ export class CadView {
     return false;
   }
 
+  // 0.26: another page opens
+  away() { if (this.shape) this.leaveEditor(); }
+
   onEvent(e) {
+    if (this.shape) { this.shape.onEvent(e); return; }
     if (e.type !== 'docs.changed' || e.kind !== 'cad') return;
     if (!this.project) {
       if (this.homeEl && this.homeEl.isConnected && this.state.view === 'cad' && !document.querySelector('.overlay')) { clearTimeout(this.homeTimer); this.homeTimer = setTimeout(() => this.home(), 400); }
@@ -81,25 +88,28 @@ export class CadView {
     let ov;
     try { ov = await api.get(B); } catch (e) { ov = { projects: [], root: '', error: e.message }; }
     const home = new Home({
-      title: 'CAD', sub: 'Parts and their features — on every device, built with Mona if you like.',
+      title: 'Workshop', sub: 'Models, 3D printers and prints.', before: workshopTabs('models'),
       menuButton: this.hooks.menuButton,
       choices: [
+        { title: 'Model with Mona', text: 'Say what you want: it appears beside the chat, with sliders.', icon: 'sparkle', onclick: () => this.hooks.newChat('Make a 3D model of ') },
         { title: 'New part', text: 'Start from a sketch on a plane.', icon: 'cube', onclick: () => this.createDialog() },
         { title: 'From a sketch or photo', text: 'Mona builds the part from your drawing.', icon: 'camera', onclick: () => this.fromPicture() },
         { title: 'Describe it to Mona', text: 'Say what you need; Mona models it.', icon: 'ai', onclick: () => this.describe() },
-        { title: 'Import', text: 'STEP or STL, or a part saved from Mona.', icon: 'import', onclick: () => this.importFiles() },
+        { title: 'Import', text: 'STL, STEP, 3MF, OBJ, or a part saved from Mona.', icon: 'import', onclick: () => this.importFiles() },
       ],
-      heading: 'Parts', items: ov.projects || [], sortKey: 'mona-cad-sort',
+      heading: 'Models', items: ov.projects || [], sortKey: 'mona-cad-sort',
       sorts: [['recent', 'Last changed', byChanged()], ['name', 'Name', byName('title')]],
       search: (p) => p.title + ' ' + p.project,
-      empty: { icon: 'cube', title: ov.error || 'No part yet.', text: 'Start a new part, or let Mona build one from a photo of your sketch.' },
+      empty: { icon: 'cube', title: ov.error || 'No model yet.', text: 'Start a new part, or let Mona build one from a photo of your sketch.' },
       card: (p) => ({
         title: p.title, icon: 'cube', changed: p.modified,
-        meta: [`${p.features} feature${p.features === 1 ? '' : 's'}`, p.parts ? `${p.parts} part${p.parts > 1 ? 's' : ''}` : '', p.errors ? `${p.errors} to fix` : ''].filter(Boolean).join(' · '),
+        meta: p.kind === 'script' ? ['shape model', (p.colors || []).length > 1 ? `${p.colors.length} colours` : '', p.errors ? 'to fix' : ''].filter(Boolean).join(' · ') : [`${p.features} feature${p.features === 1 ? '' : 's'}`, p.parts ? `${p.parts} part${p.parts > 1 ? 's' : ''}` : '', p.errors ? `${p.errors} to fix` : ''].filter(Boolean).join(' · '),
         thumb: p.preview ? async (box) => { const r = await api.request('GET', `${B}/file${qs({ project: p.project, file: 'preview.png' })}`, undefined, { raw: true }); await imageThumb(box, URL.createObjectURL(await r.blob())); } : null,
         open: () => { location.hash = '#/cad/' + encodeURIComponent(p.project); },
         menu: (anchor) => menu(anchor, [
           { label: 'Open', icon: 'eye', onclick: () => { location.hash = '#/cad/' + encodeURIComponent(p.project); } },
+          { label: 'Open beside a chat', icon: 'desk-panel', onclick: () => this.hooks.deskChat('model', p.project, p.title) },
+          { label: 'Print…', icon: 'printer3d', onclick: () => printDialog({ project: p.project, colors: p.colors && p.colors.length ? [...new Set(p.colors)] : [''] }) },
           { label: 'Duplicate', icon: 'copy', onclick: async () => { await api.post(`${B}/copy`, { project: p.project }); this.home(); } },
           { label: 'Rename…', icon: 'rename', onclick: async () => { const t = await promptDialog('Rename', 'Name', p.title); if (t) { await api.post(`${B}/rename`, { project: p.project, title: t }); this.home(); } } },
           { label: 'Download (.zip)…', icon: 'download', onclick: () => this.downloadZip(p.project) },
@@ -123,7 +133,7 @@ export class CadView {
   }
 
   async importFiles() {
-    const files = await pickFiles('.step,.stp,.stl,.json,.zip', true);
+    const files = await pickFiles('.step,.stp,.stl,.3mf,.obj,.scad,.json,.zip', true);
     if (files.length) await this.importList(files);
   }
 
@@ -170,6 +180,7 @@ export class CadView {
 
   // ================================================================== the editor
   leaveEditor() {
+    if (this.shape) { this.shape.destroy(); this.shape = null; }
     clearInterval(this.poll);
     this.poll = 0;
     if (this.sketcher) { this.sketcher.destroy(); this.sketcher = null; }
@@ -181,6 +192,7 @@ export class CadView {
   async open(project) {
     const r = await api.get(`${B}/model${qs({ project })}`);
     this.leaveEditor();
+    if (r.kind === 'script') { this.shape = await modelPage(this.container, r.project, this.state, this.hooks); return; }      // 0.26: a shape model
     this.project = r.project;
     this.folder = r.path;
     this.model = r.model;
@@ -262,6 +274,7 @@ export class CadView {
       button('Measure', { icon: 'measure', iconOnly: true, kind: this.pickMode === 'measure' ? 'ghost active' : 'ghost', onclick: () => this.measureMode() }),
       button(this.sizes.chatOpen ? 'Hide Mona' : 'Mona', { icon: 'ai', kind: this.sizes.chatOpen ? 'ghost active' : 'ghost', onclick: () => this.toggle('chatOpen') }),
       h('span', { class: 'sep' }),
+      button('Print…', { icon: 'printer3d', kind: 'ghost', onclick: async () => { if (!this.result || !this.result.bodies.length) { toast('There is no part to print yet'); return; } await this.save(true); printDialog({ project: this.project }); } }),
       button('Export', { icon: 'export', kind: 'primary', onclick: (e) => this.exportMenu(e.currentTarget) }),
       button('Properties', { icon: 'layout-columns', iconOnly: true, kind: this.sizes.propsOpen ? 'ghost active' : 'ghost', onclick: () => this.toggle('propsOpen') }));
   }
@@ -511,22 +524,7 @@ export class CadView {
     if (!this.result || !this.viewer || this.sketcher || modelText !== JSON.stringify(this.model) || this.reported === modelText) return;
     this.reported = modelText;
     const project = this.project;
-    const r = this.result;
-    const status = {
-      built: new Date().toISOString(), model_mtime: this.mtime, ms: r.ms,
-      features: r.features.map((f, i) => ({ id: f.id, type: (this.model.features[i] || {}).type, name: featureLabel(this.model.features[i]), ok: f.ok, ...(f.error ? { error: f.error } : {}), ...(f.warning ? { warning: f.warning } : {}), ...(f.skipped ? { skipped: f.skipped } : {}), ...(f.body ? { body: f.body } : {}) })),
-      variables: r.vars, variable_errors: r.varErrors,
-      parts: r.bodies.map((b) => ({ name: b.name, ...(b.error ? { error: b.error } : {}), bounds: b.bounds, size: b.bounds ? b.bounds[1].map((v, i) => +(v - b.bounds[0][i]).toFixed(3)) : null, volume_mm3: b.volume === null || b.volume === undefined ? null : +b.volume.toFixed(3) })),
-      views: ['build/iso.png', 'build/front.png', 'build/top.png', 'build/right.png'],
-    };
-    const put_ = (file, body) => api.request('POST', `${B}/file${qs({ project, file })}`, body).catch(() => {});
-    try {
-      const preview = await this.viewer.snapshot('iso', 480, 360);
-      if (project !== this.project) return;
-      await put_('preview.png', preview);
-      for (const v of ['iso', 'front', 'top', 'right']) await put_(`build/${v}.png`, await this.viewer.snapshot(v, 800, 600));
-      await put_('build/status.json', new Blob([JSON.stringify(status, null, 1)], { type: 'application/octet-stream' }));
-    } catch {}
+    await reportBuild({ project, model: this.model, mtime: this.mtime, result: this.result, viewer: this.viewer, still: () => project === this.project });
   }
 
   // ================================================================== sketches in the 3D view, highlights

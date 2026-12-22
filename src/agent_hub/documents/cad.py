@@ -11,6 +11,10 @@ A project is a folder ``<documents>/CAD/<Name>/`` with
 * ``sketches/`` — photos and drawings to build from; ``imports/`` — STEP and STL files used by import features;
   ``exports/`` — nothing by default (exports are saved where you choose).
 
+0.26: a project can also be a *shape model* — ``model.scad``, a small program with sliders (free forms, colours,
+imported meshes; ``web/src/js/scad``) — with ``params.json`` (the sliders the user moved). ``build_now`` builds both
+kinds on this computer with Node.js: ``build/parts/*.stl``, the pictures and ``build/status.json``.
+
 ``README.md`` in the CAD folder explains the model to Mona; keep it in step with ``web/src/js/cad/model.js`` and
 ``kernel.js``.
 """
@@ -25,14 +29,20 @@ from pathlib import Path
 FORMAT = 'mona-cad'
 VERSION = 1
 MODEL = 'model.json'
+SCRIPT = 'model.scad'
+PARAMS = 'params.json'
 FOLDERS = ('sketches', 'imports', 'build')
 WRITABLE = ('sketches', 'imports', 'build', 'preview.png')
 MAX_FILE = 200_000_000
-GUIDE_VERSION = 2
+GUIDE_VERSION = 3
 
 
 class CadError(ValueError):
     pass
+
+
+def kind_of(folder: Path) -> str:
+    return 'script' if (Path(folder) / SCRIPT).is_file() else 'features' if (Path(folder) / MODEL).is_file() else ''
 
 
 def root(documents_home: Path) -> Path:
@@ -117,7 +127,105 @@ def create(cad_root: Path, title: str, model: dict | None = None) -> Path:
     return folder
 
 
+def create_script(cad_root: Path, title: str, source: str) -> Path:
+    name = safe_name(title)
+    folder, n = cad_root / name, 2
+    while folder.exists():
+        folder, n = cad_root / f'{name} ({n})', n + 1
+    folder.mkdir(parents=True)
+    for sub in FOLDERS:
+        (folder / sub).mkdir(exist_ok=True)
+    write_script(folder, source, {})
+    return folder
+
+
+def write_script(folder: Path, source: str | None = None, values: dict | None = None):
+    for name, text in ((SCRIPT, source), (PARAMS, None if values is None else json.dumps({'values': values}, ensure_ascii=False, indent=1))):
+        if text is not None:
+            temp = folder / (name + '.part')
+            temp.write_text(text, encoding='utf8')
+            temp.replace(folder / name)
+
+
+def read_values(folder: Path) -> dict:
+    try:
+        v = json.loads((folder / PARAMS).read_text(encoding='utf8')).get('values')
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def stamp(folder: Path) -> float:
+    """When the model changed last (its program, its sliders or its features)."""
+    return max([(folder / n).stat().st_mtime for n in (MODEL, SCRIPT, PARAMS) if (folder / n).is_file()] or [0.0])
+
+
+def versions_free(name: str) -> bool:
+    return '/.versions/' not in '/' + name
+
+
+def is_source(rel: str) -> bool:
+    """What a version of a model keeps."""
+    return rel in (MODEL, SCRIPT, PARAMS) or rel.endswith('.scad') or rel.startswith('imports/')
+
+
+def build_key(folder: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for p in sorted(folder.rglob('*')):
+        rel = p.relative_to(folder).as_posix()
+        if p.is_file() and is_source(rel) and not rel.startswith('.'):
+            h.update(rel.encode() + b'\0' + (p.read_bytes() if p.stat().st_size < 5_000_000 else str(p.stat().st_mtime_ns).encode()))
+    return h.hexdigest()[:16]
+
+
+def read_status(folder: Path) -> dict:
+    try:
+        return json.loads((folder / 'build' / 'status.json').read_text(encoding='utf8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def node() -> str:
+    return shutil.which('node') or shutil.which('nodejs') or ''
+
+
+def build_now(folder: Path, timeout: float = 150) -> dict:
+    """Build the model on this computer (Node.js); returns build/status.json. Nothing is done when it is up to date."""
+    import os
+    import subprocess
+    folder = Path(folder)
+    key = build_key(folder)
+    status = read_status(folder)
+    if status.get('key') == key:
+        return status
+    exe = node()
+    if not exe:
+        raise CadError('Node.js is not on the computer where Mona runs: open the model on a device, which builds it')
+    cli = Path(__file__).resolve().parents[1] / 'web' / 'src' / 'js' / 'scad' / 'cli.js'
+    if not cli.is_file():
+        cli = Path(__file__).resolve().parents[1] / 'web' / 'dist' / 'js' / 'scad' / 'cli.js'
+    env = {'PATH': os.environ.get('PATH', ''), 'MONA_BUILD_KEY': key, 'LANG': 'C.UTF-8'}
+    if os.name == 'nt':
+        env['SYSTEMROOT'] = os.environ.get('SYSTEMROOT', '')
+    try:
+        r = subprocess.run([exe, '--max-old-space-size=2048', str(cli), str(folder)], capture_output=True, text=True, timeout=timeout, env=env, cwd=str(folder))
+    except subprocess.TimeoutExpired as exc:
+        raise CadError('building took too long and was stopped') from exc
+    except OSError as exc:
+        raise CadError(f'Node.js did not start: {exc}') from exc
+    status = read_status(folder)
+    if status.get('key') != key:
+        raise CadError('the model could not be built: ' + ((r.stderr or r.stdout).strip().splitlines() or ['no answer'])[-1][:300])
+    return status
+
+
 def entry(folder: Path) -> dict:
+    if kind_of(folder) == 'script':
+        status = read_status(folder)
+        return {'project': folder.name, 'title': folder.name, 'kind': 'script', 'modified': stamp(folder), 'features': 0,
+                'parts': len(status.get('parts') or []) if status else None, 'preview': (folder / 'preview.png').is_file(),
+                'errors': 1 if status and not status.get('ok') else 0, 'colors': [p.get('color') for p in status.get('parts') or [] if p.get('color')]}
     model_file = folder / MODEL
     try:
         model = json.loads(model_file.read_text(encoding='utf8'))
@@ -129,7 +237,7 @@ def entry(folder: Path) -> dict:
     except (OSError, ValueError):
         pass
     feats = model.get('features') or []
-    return {'project': folder.name, 'title': model.get('title') or folder.name, 'modified': model_file.stat().st_mtime,
+    return {'project': folder.name, 'title': model.get('title') or folder.name, 'kind': 'features', 'modified': model_file.stat().st_mtime,
             'features': len(feats), 'parts': len(status.get('parts') or []) if status else None,
             'preview': (folder / 'preview.png').is_file(), 'errors': sum(1 for f in status.get('features', []) if not f.get('ok'))
             if status else 0}
@@ -138,7 +246,7 @@ def entry(folder: Path) -> dict:
 def projects(cad_root: Path) -> list[dict]:
     out = []
     for p in cad_root.iterdir():
-        if p.is_dir() and not p.name.startswith('.') and (p / MODEL).is_file():
+        if p.is_dir() and not p.name.startswith('.') and kind_of(p):
             out.append(entry(p))
     out.sort(key=lambda e: -e['modified'])
     return out
@@ -151,9 +259,59 @@ def trash(cad_root: Path, folder: Path):
 
 
 # The guide for Mona (README.md of the CAD folder). Written for an AI that edits model.json directly.
-GUIDE = r'''# Mona CAD — how a part is described
+GUIDE = r'''# Models — two kinds of project
 
-Each folder here is one CAD project, open on Mona's CAD page. The part is described by **`model.json`**: variables
+Each folder here is one model. Pick the kind that suits what the user wants:
+
+* **A shape model — `model.scad`**: a small program. For figures, toys, organic or decorative things, several colours,
+  text, patterns, anything with many sliders, and for changing an imported mesh (.stl, .3mf, .obj).
+* **An exact part — `model.json`**: a list of CAD features (sketches, extrude, holes, fillets). For mechanical parts,
+  STEP files and anything that will be machined or needs exact edges.
+
+With the `mona-desk` tools: `model_create` makes the project, shows it beside the chat and builds it; after editing a
+file by hand, call `model_build` — it answers with the errors or the size, the parts and pictures of the result. **Always
+look at the pictures** and correct what is wrong before you answer.
+
+## Shape models (`model.scad`)
+
+The language is the well-known one of .scad files: `cube sphere cylinder polyhedron square circle polygon text`,
+`translate rotate scale mirror resize multmatrix color hull minkowski offset union difference intersection linear_extrude
+rotate_extrude projection import`, modules, functions, `for`, `if`, `let`, list comprehensions, `$fn $fa $fs`,
+`children()`, the modifiers `* ! % #`, `include`/`use` of other .scad files in the folder. No external libraries.
+
+```scad
+/* [Size] */
+// Total height of the penguin (mm)
+height = 60; // [30:120]
+// Body plumpness (width factor)
+plumpness = 1.0; // [0.7:0.05:1.4]
+/* [Hat] */
+// Wear a hat
+hat = true;
+// Style of the hat
+style = "santa"; // [santa:Santa, cap:Cap]
+/* [Hidden] */
+$fn = 64;
+
+color("#1c1c1e") scale([plumpness, plumpness, 1]) sphere(20);
+```
+
+* **Every number the user may want to play with is a parameter at the top**, before the first module: the comment above is
+  its label, `// [min:max]` or `// [min:step:max]` its slider, `// [a:Label, b:Label]` its choices, `/* [Group] */` its
+  heading. They become live sliders beside the chat. Aim for 4 to 12 good ones; keep them independent, and keep the
+  model right over their whole range.
+* What the user moved is in `params.json` (`{"values": {"height": 80}}`); it wins over the value in the file. Do not
+  reset it unless asked; to change a default the user has not touched, edit `model.scad`.
+* **Colours**: `color("…")`. Each colour becomes its own part for a multi-colour print; where colours overlap, the later
+  one wins. Use few colours, and those of the loaded filaments when the user will print it (`printers_list`).
+* **Made to be printed**: millimetres, Z up, the flat side on Z = 0 (cut the bottom flat if needed), walls ≥ 1.2 mm,
+  details ≥ 0.8 mm, overhangs under about 50° or say that supports are needed, no floating bits, solids that overlap a
+  little instead of just touching. `$fn` 48–96 is smooth enough.
+* **An imported mesh** is in `imports/`: `import("imports/part.stl");` — then move, scale, cut or add to it like any shape.
+
+# Mona CAD — how an exact part is described
+
+Such a project is open on Mona's CAD page. The part is described by **`model.json`**: variables
 and a list of features, built in order (like a history tree). Every device rebuilds the 3D geometry from this file,
 so to change the part you **edit `model.json`** — nothing else. Keep it valid JSON. Lengths are millimetres, angles
 degrees. Z is up; the front view looks along +Y.
@@ -243,7 +401,8 @@ descriptive selections over `near`: they survive changes of size.
 
 ## Checking your work
 
-After you save `model.json`, the CAD page (when open) rebuilds the part within a few seconds and writes
+With the `mona-desk` tools, call `model_build`: it builds the part at once and shows you the result. Without them: after
+you save `model.json`, the CAD page (when open) rebuilds the part within a few seconds and writes
 `build/status.json` (every feature: `ok`, or `error` with the reason; the parts with their size and volume) and
 pictures `build/iso.png`, `build/front.png`, `build/top.png`, `build/right.png`. Wait about 5 s, then read them to
 check the result, and fix what failed. When `status.json` is older than your change, the page is not open: say so

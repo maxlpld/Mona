@@ -13,6 +13,8 @@ import { PosterView } from './poster.js';
 import { PdfView } from './pdf.js';
 import { CadView } from './cad.js';
 import { AgentsView } from './agents.js';
+import { WorkshopView, startSliceAgent } from './workshop.js';
+import { BoardsView } from './boards.js';
 import { resumeSave, keepWindowCurrent } from './save.js';
 import { refreshApps } from './linked.js';
 import { WORDMARK, MODULE_ICONS } from './mona.js';
@@ -119,6 +121,7 @@ async function boot() {
   api.addEventListener('status', (e) => onStatus(e.detail));
   api.addEventListener('unauthorized', () => { forgetSignIn(b); pairScreen(''); });
   api.connect();
+  startSliceAgent();                 // 0.26: the app window slices for a server (Workshop › Printers)
   startPrintAgent();                 // the app window prints Purrview when the engine asks (Settings › Purrview)
   window.addEventListener('hashchange', route);
   route();
@@ -131,7 +134,7 @@ async function boot() {
 // Mona (0.10): the sidebar uses the module icons of the brand board (in the text colour); the line icons elsewhere
 const NAV_ICONS = { chat: 'chat', calendar: 'calendar', todo: 'tasks', notes: 'docs', mail: 'mail', newspaper: 'research',
   settings: 'settings', code: 'tools', latex: 'files', pdf: 'data', slides: 'projects', poster: 'experiments', agents: 'team', cad: 'tools' };
-const NAV_LINE = { latex: 'tex', pdf: 'file-pdf', slides: 'slides', poster: 'poster', agents: 'users', code: 'code', cad: 'cube' };
+const NAV_LINE = { latex: 'tex', pdf: 'file-pdf', slides: 'slides', poster: 'poster', agents: 'users', code: 'code', cad: 'printer3d', boards: 'board' };
 function navIcon(name) {
   if (NAV_LINE[name]) return icon(NAV_LINE[name]);     // the line icons say best what these pages make
   const mona = MODULE_ICONS[NAV_ICONS[name]];
@@ -258,12 +261,12 @@ function layout() {
       button('Hide sidebar (Ctrl+B)', { icon: 'sidebar', iconOnly: true, kind: 'ghost hide-phone', onclick: toggleSidebar })),
     els.modeSwitch,
     h('div', { class: 'side-actions' }, els.newBtn),
-    els.nav,
     h('div', { class: 'side-search' }, els.search),
+    h('div', { class: 'side-scroll' }, els.nav,
     els.listHead = h('div', { class: 'side-section' }, 'Chats',
       button('Import a shared project (.zip)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
       button('New project', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: newProject })),
-    els.chatList, els.codeList, h('div', { class: 'side-bottom' }, els.sync, els.rings, els.conn));
+    els.chatList, els.codeList), h('div', { class: 'side-bottom' }, els.sync, els.rings, els.conn));
   els.view = h('section', { class: 'view', id: 'view' });
   els.main = h('main', { class: 'main' }, els.banner, els.view);
   els.app = h('div', { id: 'app', class: state.settings.sidebar === false ? 'no-sidebar' : '' }, els.sidebar, els.main);
@@ -283,7 +286,7 @@ function layout() {
   api.offline.addEventListener('notice', (e) => toast(e.detail));
   api.offline.addEventListener('conflict', () => renderSync(api.offline.status()));
   renderSync(api.offline.status());
-  views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton });
+  views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton, desk: true });
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
   views.notes = new NotesView(state, { menuButton, newChat: (text) => newChat('', '', { text, send: false }) });
@@ -294,7 +297,10 @@ function layout() {
   views.slides = new SlidesView(state, { menuButton });
   views.poster = new PosterView(state, { menuButton });     // 0.21: abstracts and posters, one project per conference
   views.pdf = new PdfView(state, { menuButton, newChat: (text) => newChat('', '', { text, send: false }) });           // 0.24: PDFs without making a note first
-  views.cad = new CadView(state, { menuButton });                   // 0.25: parts, built on every device and by Mona
+  const ask = (text) => newChat('', '', { text, send: false });
+  views.cad = new CadView(state, { menuButton, deskChat, newChat: ask });                   // 0.25: parts, built on every device and by Mona
+  views.workshop = new WorkshopView(state, { menuButton, deskChat });       // 0.26: printers and print files, beside the models
+  views.boards = new BoardsView(state, { menuButton, deskChat });           // 0.26
   views.agents = new AgentsView(state, { menuButton, reload: async () => { const r = await api.get('/api/v1/agents').catch(() => null); if (r) state.agents = r.agents; } });
   refreshApps();
   views.project = new ProjectView(state, { menuButton, newChat });
@@ -418,7 +424,7 @@ function renderNav() {
   els.codeList.hidden = !code;
   els.search.parentElement.hidden = code;
   if (code) { put(els.nav); renderCodeList(); return; }
-  const here = (view) => state.view === view;
+  const here = (view) => state.view === view || (view === 'cad' && state.view === 'workshop');      // 0.26: the Workshop: models, printers, print files
   const item = (view, label, key, count) => h('button', { class: 'nav-item' + (here(view) ? ' active' : ''),
     type: 'button', 'data-view': view, title: label + (key ? ` (${key})` : ''), onclick: () => {
       if (here(view) && views[view] && views[view].goHome) { views[view].goHome(); return; }      // again: its start screen
@@ -435,10 +441,9 @@ function renderNav() {
     return h('div', { class: 'nav-group' + (open ? '' : ' folded') }, head, open ? h('div', { class: 'nav-group-items' }, items) : null);
   };
   put(els.nav,
-    item('agents', 'Agents', ''),
     group('organise', 'Organise', [item('calendar', 'Calendar', 'Ctrl+2', counts.calendar || 0), item('todo', 'To-do', 'Ctrl+3', counts.todo || 0),
-      item('notes', 'Notes', 'Ctrl+6'), item('mail', 'Email', 'Ctrl+4', counts.mail || 0), item('paper', 'Purrview', 'Ctrl+5')]),
-    group('create', 'Create', [item('latex', 'LaTeX', ''), item('pdf', 'PDF', ''), item('slides', 'Presentations', 'Ctrl+8'), item('poster', 'Posters', 'Ctrl+9'), item('cad', 'CAD', '')]));
+      item('notes', 'Notes', 'Ctrl+6'), item('boards', 'Boards', ''), item('mail', 'Email', 'Ctrl+4', counts.mail || 0), item('paper', 'Purrview', 'Ctrl+5')]),
+    group('create', 'Create', [item('cad', 'Workshop', ''), item('latex', 'LaTeX', ''), item('pdf', 'PDF', ''), item('slides', 'Presentations', 'Ctrl+8'), item('poster', 'Posters', 'Ctrl+9'), item('agents', 'Agents', '')]));
 }
 
 // Code mode: your folders, newest first (the Code page's own list, in the sidebar)
@@ -489,8 +494,16 @@ function chatItem(c) {
     type: 'button', 'data-chat': c.id, title: c.title,
     onclick: () => openChat(c.id), oncontextmenu: (e) => { e.preventDefault(); chatMenu(el, c); } },
     statusMark(st, !!state.unread[c.id]), c.mode === 'brainstorm' ? icon('brainstorm') : null,
-    h('span', { class: 'title' }, c.title || 'New chat'));
+    h('span', { class: 'title' }, c.title || 'New chat'), h('span', { class: 'chat-when' }, shortAgo(c.updated || c.created)));
   return el;
+}
+
+// 0.26: how long ago, short enough for the list
+function shortAgo(ts) {
+  if (!ts) return '';
+  const s = Math.max(0, Date.now() / 1000 - (typeof ts === 'number' ? ts : Date.parse(ts) / 1000));
+  if (!Number.isFinite(s)) return '';
+  return s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : s < 604800 ? `${Math.floor(s / 86400)}d` : s < 31536000 ? `${Math.floor(s / 604800)}w` : `${Math.floor(s / 31536000)}y`;
 }
 
 function chatMenu(anchor, c) {
@@ -577,19 +590,41 @@ export async function newChat(project = '', mode = '', ask = null) {
   openChat(chat.id);
 }
 
+// 0.26: a chat with something open beside it (a model, a board): the last chat about it, or a new one
+export async function deskChat(kind, ref, title, text = '', send = false) {
+  const KEY = 'mona-desk-chats';
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch {}
+  let id = map[`${kind}:${ref}`];
+  if (!id || !state.chats.some((c) => c.id === id && !c.archived)) {
+    const chat = await api.post('/api/v1/chats', { project: '', mode: '', backend: state.settings.default_backend || 'auto' });
+    state.chats.unshift(chat);
+    id = chat.id;
+    map[`${kind}:${ref}`] = id;
+    try { localStorage.setItem(KEY, JSON.stringify(map)); } catch {}
+  }
+  const desk = (await api.get(`/api/v1/chats/${id}`)).desk || { tabs: [] };
+  let tab = desk.tabs.find((t) => t.kind === kind && t.ref === ref);
+  if (!tab) { tab = { id: Math.random().toString(36).slice(2, 10), kind, ref, title }; desk.tabs.push(tab); }
+  await api.put(`/api/v1/chats/${id}/desk`, { tabs: desk.tabs, active: tab.id, open: true });
+  if (text) state.pendingAsk = { chat: id, text, send };
+  openChat(id);
+}
+
 export function openChat(id) {
   if (location.hash !== '#/chat/' + id) location.hash = '#/chat/' + id; else route();
 }
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  const view = ['chat', 'calendar', 'todo', 'notes', 'mail', 'settings', 'project', 'paper', 'code', 'latex', 'slides', 'pdf', 'agents'].includes(parts[0]) || parts[0] === 'poster' || parts[0] === 'cad' ? parts[0] : 'chat';   // 0.21: poster · 0.24: pdf, agents · 0.25: cad
+  const view = ['chat', 'calendar', 'todo', 'notes', 'mail', 'settings', 'project', 'paper', 'code', 'latex', 'slides', 'pdf', 'agents'].includes(parts[0]) || ['poster', 'cad', 'workshop', 'boards'].includes(parts[0]) ? parts[0] : 'chat';   // 0.21: poster · 0.24: pdf, agents · 0.25: cad
+  if (views[state.view] && views[state.view].away) views[state.view].away();       // 0.26: what runs beside a chat, cameras … stops
   state.view = view;
   if (!CODE_VIEWS.includes(view) && view !== 'settings') lastChatHash = location.hash || '#/chat';
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
   state.page = view === 'settings' || view === 'project' || view === 'agents' ? (parts[1] || '') : view === 'paper' || view === 'notes' ? (parts[1] || '')
-    : view === 'poster' ? parts.slice(1).join('/') : view === 'cad' ? (parts[1] || '') : '';      // 0.21: #/poster/<project>/abstract | poster · 0.25: #/cad/<project>
+    : view === 'poster' ? parts.slice(1).join('/') : ['cad', 'workshop', 'boards'].includes(view) ? (parts[1] || '') : '';      // 0.21: #/poster/<project>/abstract | poster · 0.25: #/cad/<project>
   els.app.classList.remove('drawer');
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
@@ -682,6 +717,7 @@ function onEvent(e) {
   if (chat && e.type.startsWith('run.')) {
     const run = state.runs[chat] ||= { chat, state: 'idle', partial: '', approvals: [], tool_approvals: [], cards: [] };
     if (e.type === 'run.state') {
+      if (e.state === 'running' && !['running', 'approval'].includes(run.state)) { run.steps = []; run.activity = []; run.started = Date.now() / 1000; run.skew = 0; }      // 0.26: a new turn
       run.state = e.state;
       if (e.state === 'running') run.partial = '';
       updateDot(chat, e.state);
@@ -690,7 +726,11 @@ function onEvent(e) {
     else if (e.type === 'run.info') run.info = plain(e.text);
     else if (e.type === 'run.added') run.added = e.added || [];
     else if (e.type === 'run.model') run.model = plain(e.label);
-    else if (e.type === 'run.activity') (run.activity ||= []).push(plain(e.text));
+    else if (e.type === 'run.step') {                       // 0.26: a tool or a thought, begun or finished
+      const list = run.steps ||= [];
+      const i = list.findIndex((x) => x.id === e.step.id);
+      if (i < 0) { list.push(e.step); if (e.step.took === undefined) run.skew = e.step.at - Date.now() / 1000; } else list[i] = e.step;
+    } else if (e.type === 'run.activity') (run.activity ||= []).push(plain(e.text));
   }
   if (['chats.changed'].includes(e.type)) {
     clearTimeout(state._chatsTimer);
@@ -758,7 +798,7 @@ function renderBanner() {
 function globalKeys(e) {
   if (document.querySelector('.overlay')) return;
   if (state.view === 'code' && views.code && views.code.onKey(e)) return;
-  if (['latex', 'slides', 'poster', 'pdf', 'cad'].includes(state.view) && views[state.view].onKey && views[state.view].onKey(e)) return;   // 0.18, 0.21, 0.24, 0.25
+  if (['latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop'].includes(state.view) && views[state.view].onKey && views[state.view].onKey(e)) return;   // 0.18, 0.21, 0.24, 0.25
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'n' && !e.shiftKey) { e.preventDefault(); newChat(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat('', 'brainstorm'); }
@@ -776,7 +816,7 @@ function globalKeys(e) {
     const next = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
     if (next) openChat(next.dataset.chat);
   } else if (e.key === 'F1') { e.preventDefault(); shortcutsHelp(); }
-  else if (!['code', 'latex', 'slides', 'poster', 'pdf', 'cad'].includes(state.view) && views[state.view] && views[state.view].onKey) views[state.view].onKey(e);
+  else if (!['code', 'latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop'].includes(state.view) && views[state.view] && views[state.view].onKey) views[state.view].onKey(e);
 }
 
 // ---------------------------------------------------------------- offline shell, notifications

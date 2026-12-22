@@ -6,6 +6,7 @@ window, the background service) is used, or a remote server (mode 3).
 """
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -236,6 +237,7 @@ class Bridge(QObject):
     themeChanged = Signal(str)
     askAssistant = Signal(str, bool)
     updateProgress = Signal(str)          # 0.11: JSON {state, percent, message, version, error} of this app's update
+    sliced = Signal(str, str, str)        # 0.26: slice id, the finished file (base64), what went wrong
     windowStateChanged = Signal(str)      # 0.24: normal · maximized · fullscreen · minimized (frameless window)
 
     # ---- 0.24: the window's own buttons, drawn by the page (the Linux app has no system title bar)
@@ -634,6 +636,63 @@ class Bridge(QObject):
         except (ValueError, OSError):
             return False
         return QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    # ---- 0.26: slicing on this computer for the Mona this window is connected to (a server seldom has a slicer)
+    def _slicer_root(self):
+        from .paths import data_dir
+        return data_dir() / 'printing' / 'slicer'
+
+    @Slot(result=str)
+    def slicerHere(self) -> str:
+        """JSON {name, can_install, installing}: the slicer of this computer (OrcaSlicer, Bambu Studio), '' when none."""
+        import sys
+
+        from .printing3d import slicer
+        job = getattr(self, '_slicer_install', None)
+        busy = bool(job and job.state == 'running')
+        found = None if busy else slicer.find(self._slicer_root())
+        return json.dumps({'name': found['name'] if found else '', 'can_install': sys.platform.startswith('linux'), 'installing': job.public() if job else None})
+
+    @Slot(result=bool)
+    def installSlicerHere(self) -> bool:
+        from .printing3d import slicer
+        job = getattr(self, '_slicer_install', None)
+        if job is None or job.state != 'running':
+            self._slicer_install = slicer.Install(self._slicer_root())
+        return True
+
+    @Slot(str, str, result=bool)
+    def sliceHere(self, sid: str, bundle: str) -> bool:
+        """Slice what the server prepared, in the background; ``sliced`` brings the file."""
+        import re
+        import tempfile
+        import threading
+
+        from .printing3d import slicer
+        if not re.fullmatch(r's[0-9a-f]{4,20}', sid):
+            return False
+        dispatcher = _UiDispatcher()
+        self._slice_dispatcher = dispatcher
+
+        def go():
+            data, error = '', ''
+            try:
+                b = json.loads(bundle)
+                tool = slicer.find(self._slicer_root())
+                if tool is None:
+                    raise slicer.SliceError('no slicer on this computer')
+                with tempfile.TemporaryDirectory(prefix='mona-slice-') as tmp:
+                    folder = Path(tmp)
+                    for i, (part, blob) in enumerate(zip(b['job']['parts'], b['parts'])):
+                        f = folder / f'{i + 1}.stl'
+                        f.write_bytes(base64.b64decode(blob))
+                        part['file'] = str(f)
+                    data = base64.b64encode(Path(slicer.run(tool, b['job'], folder)['file']).read_bytes()).decode()
+            except Exception as exc:
+                error = str(exc)[:600] or exc.__class__.__name__
+            dispatcher.run.emit(lambda: self.sliced.emit(sid, data, error))
+        threading.Thread(target=go, daemon=True, name='mona-slice').start()
+        return True
 
     @Slot(result=str)
     def printers(self) -> str:

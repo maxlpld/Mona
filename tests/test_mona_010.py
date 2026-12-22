@@ -235,8 +235,9 @@ def test_mona_assets_and_usage_meters():
     assert all(m.startswith('<svg') and 'currentColor' in m for v in meters.values() for m in v)
     usage = (WEB / 'js' / 'usage.js').read_text(encoding='utf8')
     assert "return 'fish'" in usage and "return 'bowl'" in usage and "return 'yarn'" in usage
-    chat = (WEB / 'js' / 'chat.js').read_text(encoding='utf8')
-    assert 'img/mona-thinking.gif' in chat and 'Mona is thinking' in chat
+    live = (WEB / 'js' / 'steps.js').read_text(encoding='utf8')                 # 0.26: the cat leads the live steps
+    assert 'img/mona-thinking.gif' in live and 'Mona is thinking' in live
+    assert 'new LiveSteps()' in (WEB / 'js' / 'chat.js').read_text(encoding='utf8')
     assert (WEB / 'img' / 'mona-thinking.gif').read_bytes()[:6] in (b'GIF89a', b'GIF87a')
     desktop = (ROOT / 'src' / 'agent_hub' / 'resources' / 'agent-hub.desktop').read_text(encoding='utf8')
     assert 'Name=Mona' in desktop and 'Icon=agent-hub' in desktop

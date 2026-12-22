@@ -30,6 +30,8 @@ class _Base(Owner):
     retext = Signal(str, str)       # (streamed, final): the end of the shown text is replaced
     approval = Signal(dict)
     route = Signal(str)
+    step = Signal(dict)             # 0.26: a tool the agent uses: begins {id, kind, title, detail}, ends {id, end, ok, result}
+    thought = Signal(object)        # 0.26: what it thinks, as it comes (None: a new thought begins)
 
 
 # ====================================================================== Claude Code / Codex
@@ -213,6 +215,10 @@ class CliBackend(_Base):
         elif kind == 'activity':
             self.activity.emit(value)
             self.log.emit(value)
+        elif kind == 'step':
+            self.step.emit({k: redact(v) if isinstance(v, str) else v for k, v in value.items()})
+        elif kind == 'thought':
+            self.thought.emit(value)
         elif kind == 'log':
             self.log.emit(redact(value))
         elif kind == 'error':

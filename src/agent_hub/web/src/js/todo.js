@@ -126,7 +126,7 @@ export class TodoView {
     photoMenu(anchor, [{ label: 'Photo of a handwritten list', kind: 'todo', icon: 'camera', run: (r) => this.reviewScan(r) }]);
   }
 
-  async reviewScan(r) {
+  async reviewScan(r, from = 'photo') {
     const lists = this.meta.lists || [];
     const here = this.current.startsWith('list:') ? this.current.slice(5) : '';
     const target = h('select', { 'aria-label': 'Add to the list' },
@@ -142,8 +142,8 @@ export class TodoView {
       return { t, keep, title, el: h('div', { class: 'scan-task' }, keep, h('div', { class: 'grow' }, title, extra ? h('small', { class: 'muted' }, extra) : null,
         t.subtasks.length ? h('ul', { class: 'small-text' }, t.subtasks.map((s) => h('li', {}, s))) : null)) };
     });
-    const answer = await dialog(`${r.tasks.length} task${r.tasks.length > 1 ? 's' : ''} read from the photo`, h('div', { class: 'form' },
-      h('p', { class: 'muted small-text' }, 'Untick what should not be added and correct the wording; [?] marks a word that could not be read. The photo itself was not kept.'),
+    const answer = await dialog(`${r.tasks.length} task${r.tasks.length > 1 ? 's' : ''} read from the ${from}`, h('div', { class: 'form' },
+      h('p', { class: 'muted small-text' }, 'Untick what should not be added and correct the wording; [?] marks a word that could not be read.' + (from === 'photo' ? ' The photo itself was not kept.' : '')),
       h('label', { class: 'field' }, h('span', {}, 'Add to'), target), h('div', { class: 'scan-tasks' }, rows.map((x) => x.el))),
     [{ label: 'Discard' }, { label: 'Add the tasks', kind: 'primary', value: () => 'ok' }]);
     if (answer !== 'ok') return;

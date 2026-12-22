@@ -8,6 +8,9 @@ Served by the engine itself, so the interface never loads anything from another 
 | replicad | replicad (CAD modelling)  | 1.2.2    | MIT        | npm package `replicad`, `dist/replicad.js` and its chunk |
 | occt    | OpenCascade, replicad build | 1.2.1  | LGPL-2.1   | npm package `replicad-opencascadejs`, `dist/replicad_single.*` |
 | three   | three.js                   | 0.187.0  | MIT        | npm package `three`, `build/three.module.js` and `three.core.js` |
+| manifold | Manifold (solid modelling) | 4.0.0  | Apache-2.0 | npm package `manifold-3d`, `manifold.js`, `manifold.wasm`, `package.json` |
+| opentype | opentype.js (letter outlines) | 2.0.2 | MIT     | npm package `opentype.js`, `dist/opentype.min.mjs` |
+| xterm   | xterm.js and its fit add-on | 6.0.0, 0.11.0 | MIT | npm packages `@xterm/xterm` (`lib/xterm.mjs`, `css/xterm.css`) and `@xterm/addon-fit` (`lib/addon-fit.mjs`) |
 
 `pdfjs/` holds `pdf.min.js` and `pdf.worker.min.js` (renamed from `.mjs`), the character maps (`cmaps/`), the
 standard fonts (`standard_fonts/`), the image decoders (`wasm/`, with their own licence files) and colour profiles
