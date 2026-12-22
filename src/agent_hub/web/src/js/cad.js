@@ -19,6 +19,9 @@ const SIZES = 'mona-cad-sizes';
 const qs = (o) => '?' + new URLSearchParams(o).toString();
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const phone = () => window.matchMedia && window.matchMedia('(max-width: 760px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px)').matches;
+// a tablet: fingers and a pencil, and not much width
+const touch = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const tablet = () => touch() && !phone() && window.innerWidth < 1250;
 function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
 function load(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } }
 const isNum = (s) => /^-?\d+(\.\d+)?$/.test(String(s).trim());
@@ -33,7 +36,7 @@ export class CadView {
     this.state = state;
     this.hooks = hooks;
     this.project = '';
-    this.sizes = Object.assign({ treeOpen: true, propsOpen: true, chatOpen: false }, load(SIZES) || {});
+    this.sizes = Object.assign({ treeOpen: true, propsOpen: true, chatOpen: false }, tablet() ? { propsOpen: false } : {}, load(SIZES) || {});
     if (phone()) Object.assign(this.sizes, { treeOpen: false, propsOpen: false, chatOpen: false });
     this.files = {};
   }
@@ -41,6 +44,8 @@ export class CadView {
   // ================================================================== mount, routes
   async mount(container, page) {
     this.container = container;
+    this.turn = (this.turn || 0) + 1;
+    clearTimeout(this.homeTimer);
     this.leaveEditor();
     const project = decodeURIComponent(page || '');
     if (project) { try { await this.open(project); return; } catch (e) { toast(e.message, 'error'); } }
@@ -69,13 +74,13 @@ export class CadView {
   }
 
   // 0.26: another page opens
-  away() { if (this.shape) this.leaveEditor(); }
+  away() { clearTimeout(this.homeTimer); if (this.shape) this.leaveEditor(); }
 
   onEvent(e) {
     if (this.shape) { this.shape.onEvent(e); return; }
     if (e.type !== 'docs.changed' || e.kind !== 'cad') return;
     if (!this.project) {
-      if (this.homeEl && this.homeEl.isConnected && this.state.view === 'cad' && !document.querySelector('.overlay')) { clearTimeout(this.homeTimer); this.homeTimer = setTimeout(() => this.home(), 400); }
+      if (this.homeEl && this.homeEl.isConnected && this.state.view === 'cad' && !document.querySelector('.overlay')) { clearTimeout(this.homeTimer); this.homeTimer = setTimeout(() => { if (this.onStart()) this.home(); }, 400); }
       return;
     }
     if (e.project !== this.project && !(e.path || '').endsWith('/' + this.project)) return;
@@ -83,10 +88,15 @@ export class CadView {
   }
 
   // ================================================================== start screen
+  // 0.26.2: is the start screen (still) what is shown? A part that is being opened must not be covered by it again
+  onStart() { return !this.project && !this.shape && this.homeEl && this.homeEl.isConnected && this.state.view === 'cad' && /^#\/cad\/?$/.test(location.hash) && !document.querySelector('.overlay'); }
+
   async home() {
     this.project = '';
+    const turn = this.turn = (this.turn || 0) + 1;
     let ov;
     try { ov = await api.get(B); } catch (e) { ov = { projects: [], root: '', error: e.message }; }
+    if (turn !== this.turn) return;                      // something else was opened meanwhile
     const home = new Home({
       title: 'Workshop', sub: 'Models, 3D printers and prints.', before: workshopTabs('models'),
       menuButton: this.hooks.menuButton,
@@ -94,7 +104,6 @@ export class CadView {
         { title: 'Model with Mona', text: 'Say what you want: it appears beside the chat, with sliders.', icon: 'sparkle', onclick: () => this.hooks.newChat('Make a 3D model of ') },
         { title: 'New part', text: 'Start from a sketch on a plane.', icon: 'cube', onclick: () => this.createDialog() },
         { title: 'From a sketch or photo', text: 'Mona builds the part from your drawing.', icon: 'camera', onclick: () => this.fromPicture() },
-        { title: 'Describe it to Mona', text: 'Say what you need; Mona models it.', icon: 'ai', onclick: () => this.describe() },
         { title: 'Import', text: 'STL, STEP, 3MF, OBJ, or a part saved from Mona.', icon: 'import', onclick: () => this.importFiles() },
       ],
       heading: 'Models', items: ov.projects || [], sortKey: 'mona-cad-sort',
@@ -162,17 +171,6 @@ export class CadView {
     else location.hash = '#/cad/' + encodeURIComponent(project);
   }
 
-  async describe() {
-    const box = h('textarea', { rows: 6, placeholder: 'For example: a holder for a 6 mm tip, 40 × 25 mm base, 8 mm thick, two M3 holes 30 mm apart, rounded corners.', 'aria-label': 'Describe the part' });
-    const r = await dialog('Describe the part', h('div', {}, box, h('p', { class: 'muted small-text' }, 'Mona builds it on the CAD page with the model you choose in the Mona pane. You can change everything afterwards.')),
-      [{ label: 'Cancel' }, { label: 'Build it', kind: 'primary', value: () => box.value.trim() || false }]);
-    if (!r || r === 'Cancel') return;
-    const title = r.split(/[.,\n]/)[0].replace(/^(an?|the|make|build|create)\s+/i, '').slice(0, 40) || 'Part';
-    const project = (await api.post(B, { title })).project;
-    this.pendingAsk = { files: [], text: r + '\n\n(Model it in this CAD project: main sizes as variables, then check build/ and say what you assumed.)' };
-    location.hash = '#/cad/' + encodeURIComponent(project);
-  }
-
   async downloadZip(project) {
     try { await saveAs(project + '.zip', 'application/zip', async () => (await api.request('GET', `${B}/zip${qs({ project })}`, undefined, { raw: true })).blob(), { pickFirst: true }); }
     catch (e) { toast(e.message, 'error'); }
@@ -190,7 +188,10 @@ export class CadView {
   }
 
   async open(project) {
+    const turn = this.turn = (this.turn || 0) + 1;
+    clearTimeout(this.homeTimer);
     const r = await api.get(`${B}/model${qs({ project })}`);
+    if (turn !== this.turn) return;
     this.leaveEditor();
     if (r.kind === 'script') { this.shape = await modelPage(this.container, r.project, this.state, this.hooks); return; }      // 0.26: a shape model
     this.project = r.project;
@@ -207,6 +208,7 @@ export class CadView {
     this.chatView = null;
     this.shell();
     const { Viewer } = await import('./cad/viewer.js');
+    if (turn !== this.turn) return;                      // left again while it loaded
     this.viewer = new Viewer(this.viewHost, { click: (e) => this.viewClick(e), dblclick: (e) => this.viewDouble(e) });
     this.renderAll();
     this.rebuild(true);
@@ -288,7 +290,7 @@ export class CadView {
   renderInfo() {
     if (this.measure && this.measure.result) { put(this.infoEl, this.measure.result); return; }
     if (this.pickMode) { put(this.infoEl, h('span', {}, this.pickHint || 'Tap the part'), button('Done', { kind: 'small', onclick: () => this.endPick() })); return; }
-    put(this.infoEl, h('span', { class: 'muted' }, phone() ? 'One finger turns, two fingers move and zoom.' : 'Left drag turns, right drag or Shift moves, the wheel zooms. Keys 1 2 3 0: front, top, right, iso.'));
+    put(this.infoEl, h('span', { class: 'muted' }, phone() || touch() ? 'One finger or the pencil turns, two fingers move and zoom.' : 'Left drag turns, right drag or Shift moves, the wheel zooms. Keys 1 2 3 0: front, top, right, iso.'));
   }
 
   fileMenu(anchor) {
@@ -702,7 +704,7 @@ export class CadView {
     this.renderTree();
     this.renderProps();
     this.drawSketches();
-    if (phone() && id && !this.sizes.propsOpen) this.toggle('propsOpen', true);
+    if ((phone() || tablet()) && id && !this.sizes.propsOpen) this.toggle('propsOpen', true);
   }
 
   async deleteFeature(id) {
@@ -1013,14 +1015,18 @@ export class CadView {
     const rollback = this.model.rollback;
     const { Sketcher } = await import('./cad/sketcher.js');
     this.page.classList.add('sketching');
-    if (!this.sizes.propsOpen && !phone()) this.toggle('propsOpen', true);
+    if (tablet()) {                                       // the whole width to draw on; the panels come back with Done
+      this.panelsBefore = { treeOpen: this.sizes.treeOpen, propsOpen: this.sizes.propsOpen };
+      Object.assign(this.sizes, { treeOpen: false, propsOpen: false });
+      this.applySizes(); this.renderTop();
+    } else if (!this.sizes.propsOpen && !phone()) this.toggle('propsOpen', true);
     this.sketchStart = JSON.stringify(f);
     this.sketcher = new Sketcher(this.viewer, this.viewHost, this.propsEl, {
       feature: f, frame: fr, vars: evalVars(this.model).values,
       onChange: () => {},
       onDone: (sketch) => this.endSketch(id, sketch, rollback),
     });
-    put(this.infoEl, h('span', { class: 'muted' }, `Sketch on ${typeof f.plane === 'string' ? (PLANES[f.plane] || {}).label || f.plane : 'a face'} — Done or Enter to finish, Esc to stop a line.`));
+    put(this.infoEl, h('span', { class: 'muted' }, `Sketch on ${typeof f.plane === 'string' ? (PLANES[f.plane] || {}).label || f.plane : 'a face'}` + (touch() ? '. The pencil draws, fingers move and zoom. Press Done when it is finished.' : ' — Done or Enter to finish, Esc to stop a line.')));
     this.viewer.setSketches([]);
   }
 
@@ -1029,6 +1035,7 @@ export class CadView {
     this.sketcher = null;
     if (s) s.destroy();
     this.page.classList.remove('sketching');
+    if (this.panelsBefore) { Object.assign(this.sizes, this.panelsBefore); this.panelsBefore = null; this.applySizes(); }
     const wasEmpty = this.sketchStart && !(JSON.parse(this.sketchStart).entities || []).length;
     if (wasEmpty && (!sketch || !sketch.entities.length)) {
       // a new sketch left empty: it goes

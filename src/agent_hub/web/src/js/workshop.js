@@ -80,9 +80,9 @@ export class WorkshopView {
     clearTimeout(this.slicerTimer);
     const again = () => { this.slicerTimer = setTimeout(async () => { if (box.isConnected && this.pane) { const r = await api.get('/api/v1/printers').catch(() => null); if (r) this.slicer(box, r.slicer); } }, 1200); };
     const ins = s.installing;
-    const run = (file = '') => api.post('/api/v1/slicer/install', { file }).then(again, (e) => toast(e.message, 'error'));
+    const run = (file = '') => api.post('/api/v1/slicer/install', { file }).then((r) => this.slicer(box, { ...s, installing: r }), (e) => toast(e.message, 'error'));
     if (ins && ins.state === 'running') {
-      put(box, h('h2', {}, 'Slicer'), h('p', { role: 'status' }, `Installing the slicer… ${ins.percent || 0} %`), h('div', { class: 'update-track' }, h('div', { class: 'update-fill', style: { width: (ins.percent || 2) + '%' } })));
+      put(box, h('h2', {}, 'Slicer'), h('p', { role: 'status' }, `${ins.step || 'Downloading'}… ${ins.percent || 0} %`), h('div', { class: 'update-track' }, h('div', { class: 'update-fill', style: { width: (ins.percent || 2) + '%' } })));
       again(); return;
     }
     if (s.ready) {
@@ -91,9 +91,9 @@ export class WorkshopView {
       return;
     }
     put(box, h('h2', {}, 'Slicer'), h('p', {}, 'To turn models into prints, Mona uses a free, open source slicer with the settings made for each printer. It runs on the computer where Mona runs.'),
-      ins && ins.state === 'failed' ? h('p', { class: 'cad-warn' }, ins.error) : null,
-      h('div', { class: 'row' }, button('Install the slicer', { kind: 'primary', icon: 'download', onclick: () => run() }), (s.appimages || []).map((f) => button('Use the one already downloaded', { icon: 'file-archive', title: f, onclick: () => run(f) }))),
-      h('p', { class: 'muted small-text' }, 'About 130 MB from the project’s own releases. Have your own already? Give its place in Settings › General › 3D printing.'));
+      ins && ins.state === 'failed' ? h('div', { class: 'print-note bad', role: 'alert' }, icon('warning'), h('div', {}, h('strong', {}, 'The slicer was not installed. '), ins.error)) : s.cannot ? h('div', { class: 'print-note bad' }, icon('warning'), h('div', {}, 'It cannot be installed here yet: ' + s.cannot + '.')) : null,
+      h('div', { class: 'row' }, button(ins && ins.state === 'failed' ? 'Try again' : 'Install the slicer', { kind: 'primary', icon: 'download', disabled: !!s.cannot, onclick: () => run() }), (s.appimages || []).map((f) => button('Use the one already downloaded', { icon: 'file-archive', title: f, onclick: () => run(f) }))),
+      h('p', { class: 'muted small-text' }, 'About 140 MB from the project’s own releases. Have your own already? Give its place in Settings › General › 3D printing.'));
     this.inApp(box);
   }
 

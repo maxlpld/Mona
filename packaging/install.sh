@@ -4,7 +4,8 @@
 #   curl -fsSL https://github.com/maxlpld/Mona/releases/latest/download/install.sh | sudo bash
 #
 #   sudo bash install.sh                 # install version @VERSION@ as a system service
-#   sudo bash install.sh --docker        # the same in Docker (folder /srv/agent-hub; --dir another folder)
+#   sudo bash install.sh --docker        # the same in Docker (folder /srv/agent-hub; --dir another folder);
+#                                        # run it again to update the image: folder, port and address stay
 #   sudo bash install.sh --update        # update to the latest release (later: the Update button does it)
 #   sudo bash install.sh --wheel FILE    # install a wheel you downloaded
 #   sudo bash install.sh --port 8765     # another local port
@@ -24,7 +25,8 @@ PORT=8765
 WHEEL=""
 UPDATE=0
 DOCKER=0
-DIR="/srv/agent-hub"
+DIR=""
+PORT_SET=0
 AGENTS=1
 SERVE=1
 PAIR=1
@@ -35,7 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --update) UPDATE=1 ;;
     --wheel) WHEEL="$2"; shift ;;
-    --port) PORT="$2"; shift ;;
+    --port) PORT="$2"; PORT_SET=1; shift ;;
     --version) VERSION="$2"; shift ;;
     --docker) DOCKER=1 ;;
     --dir) DIR="$2"; shift ;;
@@ -127,7 +129,10 @@ if command -v apt-get >/dev/null; then
     for pkg in fonts-inter fonts-crosextra-carlito fonts-crosextra-caladea; do
       dpkg -s "$pkg" >/dev/null 2>&1 || paper+=("$pkg")
     done
-    # 0.26: the camera of the larger 3D printers (the slicer says itself what it needs, on the Printers page)
+    # 0.26: the camera of the larger 3D printers; 0.26.2: the libraries of the slicer
+    for pkg in libwebkit2gtk-4.1-0 libgtk-3-0 libgl1 libegl1 libopengl0 libglu1-mesa libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libmanette-0.2-0 libfontconfig1; do
+      dpkg -s "$pkg" >/dev/null 2>&1 || dpkg -s "${pkg}t64" >/dev/null 2>&1 || paper+=("$pkg")
+    done
     command -v ffmpeg >/dev/null || paper+=(ffmpeg)
     if [ ${#paper[@]} -gt 0 ]; then
       say "Installing what Purrview, the LaTeX page and 3D printers need: ${paper[*]}"
@@ -146,8 +151,20 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || { 
 if [ "$DOCKER" = 1 ]; then
   command -v docker >/dev/null && docker compose version >/dev/null 2>&1 \
     || { echo "Docker with the Compose plugin is required for --docker (https://docs.docker.com/engine/install/)." >&2; exit 1; }
+  # 0.26.2: run again on a server that has it: the same folder, port and address as before
+  if [ -z "$DIR" ]; then
+    DIR=$(docker ps -a --filter label=com.docker.compose.service=agent-hub --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1 || true)
+    [ -n "$DIR" ] && [ -f "$DIR/docker-compose.yml" ] || DIR="/srv/agent-hub"
+  fi
   mkdir -p "$DIR"
   cd "$DIR"
+  OLD_HOSTS=""
+  if [ -f docker-compose.yml ]; then
+    cp -p docker-compose.yml docker-compose.yml.before               # what you changed by hand is still there
+    old_port=$(sed -n 's/^ *- *"127\.0\.0\.1:\([0-9]*\):8765".*/\1/p' docker-compose.yml | head -1)
+    [ "$PORT_SET" = 0 ] && [ -n "$old_port" ] && PORT="$old_port"
+    OLD_HOSTS=$(sed -n 's/^ *AGENT_HUB_SERVE_HOSTS: *"\([^"]*\)".*/\1/p' docker-compose.yml | head -1)
+  fi
   say "Agent Hub $VERSION in Docker ($DIR)"
   curl -fsSL -o docker-compose.yml "https://github.com/$REPO/releases/download/v$VERSION/docker-compose.yml"
   curl -fsSL -o SHA256SUMS.txt "https://github.com/$REPO/releases/download/v$VERSION/SHA256SUMS.txt"
@@ -157,7 +174,8 @@ if [ "$DOCKER" = 1 ]; then
     while port_busy "$PORT"; do PORT=$((PORT + 1)); done           # never take a port another program uses
   fi
   sed -i "s#\"127.0.0.1:8765:8765\"#\"127.0.0.1:$PORT:8765\"#" docker-compose.yml
-  if [ ! -f compose.override.yaml ]; then                         # your own settings, kept by updates
+  [ -z "$OLD_HOSTS" ] || sed -i "s#AGENT_HUB_SERVE_HOSTS: \"\"#AGENT_HUB_SERVE_HOSTS: \"$OLD_HOSTS\"#" docker-compose.yml
+  if [ ! -f docker-compose.yml.before ] && [ ! -f compose.override.yaml ] && [ ! -f compose.override.yml ] && [ ! -f docker-compose.override.yml ] && [ ! -f docker-compose.override.yaml ]; then                         # your own settings, kept by updates
     mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
     mem_mb=$(( mem_kb / 1024 / 3 )); [ "$mem_mb" -lt 1024 ] && mem_mb=1024
     cores=$(nproc); cpus=$(( cores / 2 )); [ "$cpus" -lt 1 ] && cpus=1
@@ -254,6 +272,11 @@ else
   sudo -iu "$SERVICE_USER" agent-hub latex install \
     || echo "note: LaTeX was not installed; Settings › Code › LaTeX installs it later with one button."
 fi
+
+# 0.26.2: the slicer for 3D prints, so a print can be prepared and started from the phone
+say "The slicer for 3D prints (about 140 MB, once)"
+sudo -iu "$SERVICE_USER" agent-hub slicer install \
+  || echo "note: the slicer is not ready; Workshop > Printers says what is missing."
 
 if [ "$UPDATE" = 0 ] || [ ! -f /etc/systemd/system/agent-hub.service ]; then
   if ! systemctl is-active --quiet agent-hub.service; then

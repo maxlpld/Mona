@@ -285,7 +285,7 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 
 | Feature | Engine | Web | Native | Note |
 |---|---|---|---|---|
-| CAD page (sidebar › Create › Workshop since 0.26): start screen with every part and its picture; new part, from a sketch or photo, describe it to Mona, import | ✓ | ✓ | — | `<default folder>/CAD/<part>/model.json` |
+| CAD page (sidebar › Create › Workshop since 0.26): start screen with every part and its picture; new part, from a sketch or photo, with Mona (beside a chat), import | ✓ | ✓ | — | `<default folder>/CAD/<part>/model.json` |
 | Parametric features: sketch (on a plane or a flat face, with an offset), extrude (distance, through all, both sides), revolve, hole (M1.6–M12 clearance / tap, counterbore, countersink), fillet, chamfer, shell, box, cylinder, sphere, linear and circular patterns, mirror, move, combine parts, loft, imported STEP / STL | n/a | ✓ | — | OpenCascade (replicad) in a worker on each device; results kept per feature |
 | Variables and formulas in every value (`wall * 2`, `3 mm`, `sqrt`, trigonometry in degrees); renaming a variable renames it everywhere | n/a | ✓ | — | |
 | Sketch editor: line chains, rectangle, circle, arc, slot, polygon, point, construction geometry; snapping with automatic coincident / horizontal / vertical; constraints (parallel, perpendicular, equal, tangent, concentric, midpoint, symmetric, fix …) and dimensions; degrees of freedom shown | n/a | ✓ | — | solver: damped Gauss–Newton; formulas stay formulas |
@@ -309,6 +309,6 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Starting a print from the page, or by Mona after your tap | ✓ | ✓ | — | needs *LAN only* and *Developer mode* with current firmware |
 | Live apps beside a chat: reload on change, versions, saved state, errors to Mona | ✓ | ✓ | — | `<default folder>/Apps`; closed frame, no network |
 | Terminal beside a chat, read (and used) by Mona on request | ✓ | ✓ | — | devices that may use Code; Linux |
-| Boards: pen pressure, palm rejection, eraser, shapes, text, formulas, pictures, select and scale, undo; handwriting to notes and to-dos, sketches to 3D models | ✓ | ✓ | — | `<default folder>/Boards` |
+| Boards: pen pressure, palm rejection, eraser, shapes, text, formulas, pictures, select and scale, undo; handwriting to notes and to-dos, sketches to 3D models; Mona draws and writes on them (`board_draw`), live, to be undone like one’s own strokes | ✓ | ✓ | — | `<default folder>/Boards` |
 | Live steps with details and times, kept folded with each reply | ✓ | ✓ | — | Claude Code and Codex |
 | Notification when a print finishes, stops or pauses | ✓ | ✓ | — | Settings › General › Notifications |

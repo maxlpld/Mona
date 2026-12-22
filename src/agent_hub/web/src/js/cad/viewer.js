@@ -18,11 +18,20 @@ export const VIEWS = {
   left: { dir: [-1, 0, 0], up: [0, 0, 1], label: 'Left' },
 };
 
+// 0.26.2: a window without 3D graphics still opens the part: sketches, features, sizes and printing work, only the
+// shaded picture is missing (and the page says so)
+function flatRenderer(host) {
+  const canvas = document.createElement('canvas');
+  const size = { x: 1, y: 1 };
+  host.append(Object.assign(document.createElement('div'), { className: 'cad-flat small-text', textContent: 'This window has no 3D graphics, so the part is not drawn. Sketching, building, exporting and printing work.' }));
+  return { domElement: canvas, flat: true, setPixelRatio() {}, setSize(w, h) { size.x = w; size.y = h; canvas.width = w; canvas.height = h; }, getSize(v) { return v.set(size.x, size.y); }, render() {}, dispose() { host.querySelector('.cad-flat')?.remove(); }, forceContextLoss() {} };
+}
+
 export class Viewer {
   constructor(host, hooks = {}) {
     this.host = host;
     this.hooks = hooks;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
+    try { this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false }); } catch { this.renderer = flatRenderer(host); }
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.localClippingEnabled = true;
     this.canvas = this.renderer.domElement;
@@ -30,6 +39,7 @@ export class Viewer {
     this.canvas.setAttribute('aria-label', '3D view of the part');
     this.canvas.tabIndex = 0;
     host.append(this.canvas);
+    this.canvas.addEventListener('webglcontextrestored', () => this.render());        // a tablet takes it away in the background
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100000);
     this.camera.up.set(0, 0, 1);
@@ -59,6 +69,7 @@ export class Viewer {
   destroy() {
     this.resizeObs.disconnect();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();                    // a phone has only a few 3D views to give
     this.canvas.remove();
   }
 
@@ -290,7 +301,11 @@ export class Viewer {
     const pointers = new Map();
     let mode = '', last = null, moved = 0, pinch = null;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+    // the pencil and fingers belong to this view (no scrolling, no handwriting field)
+    for (const t of ['touchstart', 'touchmove']) c.addEventListener(t, (e) => e.preventDefault(), { passive: false });
     c.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && this.penDown) return;                              // the hand rests on the glass
+      if (e.pointerType === 'pen') { this.penDown = true; pointers.clear(); mode = ''; pinch = null; }
       c.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       moved = 0;
@@ -313,13 +328,14 @@ export class Viewer {
       const dx = e.clientX - last.x, dy = e.clientY - last.y;
       moved += Math.abs(dx) + Math.abs(dy);
       last = { x: e.clientX, y: e.clientY };
-      if (moved < 3) return;
+      if (moved < (e.pointerType === 'mouse' ? 3 : 8)) return;
       if (mode === 'pan') this.pan(dx, dy); else if (mode === 'orbit') this.orbit(dx, dy);
     });
     const up = (e) => {
-      pointers.delete(e.pointerId);
+      if (e.pointerType === 'pen') this.penDown = false;
+      if (!pointers.delete(e.pointerId)) return;
       if (!pointers.size) {
-        if (moved < 4 && mode !== 'pinch' && this.hooks.click) this.hooks.click(e);
+        if (moved < (e.pointerType === 'mouse' ? 4 : 9) && e.type !== 'pointercancel' && mode !== 'pinch' && this.hooks.click) this.hooks.click(e);
         mode = ''; last = null; pinch = null;
       } else if (pointers.size === 1) { const p = [...pointers.values()][0]; last = { x: p.x, y: p.y }; mode = 'orbit'; moved = 10; }
     };

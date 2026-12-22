@@ -3,8 +3,8 @@
 const outlines = new WeakMap();
 const images = new Map();
 export const PAPER = '#ffffff';
-export const INK = { auto: '#141414', red: '#c8372d', orange: '#d9822b', green: '#2e8b57', blue: '#2b62c4', violet: '#7a45b8' };
-const NIGHT = { auto: '#f2f0ec', red: '#f2857c', orange: '#f0ad66', green: '#7fd0a0', blue: '#8fb4f5', violet: '#c39bea' };
+export const INK = { auto: '#141414', red: '#c8372d', orange: '#d9822b', green: '#2e8b57', blue: '#2b62c4', violet: '#7a45b8', paper: PAPER };        // paper: what Mona fills a shape with to hide what is behind it
+const NIGHT = { auto: '#f2f0ec', red: '#f2857c', orange: '#f0ad66', green: '#7fd0a0', blue: '#8fb4f5', violet: '#c39bea', paper: '#1b1a19' };
 export const ink = (c, dark) => (dark ? NIGHT : INK)[c] || c;
 
 // a stroke as one filled shape: its width follows the pressure of the pen (pts: x, y, pressure, x, y, pressure …)
@@ -101,7 +101,10 @@ export function draw(ctx, it, dark, { skipMath = null, ready = null } = {}) {
   const c = ink(it.color || 'auto', dark);
   ctx.fillStyle = c; ctx.strokeStyle = c;
   if (it.type === 'pen') {
-    if (it.tool === 'marker') { ctx.save(); ctx.globalAlpha = 0.32; ctx.globalCompositeOperation = dark ? 'screen' : 'multiply'; ctx.fill(outline(it)); ctx.restore(); } else ctx.fill(outline(it));
+    if (it.tool === 'marker') { ctx.save(); ctx.globalAlpha = 0.32; ctx.globalCompositeOperation = dark ? 'screen' : 'multiply'; ctx.fill(outline(it)); ctx.restore(); } else {
+      if (it.fill) { ctx.fillStyle = ink(it.fill, dark); ctx.beginPath(); for (let i = 0; i < it.pts.length; i += 3) ctx.lineTo(it.pts[i], it.pts[i + 1]); ctx.closePath(); ctx.fill(); ctx.fillStyle = c; }
+      if (it.size > 0) ctx.fill(outline(it));
+    }
     return;
   }
   if (it.type === 'text') {
@@ -119,7 +122,8 @@ export function draw(ctx, it, dark, { skipMath = null, ready = null } = {}) {
     ctx.moveTo(it.x1, it.y1); ctx.lineTo(it.x2, it.y2);
     if (it.type === 'arrow') { const a = Math.atan2(it.y2 - it.y1, it.x2 - it.x1), L = 8 + it.size * 2.5; for (const s of [-0.45, 0.45]) { ctx.moveTo(it.x2, it.y2); ctx.lineTo(it.x2 - L * Math.cos(a + s), it.y2 - L * Math.sin(a + s)); } }
   }
-  ctx.stroke();
+  if (it.fill && (it.type === 'rect' || it.type === 'ellipse')) { ctx.fillStyle = ink(it.fill, dark); ctx.fill(); }
+  if (it.size > 0) ctx.stroke();
 }
 
 /** Everything (or some of it) as a PNG on white, for Mona and for the start screen; null when there is nothing. */
@@ -135,5 +139,7 @@ export async function toPng(items, side = 2000) {
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(k, 0, 0, k, -b[0] * k, -b[1] * k);
   for (const it of items) draw(ctx, it, false);
-  return new Promise((r) => cv.toBlob(r, 'image/png'));
+  const png = await new Promise((r) => cv.toBlob(r, 'image/png'));
+  if (png) png.box = b;                                  // the part of the board it shows
+  return png;
 }

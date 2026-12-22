@@ -9,7 +9,7 @@ def main(argv=None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     from .extras import activate
     activate()                                           # 0.14: parts Mona added itself (Purrview PDF …)
-    if argv and argv[0] in ('serve', 'pair', 'service', 'code', 'latex'):
+    if argv and argv[0] in ('serve', 'pair', 'service', 'code', 'latex', 'slicer'):
         from .engine.cli import main as engine_main      # headless: no Qt needed
         return engine_main(argv)
     if argv and argv[0] == 'link':                        # 0.18: SPM Studio and other linked applications
@@ -32,6 +32,13 @@ def main(argv=None) -> int:
     if args.data:
         os.environ['AGENT_HUB_DATA'] = args.data
     from PySide6.QtWidgets import QApplication, QMessageBox
+    # 0.26.2: 3D views in the window: the web view shares the graphics of the app, and draws in software where there are none
+    from PySide6.QtCore import QCoreApplication, Qt
+    if QCoreApplication.instance() is None:
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '')
+    if 'gpu' not in flags:                       # (without this, many PCs are "blocklisted" and show no 3D at all)
+        os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = (flags + ' --ignore-gpu-blocklist --enable-unsafe-swiftshader').strip()
     app = QApplication.instance() or QApplication([sys.argv[0], *qt_args])
     app.setApplicationName('Mona')
     app.setApplicationDisplayName('Mona')

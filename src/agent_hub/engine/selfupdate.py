@@ -65,11 +65,20 @@ SERVER_DEPS = ['cryptography>=41', 'segno>=1.5', 'keyring>=24', 'pypdf>=4', 'pil
 NEWSPAPER_DEPS = ['weasyprint>=60', 'pymupdf>=1.23', 'pypdf>=4', 'pillow>=10']
 
 
+def runtime_fits(venv: Path) -> bool:
+    """Was this environment made with the Python of this image? After a new image with a newer Python it is an empty
+    shell: its packages belong to the old one."""
+    v = sys.version_info
+    return (venv / 'bin' / 'python').exists() and (venv / 'lib' / f'python{v[0]}.{v[1]}' / 'site-packages' / 'pip').is_dir()
+
+
 def install_container(wheel: Path, version: str) -> tuple[bool, str]:
     rt = runtime_dir()
     venv = rt / 'venv'
     py = venv / 'bin' / 'python'
-    if not py.exists():
+    if not runtime_fits(venv):
+        import shutil
+        shutil.rmtree(venv, ignore_errors=True)
         ok, log = _run([sys.executable, '-m', 'venv', str(venv)])
         if not ok:
             return False, 'could not create the update environment: ' + log
@@ -120,7 +129,7 @@ def use_runtime(argv: list[str]) -> None:
         installed = (rt / 'VERSION').read_text(encoding='utf8').strip()
     except OSError:
         return
-    if not py.exists() or _version_tuple(installed) <= _version_tuple(__version__):
+    if not runtime_fits(rt / 'venv') or _version_tuple(installed) <= _version_tuple(__version__):
         return
     env = dict(os.environ, AGENT_HUB_RUNTIME='1', PATH=f'{py.parent}:{os.environ.get("PATH", "")}')
     os.execve(str(py), [str(py), '-m', 'agent_hub', *argv], env)

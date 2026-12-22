@@ -275,7 +275,8 @@ export class Sketcher {
     const bad = (this.solved.failing || []).length;
     put(this.status,
       bad ? h('span', { class: 'cad-warn' }, `${bad} constraint${bad > 1 ? 's' : ''} cannot be kept`) : n === 0 ? h('span', {}, 'Fully defined') : n ? h('span', { class: 'muted' }, `${n} degree${n > 1 ? 's' : ''} of freedom left`) : null,
-      this.draft && this.draft.tool === 'line' && this.draft.from ? h('span', { class: 'muted' }, ' · Esc to stop the line') : null);
+      this.draft && this.draft.tool === 'line' && this.draft.from ? button('Stop the line', { kind: 'small ghost', title: 'Stop the line (Esc)', onclick: () => { this.draft = null; this.draw(); } })
+        : this.draft && this.draft.tool === 'polygon' && (this.draft.points || []).length > 2 ? button('Close the shape', { kind: 'small ghost', title: 'Close the shape (Enter)', onclick: () => this.closePolygon() }) : null);
   }
 
   renderTools() {
@@ -339,15 +340,18 @@ export class Sketcher {
   // ------------------------------------------------------------ input
   bind() {
     const svg = this.svg;
-    let drag = null, panning = null;
+    let drag = null, panning = null, pen = false, penDown = null, again = '';          // pen: once a pencil was used, fingers only move the view
     const pointers = new Map();
+    for (const t of ['touchstart', 'touchmove']) svg.addEventListener(t, (e) => e.preventDefault(), { passive: false });      // no scrolling, no handwriting field
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
     svg.addEventListener('wheel', (e) => { e.preventDefault(); this.viewer.zoom(Math.pow(1.0015, e.deltaY * (e.deltaMode === 1 ? 30 : 1)), e.clientX, e.clientY); }, { passive: false });
     svg.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && penDown !== null) return;                    // the hand rests on the glass while the pencil draws
+      if (e.pointerType === 'pen') { pen = true; penDown = e.pointerId; pointers.clear(); panning = null; }
       svg.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size === 2) { drag = null; const [a, b] = [...pointers.values()]; panning = { pinch: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; }
-      if (e.button === 2 || e.button === 1 || e.shiftKey && this.tool !== 'select') { panning = { x: e.clientX, y: e.clientY }; return; }
+      if (pointers.size === 2) { if (drag) { drag = null; this.solveNow(); } if (this.draft && this.draft.fresh) this.draft = null; const [a, b] = [...pointers.values()]; panning = { pinch: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; return; }
+      if (e.button === 2 || e.button === 1 || e.shiftKey && this.tool !== 'select' || (e.pointerType === 'touch' && pen)) { panning = { x: e.clientX, y: e.clientY }; return; }
       const p = this.local(e);
       if (this.tool === 'select') {
         const hit = this.hit(e);
@@ -355,15 +359,18 @@ export class Sketcher {
         if (hit.kind === 'dim') { this.editDimension(hit.index); return; }
         const key = hit.kind === 'point' ? 'p:' + hit.ref : hit.id;
         if (e.ctrlKey || e.metaKey || e.shiftKey || this.multi) { if (this.selected.has(key)) this.selected.delete(key); else this.selected.add(key); }
+        else if (e.pointerType !== 'mouse') { again = this.selected.has(key) ? key : ''; this.selected.add(key); }      // taps add up (there is no Ctrl key); a tap beside clears
         else if (!this.selected.has(key)) { this.selected.clear(); this.selected.add(key); }
         const ref = hit.kind === 'point' ? hit.ref : this.dragRef(hit.id, p);
-        drag = ref ? { ref, moved: false } : null;
+        drag = ref ? { ref, moved: false, from: [e.clientX, e.clientY] } : null;
         this.draw(); this.renderPanel();
         return;
       }
       this.toolDown(this.snap(p), e);
+      this.draw();
     });
     svg.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' && !pointers.has(e.pointerId)) return;
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (panning) {
         if (pointers.size === 2) {
@@ -378,6 +385,7 @@ export class Sketcher {
       const p = this.local(e);
       if (drag) {
         const sp = this.snap(p, drag.ref.split('.')[0]);
+        if (!drag.moved && drag.from && Math.hypot(e.clientX - drag.from[0], e.clientY - drag.from[1]) < (e.pointerType === 'mouse' ? 2 : 8)) return;
         drag.moved = true;
         drag.snapRef = sp.ref;
         this.solveNow({ ref: drag.ref, to: sp.at });
@@ -386,11 +394,14 @@ export class Sketcher {
         return;
       }
       if (this.tool === 'select') { const hit = this.hit(e); const old = JSON.stringify(this.hover); this.hover = hit ? { id: hit.id, ref: hit.ref } : null; if (old !== JSON.stringify(this.hover)) this.draw(); return; }
-      if (this.draft) { const sp = this.snap(p); this.draft.at = sp.at; this.draft.snapRef = sp.ref; this.draft.hint = this.hintFor(); this.draw(); }
+      if (this.draft) { const sp = this.snap(p); this.ownStart(sp); this.draft.at = sp.at; this.draft.snapRef = sp.ref; this.draft.hint = this.hintFor(); this.draw(); }
       else { this.draft = { tool: this.tool, at: this.snap(p).at }; this.draw(); }
     });
     const up = (e) => {
-      pointers.delete(e.pointerId);
+      if (again && !(drag && drag.moved)) { this.selected.delete(again); this.draw(); this.renderPanel(); }
+      again = '';
+      if (e.pointerId === penDown) penDown = null;
+      if (!pointers.delete(e.pointerId)) return;
       if (panning) { if (!pointers.size) panning = null; return; }
       if (drag) {
         if (drag.moved) {
@@ -402,6 +413,8 @@ export class Sketcher {
         drag = null;
         return;
       }
+      if (e.type === 'pointercancel') { if (this.draft) this.draft.pressed = false; return; }
+      if (this.draft) this.draft.fresh = false;
       if (this.tool !== 'select' && this.draft && this.draft.pressed) this.toolUp(this.snap(this.local(e)));
     };
     svg.addEventListener('pointerup', up);
@@ -473,6 +486,7 @@ export class Sketcher {
     const t = this.tool;
     const d = this.draft && this.draft.tool === t ? this.draft : (this.draft = { tool: t, at: sp.at });
     d.pressed = true;
+    d.fresh = !(d.from || d.center || d.points);          // begun with this touch: a second finger takes it back
     if (t === 'point') {
       const id = entityId(this.sketch, 'p');
       this.sketch.entities.push({ id, type: 'point', at: sp.at.slice() });
@@ -483,6 +497,7 @@ export class Sketcher {
     }
     if (t === 'line') {
       if (!d.from) { d.from = sp.at; d.fromRef = sp.ref; return; }
+      if (d.chained && e.pointerType !== 'mouse') { d.press = sp; return; }      // a tap ends the next line here, a stroke is a line of its own
       this.addLine(d, sp);
       return;
     }
@@ -501,13 +516,22 @@ export class Sketcher {
     }
   }
 
+  // a pencil or a finger that draws while lines go on from the last end: the stroke starts where it was put down
+  ownStart(sp) {
+    const d = this.draft;
+    if (!d.press || !d.pressed || d.moved || Math.hypot(...this.scr(sp.at).map((v, i) => v - this.scr(d.press.at)[i])) <= 14) return;
+    d.moved = true;
+    if (d.press.ref !== d.fromRef) Object.assign(d, { from: d.press.at, fromRef: d.press.ref, chained: false, chainStart: '' });
+  }
+
   // press-and-drag also draws (a finger): the release finishes the shape when it moved far enough
   toolUp(sp) {
     const d = this.draft;
     if (!d) return;
-    d.pressed = false;
+    const pressed = d.pressed; d.pressed = false;
     const far = (a) => a && Math.hypot(...this.scr(sp.at).map((v, i) => v - this.scr(a)[i])) > 14;
-    if (d.tool === 'line' && d.from && far(d.from) && !d.chained) this.addLine(d, sp);
+    if (d.tool === 'line' && d.press) { d.pressed = pressed; this.ownStart(sp); d.pressed = false; const end = d.moved ? sp : d.press; d.press = null; if (Math.hypot(end.at[0] - d.from[0], end.at[1] - d.from[1]) > 1e-9) this.addLine(d, end); d.moved = false; }
+    else if (d.tool === 'line' && d.from && far(d.from) && !d.chained) this.addLine(d, sp);
     else if ((d.tool === 'rect' || d.tool === 'slot') && d.from && far(d.from)) this.finishTwoClick(sp);
     else if (d.tool === 'circle' && d.center && far(d.center)) this.finishCircle(sp);
   }

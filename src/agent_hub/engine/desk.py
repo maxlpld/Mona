@@ -161,7 +161,9 @@ class Desk:
                'to play a move. After each change call `app_check`: it says what went wrong in the page.',
                '- **Terminal**: `terminal_read` shows what the user sees in the terminal beside the chat (use it when they ask about an error there); `terminal_run` types a command there.',
                '- **Board**: `board_read` gives the picture of the board the user drew on. When they ask to turn handwriting into notes or to-dos, read the board, write out exactly what is written '
-               '(formulas as LaTeX), then create the note or the tasks with your notes and to-do tools; a sketch of an object becomes a 3D model.',
+               '(formulas as LaTeX), then create the note or the tasks with your notes and to-do tools; a sketch of an object becomes a 3D model. '
+               '`board_draw` draws and writes on it, live: when the user asks for a drawing, a sketch, a diagram, an explanation or a correction on the board, draw it there (never as an SVG file or as text in '
+               'the chat), look at the picture you get back and correct it.',
                '- **3D printers**: `printers_list` (status, loaded filaments), `printer_camera`, `printer_control`, `slice`, `print_start`. Starting or stopping a print shows the user a card to confirm; '
                'call the tool directly when they ask for it, the card is the question. Say time, weight and colours after slicing.']
         tabs = d.get('tabs') or []
@@ -413,7 +415,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         f = self.folder('board', name) / 'board.json'
         return {'board': name, 'data': json.loads(f.read_text(encoding='utf8')), 'mtime': f.stat().st_mtime}
 
-    def board_save(self, name: str, data: dict, base=None, client: str = '') -> dict:
+    def board_save(self, name: str, data: dict, base=None, client: str = '', by: str = '') -> dict:
         folder = self.folder('board', name)
         f = folder / 'board.json'
         if not isinstance(data, dict) or not isinstance(data.get('items'), list):
@@ -426,7 +428,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         tmp = folder / 'board.json.part'
         tmp.write_text(blob, encoding='utf8')
         tmp.replace(f)
-        self.engine.events.publish('board.changed', board=name, client=client)
+        self.engine.events.publish('board.changed', board=name, client=client, by=by)
         return {'mtime': f.stat().st_mtime}
 
     def trash(self, kind: str, name: str):
@@ -436,7 +438,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         shutil.move(str(f), str(bin_ / (time.strftime('%Y%m%d-%H%M%S ') + f.name)))
 
     # ================================================================ Mona's tools
-    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'printers_list', 'printer_camera', 'models_list'}
+    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list'}
 
     def tool(self, chat_id: str, name: str, a: dict) -> list[dict]:
         chat = self.engine.call(lambda: self.engine.store.get_chat(chat_id)) if chat_id else None
@@ -616,11 +618,63 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
     def do_board_read(self, chat, a):
         name = self._tab(chat, 'board', str(a.get('board') or ''))
         folder = self.folder('board', name)
-        png = folder / 'board.png'
-        if not png.is_file():
-            raise DeskError('this board is empty')
-        typed = [i.get('text') for i in json.loads((folder / 'board.json').read_text(encoding='utf8')).get('items', []) if i.get('type') == 'text' and i.get('text')]
-        return [text(f'The board “{name}” (also at {png}).' + (' Typed text on it: ' + ' | '.join(typed) if typed else '')), picture(png.read_bytes())]
+        items = json.loads((folder / 'board.json').read_text(encoding='utf8')).get('items', [])
+        if not items:
+            raise DeskError(f'the board “{name}” is empty')
+        data, box = self.board_picture(name)
+        typed = [i.get('text') for i in items if i.get('type') == 'text' and i.get('text')]
+        own = sorted({i['g'] for i in items if i.get('by') == 'mona' and i.get('g')})
+        return [text(f'The board “{name}” (also at {folder / "board.png"}).' + (f' The picture shows x from {box[0]:.0f} to {box[2]:.0f} and y from {box[1]:.0f} to {box[3]:.0f} (y goes down).' if box else '')
+                     + (' Typed text on it: ' + ' | '.join(typed) if typed else '') + (' Your drawings on it: ' + ', '.join(own) if own else '')), picture(data)]
+
+    def board_picture(self, name: str) -> tuple[bytes, list | None]:
+        """The picture of a board and the part it shows: the one its page made, or made here when that one is older."""
+        folder = self.folder('board', name)
+        png, where = folder / 'board.png', folder / 'board.box.json'
+        f = folder / 'board.json'
+        if not png.is_file() or png.stat().st_mtime < f.stat().st_mtime - 0.001:
+            try:
+                from . import boardsvg
+                data, box = boardsvg.render(json.loads(f.read_text(encoding='utf8')).get('items', []))
+                png.write_bytes(data)
+                where.write_text(json.dumps(box), encoding='utf8')
+            except ImportError:                                     # no Pillow here: what there is
+                if not png.is_file():
+                    raise DeskError('there is no picture of this board yet: open it once') from None
+        try:
+            return png.read_bytes(), json.loads(where.read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            return png.read_bytes(), None
+
+    def do_board_draw(self, chat, a):
+        from . import boardsvg
+        name, fresh = str(a.get('board') or ''), str(a.get('new') or '').strip()
+        if fresh:
+            name = self.board_create(fresh[:60])
+        else:
+            try:
+                name = self.folder('board', self._tab(chat, 'board', name)).name
+            except (DeskError, KeyError):
+                name = self.board_create(name[:60] or str(chat.get('title') or '')[:40].strip())
+        svg, erase = str(a.get('svg') or ''), a.get('erase')
+        if not svg.strip() and not erase:
+            raise DeskError('give "svg": what to draw')
+        new = boardsvg.items_of(svg) if svg.strip() else []
+        gone = {str(x) for x in (erase if isinstance(erase, list) else [erase] if erase else [])}
+        for _ in range(5):
+            now = self.board_get(name)
+            items = [i for i in now['data'].get('items', []) if not ('all' in gone or i.get('id') in gone or i.get('g') in gone or ('mine' in gone and i.get('by') == 'mona'))]
+            put = boardsvg.placed(new, items, a.get('x'), a.get('y'), a.get('width'), bool(a.get('exact'))) if new else []
+            if not self.board_save(name, {**now['data'], 'items': items + put}, now['mtime'], by='mona').get('conflict'):
+                break                                                # (the user drew at the same moment: once more, on top of it)
+        else:
+            raise DeskError('the user is drawing right now: try again in a moment')
+        self._show(chat, 'board', name, name)
+        if not items and not put:
+            return [text(f'The board “{name}” is empty now.')]
+        data, box = self.board_picture(name)
+        return [text(f'On the board “{name}”, beside the chat' + (f'; this drawing is {put[0]["g"]} (board_draw with "erase": "{put[0]["g"]}" takes it away again)' if put else '')
+                     + f'. The picture shows x from {box[0]:.0f} to {box[2]:.0f}, y from {box[1]:.0f} to {box[3]:.0f} (y goes down). Look at it: correct what does not look right.' if box else ''), picture(data)]
 
     # ---- printers
     def _printer(self, wanted: str) -> dict:

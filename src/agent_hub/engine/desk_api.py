@@ -3,6 +3,8 @@ slicing. Mixed into ``engine.api.Api``; documented in docs/API.md."""
 from __future__ import annotations
 
 import base64
+import json
+import re
 import time
 from pathlib import Path
 
@@ -151,6 +153,12 @@ class DeskRoutes:
         tmp = f.with_name('board.png.part')
         tmp.write_bytes(data)
         tmp.replace(f)
+        box = re.findall(r'-?\d+(?:\.\d+)?', q.q('box') or '')         # the part of the board it shows (Mona points with it)
+        where = f.with_name('board.box.json')
+        if len(box) == 4:
+            where.write_text(json.dumps([float(v) for v in box]), encoding='utf8')
+        else:
+            where.unlink(missing_ok=True)
 
     def desk_slice_picture(self, q):
         data = self.engine.desk.printers.picture(q.params['id'])

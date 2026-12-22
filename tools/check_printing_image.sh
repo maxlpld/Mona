@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 0.14 — the Docker image's Purrview parts, checked on CI in the image's own base (node:22-bookworm-slim):
+# 0.14 — the Docker image's Purrview parts, checked on CI in the image's own base (node:22-trixie-slim):
 # the system packages of packaging/docker-compose.yml, Mona with Purrview's Python parts, a real PDF made by
 # WeasyPrint, then printing without CUPS (a clear message, no crash) and with CUPS on its socket (a printer found,
 # chosen and printed to, in colour and in black and white).
-#   docker run --rm -v "$PWD:/src:ro" node:22-bookworm-slim bash /src/tools/check_printing_image.sh
+#   docker run --rm -v "$PWD:/src:ro" node:22-trixie-slim bash /src/tools/check_printing_image.sh
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 step() { printf '\n== %s\n' "$*"; }

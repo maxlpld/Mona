@@ -19,7 +19,15 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-RELEASES = 'https://api.github.com/repos/OrcaSlicer/OrcaSlicer/releases/latest'
+# 0.26.2: one version, tried with Mona, checked with its checksum (later ones pack their presets in a form of their own)
+VERSION = '2.4.2'
+DOWNLOAD = 'https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{v}/OrcaSlicer_Linux_AppImage_Ubuntu2404_{arch}V{v}.AppImage'
+FILES = {'x86_64': ('', 137759224, 'd12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd'),
+         'aarch64': ('aarch64_', 135469576, 'e1a07275a25f176626c55a5df39e91bc4476d8c28ee4a3192ff758e29dd5c3ba')}
+WARNINGS = {'bed_temperature_too_high_than_filament': 'The bed is warmer than this filament softens at: leave the door or the lid open',
+            'not_support_traditional_timelapse': '', 'nozzle_filament_mismatch': 'This filament needs a hardened nozzle'}
+GLIBC = (2, 39)                                                     # the oldest Linux it runs on
+SHARED = Path('/opt/mona-slicer')                                   # where the Docker image has it
 FLATPAKS = ('com.orcaslicer.OrcaSlicer', 'io.github.softfever.OrcaSlicer', 'io.github.orcaslicer.OrcaSlicer', 'com.bambulab.BambuStudio')
 QUALITY = {'extra-fine': 0.08, 'fine': 0.12, 'optimal': 0.16, 'standard': 0.20, 'draft': 0.24, 'extra-draft': 0.28}
 PLATES = {'textured': 'Textured PEI Plate', 'smooth': 'High Temp Plate', 'cool': 'Cool Plate', 'engineering': 'Engineering Plate'}
@@ -53,6 +61,7 @@ def find(root: Path | None = None, chosen: str = '') -> dict | None:
         tries += [p / 'AppRun', p] if p.is_dir() else [p]
     if root:
         tries += [Path(root) / 'squashfs-root' / 'AppRun']
+    tries += [SHARED / 'squashfs-root' / 'AppRun']
     for n in ('orca-slicer', 'OrcaSlicer', 'orcaslicer', 'bambu-studio', 'BambuStudio'):
         w = shutil.which(n)
         if w:
@@ -90,7 +99,7 @@ def missing_libraries(command: str) -> list[str]:
     exe = next((p for p in (root / 'bin' / 'orca-slicer', root / 'bin' / 'bambu-studio', root / 'usr' / 'bin' / 'orca-slicer') if p.is_file()), None)
     if exe is None or not shutil.which('ldd'):
         return []
-    env = dict(os.environ, LD_LIBRARY_PATH=':'.join(str(p) for p in (exe.parent, root / 'lib', root / 'usr' / 'lib') if p.is_dir()))
+    env = dict(os.environ, LD_LIBRARY_PATH=':'.join(str(p) for p in (root / 'lib' / 'orca-runtime', exe.parent, root / 'lib', root / 'usr' / 'lib') if p.is_dir()))
     try:
         r = subprocess.run(['ldd', str(exe)], capture_output=True, text=True, timeout=30, env=env)
     except (OSError, subprocess.SubprocessError):
@@ -110,69 +119,131 @@ def packages_for(libs: list[str]) -> list[str]:
     return out
 
 
-class Install:
-    """Downloads the slicer of its makers (one file, checked with its published checksum) and unpacks it."""
+def glibc() -> tuple:
+    try:
+        return tuple(int(x) for x in re.findall(r'\d+', os.confstr('CS_GNU_LIBC_VERSION') or '')[:2])
+    except (AttributeError, ValueError, OSError):
+        return ()
 
-    def __init__(self, root: Path, source: str = ''):
+
+def cannot_run() -> str:
+    """Why the slicer cannot run on this computer, before anything is downloaded ('' = it can)."""
+    if platform.system() != 'Linux' or download_for(platform.machine()) is None:
+        return 'there is no download for this kind of computer: install the slicer yourself, then choose it in Settings › General › 3D printing'
+    have = glibc()
+    if have and have < GLIBC:
+        now = '.'.join(map(str, have))
+        if os.environ.get('AGENT_HUB_CONTAINER') == '1':
+            return (f'the Docker image of this server is too old for the slicer (glibc {now}, it needs 2.39). Update the image once: on the server, run '
+                    'install.sh --docker again. The new image has the slicer in it; your chats and settings stay')
+        return f'this Linux is too old for the slicer (glibc {now}, it needs 2.39: Ubuntu 24.04, Debian 13 or newer)'
+    return ''
+
+
+def download_for(machine: str) -> tuple | None:
+    """(address, size, sha256) of the slicer for this processor."""
+    f = FILES.get({'amd64': 'x86_64', 'arm64': 'aarch64'}.get(machine.lower(), machine.lower()))
+    return (DOWNLOAD.format(v=VERSION, arch=f[0]), f[1], f[2]) if f else None
+
+
+class Install:
+    """Downloads the slicer of its makers (one file, checked with its checksum), unpacks it and slices a small cube with
+    it: only then it is installed."""
+
+    def __init__(self, root: Path, source: str = '', wait: bool = False):
         self.root, self.source = Path(root), source
-        self.state, self.percent, self.error, self.version = 'running', 0, '', ''
-        threading.Thread(target=self._run, daemon=True, name='slicer-install').start()
+        self.state, self.percent, self.step, self.error, self.version = 'running', 0, 'Downloading', '', ''
+        if wait:
+            self._run()
+        else:
+            threading.Thread(target=self._run, daemon=True, name='slicer-install').start()
 
     def public(self) -> dict:
-        return {'state': self.state, 'percent': self.percent, 'error': self.error, 'version': self.version}
+        return {'state': self.state, 'percent': self.percent, 'step': self.step, 'error': self.error, 'version': self.version}
 
     def _run(self):
+        new = self.root / 'new'
         try:
-            self.root.mkdir(parents=True, exist_ok=True)
-            target = self.root / 'slicer.AppImage'
+            why = cannot_run()
+            if why:
+                raise SliceError(why)
+            shutil.rmtree(new, ignore_errors=True)
+            new.mkdir(parents=True)
+            target = new / 'slicer.AppImage'
             if self.source:
                 shutil.copy2(self.source, target)
             else:
                 self._download(target)
             target.chmod(0o755)
-            self.percent = 92
-            shutil.rmtree(self.root / 'squashfs-root', ignore_errors=True)
-            r = subprocess.run([str(target), '--appimage-extract'], cwd=self.root, capture_output=True, text=True, timeout=600)
+            self.percent, self.step = 92, 'Unpacking'
+            r = subprocess.run([str(target), '--appimage-extract'], cwd=new, capture_output=True, text=True, timeout=600)
             target.unlink(missing_ok=True)
-            if not (self.root / 'squashfs-root' / 'AppRun').exists():
+            if not (new / 'squashfs-root' / 'AppRun').exists():
                 raise SliceError('it could not be unpacked: ' + (r.stderr or r.stdout)[-200:].strip())
+            tool = find(None, str(new / 'squashfs-root'))
+            if tool is None:
+                raise SliceError('this version of the slicer keeps its printer settings in a form Mona cannot read: use “Install the slicer” instead')
+            self.percent, self.step = 96, 'Trying it'
+            missing = missing_libraries(tool['path'])
+            if not missing:                                          # (what is missing is said on the page, with its command)
+                self_test(tool)
+            shutil.rmtree(self.root / 'squashfs-root', ignore_errors=True)
+            (new / 'squashfs-root').rename(self.root / 'squashfs-root')
             (self.root / 'version.txt').write_text(self.version, encoding='utf8')
             self.percent, self.state = 100, 'done'
         except Exception as exc:
-            self.state, self.error = 'failed', str(exc)[:400]
+            self.state, self.error = 'failed', str(exc)[:600]
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
 
     def _download(self, target: Path):
         import hashlib
-        with urllib.request.urlopen(urllib.request.Request(RELEASES, headers={'User-Agent': 'Mona', 'Accept': 'application/vnd.github+json'}), timeout=30) as r:
-            rel = json.loads(r.read())
-        self.version = str(rel.get('tag_name') or '')
-        asset = pick_asset(rel.get('assets') or [], platform.machine(), platform.libc_ver()[1])
-        if asset is None:
-            raise SliceError('there is no download for this kind of computer: install the slicer yourself, then choose it here')
-        digest, done, total = hashlib.sha256(), 0, int(asset.get('size') or 0)
-        with urllib.request.urlopen(urllib.request.Request(asset['browser_download_url'], headers={'User-Agent': 'Mona'}), timeout=60) as r, open(target, 'wb') as f:
-            while True:
-                part = r.read(1 << 18)
-                if not part:
-                    break
-                f.write(part)
-                digest.update(part)
-                done += len(part)
-                self.percent = int(90 * done / total) if total else 0
-        want = str(asset.get('digest') or '')
-        if want.startswith('sha256:') and want[7:] != digest.hexdigest():
-            target.unlink(missing_ok=True)
-            raise SliceError('the download is damaged: try again')
+        url, total, want = download_for(platform.machine())
+        self.version = VERSION
+        for turn in range(3):
+            digest, done = hashlib.sha256(), 0
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mona'}), timeout=60) as r, open(target, 'wb') as f:
+                    while True:
+                        part = r.read(1 << 18)
+                        if not part:
+                            break
+                        f.write(part)
+                        digest.update(part)
+                        done += len(part)
+                        self.percent = min(90, int(90 * done / total))
+            except OSError as exc:
+                if turn == 2:
+                    raise SliceError(f'the download did not work ({exc}). Mona needs to reach github.com for it') from exc
+                time.sleep(2)
+                continue
+            if digest.hexdigest() == want:
+                return
+        target.unlink(missing_ok=True)
+        raise SliceError('the download is damaged: try again')
 
 
-def pick_asset(assets: list[dict], machine: str, libc: str) -> dict | None:
-    arm = machine.lower() in ('aarch64', 'arm64')
-    items = [a for a in assets if re.search(r'linux.*\.appimage$', a.get('name', ''), re.I) and bool(re.search(r'aarch64|arm64', a['name'], re.I)) == arm]
-    if not items:
-        return None
-    new = tuple(int(x) for x in re.findall(r'\d+', libc or '2.39')[:2]) >= (2, 39)
-    items.sort(key=lambda a: ('2404' in a['name']) == new, reverse=True)
-    return items[0]
+def cube(path: Path, side: float = 12.0, height: float = 4.0):
+    """A small box as a binary .stl."""
+    import struct
+    v = [(x * side, y * side, z * height) for z in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    quads = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    tris = [t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))]
+    path.write_bytes(b'\0' * 80 + struct.pack('<I', len(tris)) + b''.join(struct.pack('<12fH', 0, 0, 0, *v[a], *v[b], *v[c], 0) for a, b, c in tris))
+
+
+def self_test(tool: dict, printer: str = 'P1S') -> dict:
+    """Slice a small cube for real; SliceError says what is wrong."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='mona-slicer-') as tmp:
+        cube(Path(tmp) / 'cube.stl')
+        try:
+            r = run(tool, {'printer': printer, 'quality': 'standard', 'filaments': [{'type': 'PLA', 'color': '#808080'}], 'parts': [{'file': str(Path(tmp) / 'cube.stl'), 'filament': 1}]},
+                    Path(tmp) / 'job', timeout=300)
+        except SliceError as exc:
+            raise SliceError(f'the slicer does not work on this computer: {exc}') from exc
+        r.pop('file', None)
+        return r
 
 
 # ================================================================ presets
@@ -187,7 +258,9 @@ class Presets:
     def names(self, kind: str) -> dict[str, Path]:
         if kind not in self._index:
             out = {}
-            for p in sorted((self.folder / kind).rglob('*.json')):
+            # some filaments build on the library that all makers share
+            shared = [self.folder.parent / 'OrcaFilamentLibrary' / kind] if kind == 'filament' else []
+            for p in [p for d in [*shared, self.folder / kind] for p in sorted(d.rglob('*.json'))]:
                 try:
                     d = json.loads(p.read_text(encoding='utf8'))
                 except (OSError, ValueError):
@@ -224,6 +297,8 @@ class Presets:
             if not d.get('inherits'):
                 return None
             name = d['inherits']
+            if name not in self.names(kind):
+                return None                                      # its parent is not here: say nothing rather than fail
         return None
 
     def usable(self, kind: str, machine: str) -> list[str]:
@@ -237,7 +312,7 @@ class Presets:
     def machine(self, model: str, nozzle: str = '0.4') -> str:
         name = f'Bambu Lab {model} {nozzle or "0.4"} nozzle'
         if name not in self.names('machine'):
-            raise SliceError(f'the slicer does not know the {model} with a {nozzle} mm nozzle: update the slicer')
+            raise SliceError(f'the slicer has no settings for the {model} with a {nozzle} mm nozzle yet: slice for it in the app of its maker, then add that file under Print files')
         return name
 
     def process(self, machine: str, quality: str) -> str:
@@ -321,7 +396,14 @@ def write_job(job: dict, presets: Presets, folder: Path) -> dict:
     objects = [{'path': str(Path(x['file']).resolve()), 'count': n, 'filaments': [int(x['filament'])], 'assemble_index': list(range(1, n + 1)),
                 'pos_x': [0.0], 'pos_y': [0.0], 'pos_z': [lift]} for x in job['parts']]
     (folder / 'assemble.json').write_text(json.dumps({'plates': [{'plate_name': '', 'need_arrange': True, 'objects': objects}]}), encoding='utf8')
-    return {'machine': machine, 'process': process, 'filaments': names, 'files': files}
+    # what to load: the parts as they stand to each other — or, for a single part, the slicer may turn it (it refuses that
+    # for parts that belong together)
+    if job.get('orient') and len(job['parts']) == 1:
+        load = ['--arrange', '1', '--orient', '1', '--ensure-on-bed', '--load-filament-ids', str(int(job['parts'][0]['filament'])), '--clone-objects', str(n),
+                str(Path(job['parts'][0]['file']).resolve())]
+    else:
+        load = ['--load-assemble-list', str(folder / 'assemble.json')]
+    return {'machine': machine, 'process': process, 'filaments': names, 'files': files, 'load': load}
 
 
 def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 1800, holder: dict | None = None) -> dict:
@@ -332,9 +414,8 @@ def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 18
     out.mkdir(parents=True)
     w = write_job(job, Presets(slicer['profiles']), folder / 'in')
     cmd = list(slicer['command']) + ['--outputdir', str(out), '--load-settings', f"{folder / 'in' / 'machine.json'};{folder / 'in' / 'process.json'}",
-                                     '--load-filaments', ';'.join(str(f) for f in w['files']), '--load-assemble-list', str(folder / 'in' / 'assemble.json'),
-                                     '--arrange', '1', '--orient', '1' if job.get('orient') else '0', '--ensure-on-bed', '--curr-bed-type',
-                                     PLATES.get(str(job.get('plate') or 'textured'), PLATES['textured']), '--slice', '0', '--export-3mf', 'print.gcode.3mf']
+                                     '--load-filaments', ';'.join(str(f) for f in w['files']), '--curr-bed-type',
+                                     PLATES.get(str(job.get('plate') or 'textured'), PLATES['textured']), '--slice', '0', '--export-3mf', 'print.gcode.3mf', *w['load']]
     env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME', 'QT_QPA_PLATFORM')}
     env.setdefault('LC_ALL', 'C.UTF-8')
     t0 = time.time()
@@ -373,8 +454,15 @@ def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 18
         lib = re.search(r'error while loading shared libraries: (\S+?):|version `(GLIBC_[\d.]+)', text)
         if lib:
             why = f'a system library is missing: {lib.group(1) or lib.group(2)}'
+        if 'not compatible with the plate' in why:
+            why = 'this filament does not go on this plate: choose another plate'
         raise SliceError(why if why and why.lower() != 'success.' else 'the slicer stopped: ' + (tail[-1][:300] if tail else f'code {code}'))
     info = describe(result)
+    if job.get('orient') and len(job['parts']) > 1:
+        info['warnings'].append('Not turned: a model of several colours is printed the way it stands')
+    if re.match(r'A1|P1P', str(job['printer'])):                    # an open printer has no door to leave open
+        info['warnings'] = [x for x in info['warnings'] if x != 'bed_temperature_too_high_than_filament']
+    info['warnings'] = [WARNINGS.get(x, x) for x in dict.fromkeys(info['warnings']) if WARNINGS.get(x, x)]
     info.update(file=str(result), presets={k: w[k] for k in ('machine', 'process', 'filaments')}, seconds_slicing=round(time.time() - t0, 1))
     return info
 

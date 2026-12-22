@@ -3,7 +3,8 @@
 (print the Tailscale Serve command), ``agent-hub code allow|deny|status`` (0.13.2: the Code page from paired
 devices, decided on the engine's own computer — on a server, the only way to turn it on),
 ``agent-hub latex status|install`` (0.22: is there a LaTeX here, and install Mona's own engine when there is none —
-what the installers run, so LaTeX works out of the box)."""
+what the installers run, so LaTeX works out of the box), ``agent-hub slicer status|install|test`` (0.26.2: the slicer
+for 3D prints on this computer; ``test`` slices a small cube with it)."""
 from __future__ import annotations
 
 import argparse
@@ -133,6 +134,39 @@ def latex_cmd(args) -> int:
     return 0
 
 
+def slicer_cmd(args) -> int:
+    """The slicer for 3D prints: is it here, install it, or slice a small cube with it. ``--to`` another folder (the
+    Docker image puts it in /opt/mona-slicer)."""
+    from pathlib import Path
+    from ..printing3d import slicer
+    from .runner import data_root
+    root = Path(args.to) if args.to else Path(data_root()) / 'printing' / 'slicer'
+    tool = slicer.find(root)
+    if args.action == 'install' and tool is None:
+        print(f'Installing the slicer in {root} (about 140 MB)', flush=True)
+        job = slicer.Install(root, wait=True)
+        if job.state != 'done':
+            print('The slicer could not be installed:', job.error, file=sys.stderr)
+            return 1
+        tool = slicer.find(root)
+    if tool is None:
+        print('There is no slicer on this computer. Install it with: agent-hub slicer install')
+        return 1
+    print('Slicer:', tool['path'])
+    missing = slicer.missing_libraries(tool['path'])
+    if missing:
+        print('It needs: sudo apt install ' + (' '.join(slicer.packages_for(missing)) or ' '.join(missing)))
+        return 1
+    if args.action != 'status':
+        try:
+            r = slicer.self_test(tool)
+        except slicer.SliceError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(f"It works: a small cube was sliced ({r['layers']} layers, {r['grams']} g, {round((r['seconds'] or 0) / 60)} minutes to print).")
+    return 0
+
+
 def service_cmd(args) -> int:
     from . import service
     if args.action == 'install':
@@ -164,6 +198,10 @@ def main(argv) -> int:
     p = sub.add_parser('latex', help='is LaTeX installed here? install Mona\'s own engine when it is not')
     p.add_argument('action', choices=['status', 'install'])
     p.add_argument('--data', help='data folder')
+    p = sub.add_parser('slicer', help='the slicer for 3D prints on this computer: is it here, install it, try it')
+    p.add_argument('action', choices=['status', 'install', 'test'])
+    p.add_argument('--to', default='', help='install it in (or look in) this folder')
+    p.add_argument('--data', help='data folder')
     p = sub.add_parser('service', help='background service (keep running after the window closes)')
     p.add_argument('action', choices=['install', 'remove', 'status'])
     p.add_argument('--port', type=int, default=8765)
@@ -177,4 +215,4 @@ def main(argv) -> int:
     if getattr(args, 'data', None):
         import os
         os.environ['AGENT_HUB_DATA'] = args.data
-    return {'serve': serve, 'pair': pair, 'service': service_cmd, 'code': code_cmd, 'latex': latex_cmd}[args.command](args)
+    return {'serve': serve, 'pair': pair, 'service': service_cmd, 'code': code_cmd, 'latex': latex_cmd, 'slicer': slicer_cmd}[args.command](args)

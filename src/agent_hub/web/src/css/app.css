@@ -1978,7 +1978,10 @@ html.frameless body { border-radius: 0; }
 .cad-sketch-tools { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; align-items: center; padding: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); max-width: calc(100% - 16px); overflow-x: auto; z-index: 2; }
 .cad-sketch-tools .sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 4px; }
-.cad-sketch-status { position: absolute; left: 10px; bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 2px 8px; z-index: 2; }
+.cad-flat { position: absolute; left: 12px; right: 12px; bottom: 44px; z-index: 1; color: var(--muted); text-align: center; pointer-events: none; }
+.cad-sketch-status:empty { display: none; }
+@media (pointer: coarse) { .cad-sketch-tools { flex-wrap: wrap; justify-content: center; width: max-content; overflow: visible; } }
+.cad-sketch-status { display: flex; align-items: center; gap: 6px; position: absolute; left: 10px; bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 2px 8px; z-index: 2; }
 .sk-region { fill: var(--text); fill-opacity: .06; stroke: none; }
 .sk-axis { stroke: var(--border); stroke-width: 1; }
 .sk-ent { fill: none; stroke: var(--text); stroke-width: 1.6; vector-effect: non-scaling-stroke; }

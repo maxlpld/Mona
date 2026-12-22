@@ -16,7 +16,8 @@ services:
       args:
         AGENT_HUB_VERSION: "@VERSION@"
       dockerfile_inline: |
-        FROM node:22-bookworm-slim
+        # 0.26.2: Debian 13; the slicer for 3D prints needs a system of this age
+        FROM node:22-trixie-slim
         ARG AGENT_HUB_VERSION
         RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv git ca-certificates curl \
               cups-client libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
@@ -34,8 +35,8 @@ services:
         RUN apt-get update && for pkg in fonts-inter fonts-crosextra-carlito fonts-crosextra-caladea; do \
               apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
             && rm -rf /var/lib/apt/lists/*
-        # 0.26: the Workshop: ffmpeg (cameras of the larger 3D printers) and the libraries of the slicer that Mona
-        # installs on the Printers page (each one optional)
+        # 0.26: the Workshop: ffmpeg (cameras of the larger 3D printers) and the libraries of the slicer (each one
+        # optional)
         RUN apt-get update && for pkg in ffmpeg libwebkit2gtk-4.1-0 libgtk-3-0 libgl1 libegl1 libopengl0 libglu1-mesa \
               libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libmanette-0.2-0 libdbus-1-3 libfontconfig1; do \
               apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
@@ -50,6 +51,10 @@ services:
             && /opt/agent-hub/bin/pip install "weasyprint>=60" "pymupdf>=1.23" "pypdf>=4" "pillow>=10" "python-pptx>=0.6.21" \
             && rm /tmp/agent_hub-$${AGENT_HUB_VERSION}-py3-none-any.whl
         RUN npm install -g @anthropic-ai/claude-code @openai/codex || true
+        # 0.26.2: the slicer is part of the image, so a print can be prepared and started from the phone. It slices a
+        # small cube here; when it cannot be downloaded the image is built all the same (Workshop › Printers says so).
+        RUN (/opt/agent-hub/bin/agent-hub slicer install --to /opt/mona-slicer && chmod -R a+rX /opt/mona-slicer) \
+            || echo "note: the slicer was not installed; Workshop > Printers installs it later"
         ENV PATH=/opt/agent-hub/bin:$$PATH AGENT_HUB_CONTAINER=1
         USER agenthub
         WORKDIR /home/agenthub

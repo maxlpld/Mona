@@ -39,7 +39,7 @@ export class BoardPane {
       button('To a note', { icon: 'notes', kind: 'small', title: 'Read the handwriting into a note', onclick: () => this.toNote() }),
       button('To the to-do list', { icon: 'todo', kind: 'small', title: 'Read the handwriting as tasks', onclick: () => this.toTodo() }),
       button('To a 3D model', { icon: 'cube', kind: 'small', title: 'Mona builds what is sketched', onclick: () => this.askMona(`Build a 3D model of what I sketched on the board “${this.ref}”. Take the sizes written on it, make the main ones adjustable, and tell me what you had to guess.`, true) }),
-      button('Ask Mona', { icon: 'ai', kind: 'small', onclick: () => this.askMona(`Look at the board “${this.ref}”: `, false) }),
+      button('Ask Mona', { icon: 'ai', kind: 'small', onclick: () => this.askMona(`On the board “${this.ref}”: `, false) }),
       h('span', { class: 'spacer' }),
       button('More', { icon: 'more', iconOnly: true, kind: 'ghost small', onclick: (e) => this.more(e.currentTarget) })), this.stage);
     const r = await api.get('/api/v1/boards/' + encodeURIComponent(this.ref));
@@ -90,7 +90,7 @@ export class BoardPane {
     const math = [];
     const skip = (it) => { if (!hasMath(it.text)) return false; math.push(it); return true; };
     for (const it of this.items) {
-      if (it.id === this.editing) continue;
+      if (it.id === this.editing || (this.hidden && this.hidden.has(it.id))) continue;
       const b = bounds(it);
       if (b[0] > seen[2] || b[2] < seen[0] || b[1] > seen[3] || b[3] < seen[1]) continue;
       draw(ctx, it, dark, { skipMath: skip, ready: () => this.render() });
@@ -137,6 +137,8 @@ export class BoardPane {
   // ------------------------------------------------------------ pen, finger, mouse
   bind() {
     const c = this.canvas;
+    // iPadOS: what the pencil writes here is a drawing, not handwriting for a text field, and nothing scrolls or selects
+    for (const t of ['touchstart', 'touchmove']) c.addEventListener(t, (e) => e.preventDefault(), { passive: false });
     c.addEventListener('pointerdown', (e) => this.down(e));
     c.addEventListener('pointermove', (e) => this.move(e));
     for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, (e) => this.up(e, t === 'pointercancel'));
@@ -152,8 +154,13 @@ export class BoardPane {
   down(e) {
     this.commitText();
     this.canvas.focus({ preventScroll: true });
-    if (e.pointerType === 'pen') this.pen = true;                        // from now on fingers and the palm only move the sheet
+    if (e.pointerType === 'pen') {                                       // from now on fingers and the palm only move the sheet
+      this.pen = true; this.penDown = true;
+      if (this.ptr !== null && this.ptr !== undefined) this.cancelLive();                   // what the resting hand had begun
+      this.touches.clear(); this.pinch = null;
+    }
     if (e.pointerType === 'touch') {
+      if (this.penDown) return;                                          // the hand rests on the glass while the pencil draws
       this.touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (this.touches.size === 2) { this.cancelLive(); this.pinch = this.pinchState(); return; }
       if (this.touches.size > 2 || this.live) return;
@@ -169,7 +176,7 @@ export class BoardPane {
     if (tool === 'pen' || tool === 'marker') { this.live = { id: id(), type: 'pen', tool, color: tool === 'marker' && this.o.color === 'auto' ? 'orange' : this.o.color, size: this.o.size, pts: [+x.toFixed(1), +y.toFixed(1), this.force(e)] }; this.render(); return; }
     if (tool === 'eraser') { this.before = this.items; this.erase(x, y); return; }
     if (tool === 'shape') { this.live = { id: id(), type: this.o.shape, color: this.o.color, size: this.o.size, x1: x, y1: y, x2: x, y2: y }; return; }
-    if (tool === 'text') { e.preventDefault(); this.write(null, x, y); return; }
+    if (tool === 'text') { e.preventDefault(); if (e.pointerType === 'mouse') this.write(null, x, y); else this.writeAt = [x, y]; return; }      // (a tablet shows its keyboard only when the finger is lifted)
     // select: on the corner, on the selection, on a thing, or a loop around things
     if (this.sel.size) {
       const b = this.selBounds(), k = this.view.k;
@@ -221,9 +228,19 @@ export class BoardPane {
 
   up(e, cancelled) {
     this.touches.delete(e.pointerId);
+    if (e.pointerType === 'pen') this.penDown = false;
     if (this.touches.size < 2) this.pinch = null;
     if (e.pointerId !== this.ptr) return;
     this.ptr = null;
+    const [ex, ey] = this.at(e), tap = !cancelled && e.pointerType !== 'mouse' && { x: e.clientX, y: e.clientY, t: performance.now() };
+    if (this.writeAt) { const w = this.writeAt; this.writeAt = null; this.active = ''; if (!cancelled) this.write([...this.items].reverse().find((i) => i.type === 'text' && hit(i, w[0], w[1], 4)) || null, w[0], w[1], true); return; }
+    // two taps on a text open it (a double click, for a finger and the pencil)
+    if (tap && this.lastTap && ['select', 'move'].includes(this.active) && tap.t - this.lastTap.t < 380 && Math.hypot(tap.x - this.lastTap.x, tap.y - this.lastTap.y) < 14) {
+      const t = [...this.items].reverse().find((i) => i.type === 'text' && hit(i, ex, ey, 4));
+      this.lastTap = null;
+      if (t) { this.drag = null; this.lasso = null; this.active = ''; this.write(t, 0, 0, true); return; }
+    }
+    this.lastTap = tap || null;
     if (this.live) {
       const it = this.live; this.live = null;
       const tiny = it.type !== 'pen' && Math.hypot(it.x2 - it.x1, it.y2 - it.y1) * this.view.k < 4;
@@ -253,7 +270,7 @@ export class BoardPane {
   removeSel() { const s = this.sel; this.sel = new Set(); this.change(this.items.filter((i) => !s.has(i.id))); }
 
   // ------------------------------------------------------------ typing: text and $formulas$
-  write(it, x = 0, y = 0) {
+  write(it, x = 0, y = 0, now = false) {
     this.commitText();
     const size = it ? it.size : Math.round(20 / Math.min(1.6, Math.max(0.6, this.view.k)));
     const t = it || { id: id(), type: 'text', x, y, text: '', size, color: this.o.color };
@@ -266,7 +283,7 @@ export class BoardPane {
     area.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.commitText(); this.canvas.focus(); } });
     this.stage.append(area); grow();
     this.textBox = { area, t, old: it };
-    setTimeout(() => area.focus(), 0);
+    if (now) area.focus(); else setTimeout(() => area.focus(), 0);
     this.render();
   }
   commitText() {
@@ -306,7 +323,7 @@ export class BoardPane {
   tool(t) { this.commitText(); this.o.tool = t; if (t !== 'select') this.sel.clear(); this.keepTool(); this.renderTools(); this.render(); }
   keepTool() { try { localStorage.setItem(PREF, JSON.stringify(this.o)); } catch {} }
   colors(anchor, pick) {
-    const p = popover(anchor, h('div', { class: 'board-colors' }, Object.keys(INK).map((c) => h('button', { type: 'button', class: 'board-color', 'aria-label': c === 'auto' ? 'Ink' : c, title: c === 'auto' ? 'Ink' : c, style: { background: ink(c, this.dark()) }, onclick: () => { pick(c); document.querySelectorAll('.popover').forEach((x) => (x.close ? x.close() : x.remove())); } }))));
+    const p = popover(anchor, h('div', { class: 'board-colors' }, Object.keys(INK).filter((c) => c !== 'paper').map((c) => h('button', { type: 'button', class: 'board-color', 'aria-label': c === 'auto' ? 'Ink' : c, title: c === 'auto' ? 'Ink' : c, style: { background: ink(c, this.dark()) }, onclick: () => { pick(c); document.querySelectorAll('.popover').forEach((x) => (x.close ? x.close() : x.remove())); } }))));
     return p;
   }
   renderTools() {
@@ -352,7 +369,7 @@ export class BoardPane {
         this.base = r.data.items || [];
       }
       const png = await toPng(this.items);
-      if (png) await api.request('PUT', url + '/picture', png);
+      if (png) await api.request('PUT', url + '/picture?box=' + png.box.map((v) => v.toFixed(1)).join(','), png);
     } catch (e) { this.dirty = true; if (!this.gone) toast('The board was not saved: ' + e.message, 'error'); }
   }
 
@@ -365,7 +382,36 @@ export class BoardPane {
   async onEvent(e) {
     if (e.type !== 'board.changed' || e.board !== this.ref || e.client === this.ctx.client || this.gone) return;
     if (this.dirty || this.live || this.textBox) return;                  // merged when this device saves
-    try { const r = await api.get('/api/v1/boards/' + encodeURIComponent(this.ref)); if (!this.dirty && !this.live) { this.take(r); this.render(); } } catch {}
+    try {
+      const r = await api.get('/api/v1/boards/' + encodeURIComponent(this.ref));
+      if (this.dirty || this.live || this.gone) return;
+      const was = this.items;
+      this.take(r);
+      if (e.by === 'mona') {                                             // what Mona drew can be undone like one's own strokes
+        this.undoList.push(was); this.redoList = [];
+        this.sel.clear(); this.renderTools();
+        this.reveal(new Set(was.map((i) => i.id)));
+      }
+      this.render();
+    } catch {}
+  }
+
+  // Mona's strokes appear one after the other, and the sheet moves so that they are seen
+  reveal(old) {
+    const fresh = this.items.filter((i) => !old.has(i.id));
+    if (!fresh.length || !this.w) return;
+    const bs = fresh.map(bounds), { x, y, k } = this.view;
+    const b = [Math.min(...bs.map((v) => v[0])), Math.min(...bs.map((v) => v[1])), Math.max(...bs.map((v) => v[2])), Math.max(...bs.map((v) => v[3]))];
+    if (b[0] * k + x < 0 || b[1] * k + y < 0 || b[2] * k + x > this.w || b[3] * k + y > this.hh) this.fitAll();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.hidden = new Set(fresh.map((i) => i.id));
+    const step = Math.max(1, Math.ceil(fresh.length / 45));
+    clearInterval(this.revealTimer);
+    this.revealTimer = setInterval(() => {
+      for (const id2 of [...this.hidden].slice(0, step)) this.hidden.delete(id2);
+      if (!this.hidden.size || this.gone) { clearInterval(this.revealTimer); this.hidden = null; }
+      this.render();
+    }, 28);
   }
 
   // ------------------------------------------------------------ handwriting → notes, tasks, Mona
@@ -411,7 +457,7 @@ export class BoardPane {
     } catch (e) { toast(e.message, 'error'); }
   }
 
-  async askMona(text, send) { if (!this.items.length && !this.textBox) { toast('Draw or write something first'); return; } await this.flush(); this.ctx.ask(text, send); }
+  async askMona(text, send) { if (send && !this.items.length && !this.textBox) { toast('Draw or write something first'); return; } await this.flush(); this.ctx.ask(text, send); }
 
   more(anchor) {
     menu(anchor, [

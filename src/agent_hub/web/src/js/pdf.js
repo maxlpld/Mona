@@ -52,7 +52,7 @@ export class PdfView {
   onEvent(e) {
     if (e.type === 'pdf.changed' && !this.current && this.container && this.container.isConnected && this.state.view === 'pdf' && !document.querySelector('.overlay')) {
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.home(), 400);
+      this.timer = setTimeout(() => { if (!this.current && this.state.view === 'pdf' && !document.querySelector('.overlay')) this.home(); }, 400);
     }
   }
 

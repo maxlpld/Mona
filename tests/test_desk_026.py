@@ -257,7 +257,8 @@ def test_boards_are_kept_and_shown_to_mona(hub):
     assert stale['conflict'] and stale['data']['items'][0]['text'] == 'buy PLA'
     api.call('PUT', path, {'data': 'x'}, expect=400)
     api.call('PUT', f'{B}/chats/{chat}/desk', {'tabs': [{'id': 'b', 'kind': 'board', 'ref': name, 'title': name}], 'open': True})
-    assert 'empty' in tool(api, 'board_read', {}, chat, error=True)
+    seen = tool(api, 'board_read', {}, chat)                              # 0.26.2: a picture is made here when the page made none yet
+    assert 'buy PLA' in said(seen) and seen[1]['type'] == 'image'
     api.call('PUT', path + '/picture', raw=b'\x89PNG\r\n\x1a\n123', headers={'Content-Type': 'image/png'})
     content = tool(api, 'board_read', {}, chat)
     assert 'buy PLA' in said(content) and content[1]['type'] == 'image'
@@ -481,11 +482,19 @@ def test_status_of_the_newer_printers_and_partial_updates():
             protocol.command(*bad)
 
 
-def test_the_slicer_download_fits_the_computer():
-    from agent_hub.printing3d.slicer import packages_for, pick_asset
-    a = [{'name': n} for n in ('OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.0.AppImage', 'OrcaSlicer_Linux_AppImage_V2.4.0.AppImage', 'OrcaSlicer_Linux_AppImage_aarch64_V2.4.0.AppImage', 'OrcaSlicer_Mac_universal.dmg')]
-    assert 'Ubuntu2404' in pick_asset(a, 'x86_64', '2.39')['name'] and '2404' not in pick_asset(a, 'x86_64', '2.36')['name'] and 'aarch64' in pick_asset(a, 'aarch64', '2.39')['name']
-    assert pick_asset(a[3:], 'x86_64', '2.39') is None
+def test_the_slicer_download_fits_the_computer(monkeypatch):
+    from agent_hub.printing3d import slicer
+    from agent_hub.printing3d.slicer import download_for, packages_for
+    assert download_for('x86_64')[0].endswith('Ubuntu2404_V2.4.2.AppImage') and 'aarch64' in download_for('arm64')[0] and download_for('riscv64') is None
+    assert all(len(f[2]) == 64 for f in slicer.FILES.values())
+    monkeypatch.setattr(slicer.platform, 'system', lambda: 'Linux')
+    monkeypatch.setattr(slicer.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(slicer, 'glibc', lambda: (2, 39))
+    assert slicer.cannot_run() == ''
+    monkeypatch.setattr(slicer, 'glibc', lambda: (2, 36))
+    assert 'too old' in slicer.cannot_run() and 'install.sh' not in slicer.cannot_run()
+    monkeypatch.setenv('AGENT_HUB_CONTAINER', '1')
+    assert 'install.sh --docker' in slicer.cannot_run()
     assert packages_for(['libwebkit2gtk-4.1.so.0', 'libEGL.so.1', 'libodd.so']) == ['libwebkit2gtk-4.1-0', 'libegl1']
 
 

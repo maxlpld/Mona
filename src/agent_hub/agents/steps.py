@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 
 LIMIT = 6000
 MCP = {'model_create': 'Making a 3D model', 'model_build': 'Building the 3D model', 'model_state': 'Looking at the 3D model', 'models_list': 'Looking at your models', 'app_show': 'Opening the app',
-       'app_check': 'Checking the app', 'app_state': 'Using the app', 'terminal_read': 'Reading the terminal', 'terminal_run': 'Running a command in the terminal', 'board_read': 'Reading the board',
+       'app_check': 'Checking the app', 'app_state': 'Using the app', 'terminal_read': 'Reading the terminal', 'terminal_run': 'Running a command in the terminal', 'board_draw': 'Drawing on the board', 'board_read': 'Reading the board',
        'printers_list': 'Looking at the printers', 'printer_camera': 'Looking through the camera', 'printer_control': 'Talking to the printer', 'slice': 'Slicing the model', 'print_start': 'Starting the print',
        'zotero_search': 'Searching your Zotero library', 'zotero_item': 'Reading a Zotero item', 'zotero_fulltext': 'Reading a paper', 'consensus_search': 'Searching Consensus',
        'notes_list': 'Looking at your notes', 'note_read': 'Reading a note', 'note_create': 'Writing a note', 'note_update': 'Changing a note'}

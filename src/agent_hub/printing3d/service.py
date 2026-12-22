@@ -460,7 +460,7 @@ class Service:
         return self.root / 'slicer'
 
     def find_slicer(self) -> dict | None:
-        key = (str(self.conf().get('slicer_path') or ''), (self.slicer_root() / 'squashfs-root').is_dir())
+        key = (str(self.conf().get('slicer_path') or ''), (self.slicer_root() / 'squashfs-root').is_dir(), self.install.state if self.install else '')
         cached = getattr(self, '_slicer', None)
         if cached is None or cached[0] != key or time.time() - cached[2] > 120:
             self._slicer = cached = (key, slicer.find(self.slicer_root(), key[0]), time.time())
@@ -470,12 +470,14 @@ class Service:
         s = self.find_slicer()
         helper = next((h for h in self.helpers.values() if time.time() - h['at'] < 150), None)
         out = {'ready': bool(s or helper), 'name': s['name'] if s else helper['slicer'] if helper else '', 'where': 'here' if s else helper['name'] if helper else '',
-               'installing': self.install.public() if self.install else None, 'appimages': [] if s else slicer.appimages(), 'missing': [], 'packages': []}
+               'installing': self.install.public() if self.install else None, 'appimages': [] if s else slicer.appimages(), 'missing': [], 'packages': [], 'cannot': '', 'size': 137}
         if s and s['command'][0].endswith('AppRun'):
             if not hasattr(self, '_missing') or self._missing[0] != s['path'] or time.time() - self._missing[2] > 60:
                 self._missing = (s['path'], slicer.missing_libraries(s['path']), time.time())
             out['missing'] = self._missing[1]
             out['packages'] = slicer.packages_for(self._missing[1])
+        if not s:
+            out['cannot'] = slicer.cannot_run()
         return out
 
     def slicer_install(self, source: str = '') -> dict:

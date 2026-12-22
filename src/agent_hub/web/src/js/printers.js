@@ -89,7 +89,7 @@ export class PrintersPane {
     return h('section', { class: 'printer' + (p.online ? '' : ' off'), 'aria-label': p.name, 'data-printer': p.id },
       h('header', { class: 'printer-head' }, h('div', { class: 'grow' }, h('h3', {}, p.name), h('div', { class: 'muted small-text' }, [p.model, multi && p.account ? p.account : '', p.via === 'cloud' ? 'through the account' : ''].filter(Boolean).join(' · '))),
         h('span', { class: 'printer-state ' + (p.online ? s.state : 'offline') }, p.online ? STATE[s.state] || s.state : 'Offline'),
-        p.online ? button('Refresh', { icon: 'refresh', iconOnly: true, kind: 'ghost small', onclick: () => this.act(p, 'refresh') }) : null,
+        p.online ? button('Refresh', { icon: 'refresh', iconOnly: true, kind: 'ghost small', onclick: async () => { await this.act(p, 'refresh'); toast(`${p.name}: asked for its state`); } }) : null,
         button('Set up ' + p.name, { icon: 'more', iconOnly: true, kind: 'ghost small', onclick: (e) => this.setup(p, e.currentTarget) })),
       cam ? cam.el : null,
       !p.online ? h('p', { class: 'muted small-text printer-why' }, p.why) : null,

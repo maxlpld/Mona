@@ -45,4 +45,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: PDF and printing in the image's base
-        run: docker run --rm -v "$PWD:/src:ro" node:22-bookworm-slim bash /src/tools/check_printing_image.sh
+        run: docker run --rm -v "$PWD:/src:ro" node:22-trixie-slim bash /src/tools/check_printing_image.sh
+  docker-image:
+    # 0.26.2: the server's image is built and used as on a server; its slicer slices for real
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml setuptools wheel
+      - name: Build the image and slice in it
+        run: bash tools/check_image.sh

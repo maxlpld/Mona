@@ -249,7 +249,10 @@ opt = {a[i]: a[i + 1] for i in range(len(a) - 1) if a[i].startswith('--')}
 out = Path(opt['--outputdir'])
 machine, process = [json.loads(Path(p).read_text()) for p in opt['--load-settings'].split(';')]
 fil = [json.loads(Path(p).read_text()) for p in opt['--load-filaments'].split(';')]
-asm = json.loads(Path(opt['--load-assemble-list']).read_text())
+asm = json.loads(Path(opt['--load-assemble-list']).read_text()) if '--load-assemble-list' in opt else {'plates': [{'objects': [{'path': a[-1], 'filaments': [int(opt['--load-filament-ids'])]}]}]}
+if '--load-assemble-list' in opt and any(x in a for x in ('--arrange', '--orient', '--ensure-on-bed')):      # as the real one does
+    (out / 'result.json').write_text(json.dumps({'error_string': 'Invalid parameters to the slicer.'}))
+    sys.exit(251)
 (out.parent / 'seen.json').write_text(json.dumps({'argv': a, 'machine': machine, 'process': process, 'filaments': fil, 'assemble': asm}))
 for o in asm['plates'][0]['objects']:
     assert Path(o['path']).stat().st_size > 84

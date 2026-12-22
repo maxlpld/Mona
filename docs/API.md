@@ -361,7 +361,7 @@ engine keeps the files. The page's chat is `POST /api/v1/docs/chat {kind: "cad",
 A chat has a desk: tabs of the kinds `model`, `app`, `terminal`, `board` and `printers`, the same on every device (`chat.desk`).
 Mona uses the same functions through the `mona-desk` tools of Claude Code and Codex. Events: `desk.changed` (`chat`, `desk`,
 `client`), `run.step` (`chat`, `step`: a tool or a thought, begun or — with `took` — finished), `app.changed` and `app.state` (`app`,
-`state`, `by`), `board.changed` (`board`), `term.output` (`term`, `data`, `end`: the length of everything it printed) and `term.closed`,
+`state`, `by`), `board.changed` (`board`, `by`: `mona` when she drew), `term.output` (`term`, `data`, `end`: the length of everything it printed) and `term.closed`,
 `printers.changed`, `printer.changed` (`printer`), `slice.changed` (`slice` or `removed`), `slice.ask` (`slice`, `device`), and
 `notify` with kind `print`. `client` is a random word of the page that made a change, so it can ignore its own echo.
 
@@ -388,7 +388,7 @@ Mona uses the same functions through the `mona-desk` tools of Claude Code and Co
 | PATCH | `/api/v1/boards/{board}` | `{title}` → `{board}` |
 | DELETE | `/api/v1/boards/{board}` | to the trash of the Boards folder |
 | GET | `/api/v1/boards/{board}/picture` | PNG |
-| PUT | `/api/v1/boards/{board}/picture` | body: PNG (what Mona sees) |
+| PUT | `/api/v1/boards/{board}/picture` | `?box=x0,y0,x1,y1` (the part of the board it shows); body: PNG (what Mona sees) |
 | GET | `/api/v1/printers` | `{printers, accounts, models, slicer}`; a printer has `status`, `control`, `can_start`, `why`, `help`; never an access code |
 | POST | `/api/v1/printers` | `{host, code, serial?, name?, model?}`: tried, then kept |
 | POST | `/api/v1/printers/find` | `{seconds?}`: printers that announce themselves on the network |
@@ -412,7 +412,7 @@ Mona uses the same functions through the `mona-desk` tools of Claude Code and Co
 | GET | `/api/v1/slices/{id}/file` | the sliced file |
 | GET | `/api/v1/slices/{id}/job` | the settings and shapes, for the desktop app that slices for a server |
 | POST | `/api/v1/slices/{id}/result` | `{data}` (base64) or `{error}` from that app |
-| POST | `/api/v1/slicer/install` | `{file?}`: install OrcaSlicer on the engine computer (or use a file that was found there) |
+| POST | `/api/v1/slicer/install` | `{file?}`: install OrcaSlicer 2.4.2 on the engine computer (or use a file that was found there); `slicer.installing` says `{state, percent, step, error}`, `slicer.cannot` why it cannot be installed there |
 | POST | `/api/v1/slicer/helper` | `{slicer, name}`: a desktop app says it can slice (heartbeat) |
 
 ## Skills and tool servers

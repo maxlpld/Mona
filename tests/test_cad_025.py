@@ -309,7 +309,7 @@ def test_the_start_screen_lists_the_parts(hub):
         page.wait_for_selector('.poster-choices')
         assert page.inner_text('.nav-item.active') == 'Workshop'           # 0.26: models, printers, print files
         assert page.locator('.workshop-tabs a').all_inner_texts() == ['Models', 'Printers', 'Print files']
-        assert page.locator('.poster-choice strong').all_inner_texts() == ['Model with Mona', 'New part', 'From a sketch or photo', 'Describe it to Mona', 'Import']
+        assert page.locator('.poster-choice strong').all_inner_texts() == ['Model with Mona', 'New part', 'From a sketch or photo', 'Import']
         page.wait_for_selector('.proj-card')
         assert page.inner_text('.proj-card .proj-title') == 'Tip holder' and '4 features' in page.inner_text('.proj-card .proj-meta')
         # on a phone too

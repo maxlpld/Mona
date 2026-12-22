@@ -35,6 +35,15 @@ TOOLS = [
     _tool('terminal_run', 'Type a command in the terminal beside the chat and return its output (opens one when there is none). The user may be asked first.',
           {'command': {'type': 'string'}, 'wait': {'type': 'number', 'description': 'seconds to wait for the output (default 20, at most 110)'}, 'terminal': {'type': 'string'}}, ['command']),
     _tool('board_read', 'The picture of the board the user drew or wrote on, beside the chat.', {'board': {'type': 'string'}}),
+    _tool('board_draw', 'Draw or write on the board beside the chat (opens a new one when none is open). It appears live, as strokes the user can move, recolour and erase. Give "svg": path, line, polyline, polygon, '
+          'rect, circle, ellipse, text and g with transforms; marker-end makes an arrow; colours auto (ink), red, orange, green, blue, violet, paper or any #rrggbb; fill="none" for line drawings, fill="paper" hides '
+          'what is behind. Text may hold $formulas$. About 600 units are the width of the screen, text is easy to read from font-size 18. By default it goes in the free space below what is there; to '
+          'write next to or over something, call board_read first and use its coordinates with "exact". Returns a picture of the board: look at it and correct what is wrong.',
+          {'svg': {'type': 'string', 'description': 'the drawing, for example <path d="M0 0 Q50 80 100 0" stroke="blue" fill="none" stroke-width="3"/><text x="0" y="60" font-size="20">Hello</text>'},
+           'x': {'type': 'number', 'description': 'left edge on the board'}, 'y': {'type': 'number', 'description': 'top edge on the board'}, 'width': {'type': 'number', 'description': 'make the drawing this wide'},
+           'exact': {'type': 'boolean', 'description': 'the numbers in the SVG are places on the board, as in board_read'},
+           'erase': {'type': 'string', 'description': 'first take away an earlier drawing of yours (its id), "mine" (all of yours) or "all" (everything: only when the user asks)'},
+           'board': {'type': 'string', 'description': 'name of the board (default: the one beside the chat)'}, 'new': {'type': 'string', 'description': 'start a new board with this name'}}),
     _tool('printers_list', 'The user\'s 3D printers: state, progress, temperatures and loaded filaments.'),
     _tool('printer_camera', 'A picture from a printer\'s camera, now.', {'printer': _P}),
     _tool('printer_control', 'Act on a printer. Stopping asks the user first.', {'printer': _P, 'action': {'type': 'string', 'enum': ['light_on', 'light_off', 'pause', 'resume', 'stop', 'speed']},

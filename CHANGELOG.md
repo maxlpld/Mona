@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.26.2 — The Workshop works: slicer, new parts, Mona draws, Apple Pencil
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **The slicer is really installed, also on the server.** *Install the slicer* seemed to do nothing: the newest version of
+  the slicer hides its printer settings from other programs, needs a newer Linux than the Docker image had, and refused
+  the options Mona gave it. Mona now installs one version she was tested with (2.4.2, checked with its checksum), slices
+  a small cube with it before she says *ready*, and says why when it does not work. **The Docker image has the slicer in
+  it** (its base is now Debian 13), so a print can be prepared and started from the phone or the iPad. Without Docker,
+  `install.sh` installs it. On a server: `agent-hub slicer status | install | test`.
+- **Update the image once.** The new slicer needs the new image, which the *Update* button cannot bring: run `install.sh
+  --docker` again. It keeps your folder, port, address, chats and settings. (Python environments you made on the Code page
+  of a server in Docker have to be made again: the image has a newer Python.)
+- **New part opens, and stays open.** The start screen was drawn over it again after half a second. The same mistake is
+  gone from the PDF page. In windows without 3D graphics the part opens too, and Mona's desktop app now shows 3D on PCs
+  where its web view had refused to.
+- **Old messages no longer come back.** Every page that was opened received the last events once more: "print paused"
+  popped up again and again, and pages were redrawn for nothing.
+- **Mona draws on the board.** Ask for a drawing, a diagram or a correction, and it appears on the board beside the chat,
+  stroke by stroke, in colours that fit light and dark. Undo takes it back; each stroke can be moved, recoloured and
+  erased. She sees the result and corrects it. *Ask Mona* works on an empty board too.
+- **Apple Pencil on the board and in sketches of parts.** The pencil draws while the hand rests on the glass, a finger moves
+  and zooms, strokes are not lost to the handwriting feature of the iPad, and two taps open a text. In a sketch a stroke
+  makes a line, a rectangle or a circle; taps select several lines; *Stop the line* and *Close the shape* are buttons (they
+  were keys only). On a tablet the sketch has the whole width, and *Done* is always in view.
+- **One way to start with Mona:** *Describe it to Mona* is gone from the Workshop, *Model with Mona* does the same.
+- Printing: warnings in plain words; a model of one colour is turned for the best print when asked; the answer says when a
+  model of several colours was not turned.
+- Tests: `tests/test_fixes_0262.py`; on GitHub the Docker image is now built and has to slice a real model.
+
 ## 0.26.1 — No other names in the Workshop
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

@@ -106,6 +106,9 @@ async function boot() {
   // and the SPM Studio panel), so the other one connects by itself
   if (b && b.rememberToken && !hostToken && state.device && state.device.kind !== 'local') call('rememberToken', api.token);
   finishAppUpdate(b);
+  // 0.26.2: only what happens from now on. Without this every page that was opened got the last events once more: old
+  // messages popped up again and a start screen was drawn over what had just been opened
+  try { const s = await api.get('/api/v1/state'); if (s.epoch && !api.epoch) { api.seq = s.seq || 0; api.epoch = s.epoch; } } catch {}
   await loadAll();
   // 0.24: the app window's Save dialogs open in the default folder (Settings › General › Default folder)
   if (b && typeof b.setSaveFolder === 'function' && state.device && state.device.kind === 'local') {
