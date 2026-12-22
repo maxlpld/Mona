@@ -418,6 +418,9 @@ def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 18
                                      PLATES.get(str(job.get('plate') or 'textured'), PLATES['textured']), '--slice', '0', '--export-3mf', 'print.gcode.3mf', *w['load']]
     env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME', 'QT_QPA_PLATFORM')}
     env.setdefault('LC_ALL', 'C.UTF-8')
+    own = folder / 'tmp'                                             # not the shared one: what another user's slicer left there stops it
+    own.mkdir(exist_ok=True)
+    env['TMPDIR'] = str(own)
     t0 = time.time()
     try:
         proc = subprocess.Popen(cmd, cwd=out, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -437,6 +440,7 @@ def run(slicer: dict, job: dict, folder: Path, on_line=None, timeout: float = 18
                 on_line(line)
     code = proc.wait()
     timer.cancel()
+    shutil.rmtree(own, ignore_errors=True)
     if holder is not None and holder.get('stop'):
         raise SliceError('stopped')
     if time.time() - t0 >= timeout:

@@ -347,8 +347,8 @@ if [ "$o" = docker-compose.yml ]; then cp "{root}/packaging/docker-compose.yml" 
         f.chmod(0o755)
     if not all(__import__('shutil').which(x) for x in ('git', 'python3', 'ss')):
         pytest.skip('the installer would install packages here')
-    (srv / 'docker-compose.yml').write_text('      AGENT_HUB_SERVE_HOSTS: "home.x.ts.net"   # mine\n      - "127.0.0.1:8770:8765"   # mine\n')
+    (srv / 'docker-compose.yml').write_text('      AGENT_HUB_SERVE_HOSTS: "server.example"   # mine\n      - "127.0.0.1:8770:8765"   # mine\n')
     r = subprocess.run(['bash', str(root / 'packaging' / 'install.sh'), '--docker', '--no-pair', '--no-serve'], capture_output=True, text=True, env=dict(os.environ, PATH=f'{b}:{os.environ["PATH"]}'), timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     new = (srv / 'docker-compose.yml').read_text()
-    assert '"127.0.0.1:8770:8765"' in new and 'AGENT_HUB_SERVE_HOSTS: "home.x.ts.net"' in new and not (srv / 'compose.override.yaml').exists()
+    assert '"127.0.0.1:8770:8765"' in new and 'AGENT_HUB_SERVE_HOSTS: "server.example"' in new and not (srv / 'compose.override.yaml').exists()

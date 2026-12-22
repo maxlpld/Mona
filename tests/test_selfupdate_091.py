@@ -92,6 +92,8 @@ def test_container_runs_a_newer_runtime_but_never_an_older_one(monkeypatch, tmp_
     rt = selfupdate.runtime_dir()
     (rt / 'venv' / 'bin').mkdir(parents=True)
     (rt / 'venv' / 'bin' / 'python').write_text('')
+    import sys
+    (rt / 'venv' / 'lib' / f'python{sys.version_info[0]}.{sys.version_info[1]}' / 'site-packages' / 'pip').mkdir(parents=True)      # 0.26.2: made with this Python
     execs = []
     monkeypatch.setattr(os, 'execve', lambda *a: execs.append(a))
     (rt / 'VERSION').write_text('0.0.1\n')                    # older than the image: the image wins
