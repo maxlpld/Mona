@@ -55,7 +55,7 @@ def status() -> dict:
 def _short_error(text: str) -> str:
     """gh's own message in one short line (its "run gh auth login" advice is on the page already)."""
     low = text.lower()
-    if 'gh auth login' in low or 'not logged in' in low or 'authentication' in low:
+    if 'gh auth login' in low or 'not logged in' in low or 'authentication' in low or 'gh_token' in low:
         return ''                                         # simply: not signed in
     return ' '.join(text.split())[:100]
 

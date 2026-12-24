@@ -102,13 +102,17 @@ sys.exit(0 if used and not any(str(h.get("Proxy","")).endswith(":'"$1"'") for h 
 # one-time code typed at github.com/login/device. Asked only when someone is at the terminal; never on an update.
 github_setup() {   # $@: the command that runs "agent-hub github setup" as the service user
   [ "$GITHUB" = no ] && return 0
+  local tty=0
+  { : < /dev/tty; } 2>/dev/null && { : > /dev/tty; } 2>/dev/null && tty=1      # a terminal that can really be opened
   if [ "$GITHUB" = ask ]; then
-    [ "$UPDATE" = 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ] || { echo "GitHub for the agents: later, in Settings › GitHub."; return 0; }
-    printf '\nSet up GitHub for the agents now (push, pull requests, releases)? [y/N] ' > /dev/tty
-    local answer=''; read -r answer < /dev/tty || true
+    [ "$UPDATE" = 0 ] && [ "$tty" = 1 ] || { echo "GitHub for the agents: later, in Settings › GitHub."; return 0; }
+    printf '\nSet up GitHub for the agents now (push, pull requests, releases)? [y/N] ' > /dev/tty 2>/dev/null || true
+    local answer=''; read -r answer < /dev/tty 2>/dev/null || true
     case "$answer" in y|Y|yes|YES) ;; *) echo "Later: Settings › GitHub, from any device."; return 0 ;; esac
   fi
-  "$@" < /dev/tty || echo "GitHub was not set up: do it later in Settings › GitHub."
+  if [ "$tty" = 1 ]; then "$@" < /dev/tty || echo "GitHub was not set up: do it later in Settings › GitHub."
+  else echo "GitHub needs a terminal for its sign-in: run this later, or use Settings › GitHub:  $*"; fi
+  return 0
 }
 
 ADDRESS=""

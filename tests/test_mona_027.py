@@ -206,7 +206,9 @@ def test_the_github_routes_answer_without_a_token_inside(served):  # noqa: F811
     handle, api = served
     st = api.get(B + '/github')
     assert {'installed', 'login', 'identity', 'git_uses_gh', 'login_flow'} <= set(st)
-    assert 'token' not in json.dumps(st).lower()
+    import re
+    assert not re.search(r'gh[pousr]_[A-Za-z0-9]{10,}|github_pat_', json.dumps(st))      # never a token value
+    assert 'gh_token' not in json.dumps(st).lower()                                     # gh's advice is not an error
 
 
 def test_the_installer_offers_github_now_or_later():
