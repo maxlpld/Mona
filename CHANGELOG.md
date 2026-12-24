@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.27.0 — Calmer chats: projects first, a message box like Claude's, files beside the chat, context and compacting, GitHub from Settings
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **The chat stays at its end.** When a reply finishes, the page no longer jumps back to the top: it follows the
+  newest text while you are at the bottom (also while pictures and previews grow), and leaves you where you are once
+  you scroll up to read. Only new messages are added; the chat is no longer redrawn from the top.
+- **Projects first, then your chats.** The sidebar lists your projects (each one opens its own page), then all your
+  chats, newest first, with their project in small letters. Redrawing the list keeps its place.
+- **A project page like Claude's.** A message box that starts a chat in the project (with brainstorming), the
+  project's chats below it, and on the right what Mona knows: the folder (*Change…*, *Open in Code*), the instructions
+  for every chat, the playbooks, templates and values.
+- **A folder when the project is made.** *New project* asks for the name, the folder (typed or chosen) and the
+  instructions at once; *Edit project* has the same folder chooser.
+- **Chat · Code inside a project.** In a chat whose project has a folder, the message box has a small *Chat · Code*
+  switch: *Code* opens the folder in the editor with **the same chat** beside it, *Chat* goes back. In Code your
+  projects stay in the sidebar. (Chat is the conversation; Code is the editor, files, terminal and the changes to accept
+  or reject — both on the same work.)
+- **The message box reads like Claude's.** The text, then one quiet row: **+** (files, the active scan, agents, full
+  access, context), **Brainstorm** (a toggle, now in the bar), the agents; on the right how full the context is, the
+  model with its effort, the voice and Send. The octopus (full access) moved into **+** and shows in the bar only while
+  it is on.
+- **How full the context is, and compacting.** A small ring beside the model shows the share of the context used,
+  as the agent reports it (Claude Code and Codex, at every model call). Click it — or type `/context` — for the
+  details. **Compact now** (or `/compact`) asks Mona for a complete summary; she continues from it with a fresh
+  context, and can first bring the project's notes file up to date without contradicting it. Nothing in the chat is
+  deleted.
+- **Files open beside the chat, as tabs.** A file a reply makes (Markdown, code, PDF, pictures …) opens in the panel on
+  the right instead of inside the chat; each file is a tab you can switch to or close. The cards under the reply open
+  them again.
+- **Fewer notices.** Plain confirmations of what you just did and can see (*Saved*, *Copied*, *New note …*) are no
+  longer shown; errors, warnings and what you could not see still are. *Settings › General › Notifications › Show
+  confirmations* brings them back.
+- **What you type stays.** A message you were writing, and any unsaved text field of a page, is still there when you
+  come back from another page or chat (on this device).
+- **Settings closes.** A cross where the gear always is, `Esc` or `Ctrl+,` take you back to where you were.
+- **No more buttons on top of each other.** Top-bar buttons with a name (*Mona*, *Print…* on the Workshop page) were
+  squeezed to an icon's width and their names were drawn over the next button. Every top bar now gives a named button
+  its width, and shows the buttons as icons when they do not fit. The same buttons stay in the same places: back arrow
+  first, … More, then the gear, then the window buttons.
+- **Deleting a part works.** *Delete* in the Workshop's list did nothing; it deletes the part now, and the part's
+  *File* menu has *Delete this part…*.
+- **GitHub from Settings.** *Settings › GitHub* installs the GitHub CLI in your home folder (no administrator rights;
+  on a server in Docker it stays on the volume, so updates keep it), signs you in with a one-time code typed at
+  github.com/login/device from any device, lets git use the sign-in and gives your commits a name and GitHub's private
+  address. The agents can then push, open pull requests and publish releases. The server installer asks *now or
+  later?* (`--github`, `--no-github`), and `agent-hub github setup` does it in a terminal. The agents were told
+  "gh is not installed" even when it was: Mona now checks at start.
+- **More than one Claude or ChatGPT account.** *Settings › AI accounts › More accounts*: add another account (work,
+  personal …). Each one signs in on its own, keeps its own usage ring and works in parallel with the others; switch
+  between them in the message box like a model. Its sessions are its own.
+- What *Review changes* is (unchanged): in a project whose folder is a git repository, each chat works on its own
+  branch (a worktree). *Review changes* commits that branch, brings in the main branch, runs your CI and shows the
+  diff, with *Merge* (when CI is green), *Open PR*, *Keep working* or *Discard*.
+- Tests: `tests/test_mona_027.py`.
+
 ## 0.26.2 — The Workshop works: slicer, new parts, Mona draws, Apple Pencil
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

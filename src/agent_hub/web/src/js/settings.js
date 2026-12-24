@@ -19,7 +19,7 @@ const FALLBACK_PAGES = [
   ['research', 'Research sources', 'book'], ['commands', 'Commands', 'prompt'], ['code', 'Code', 'code'], ['skills', 'Skills', 'skill'], ['calendar', 'Calendar', 'calendar'], ['todo', 'To-do', 'todo'], ['email', 'Email', 'mail'],
   ['voice', 'Voice', 'mic'], ['newspaper', 'Purrview', 'newspaper'],
   ['personalization', 'Personalisation', 'palette'], ['devices', 'Devices', 'devices'],
-  ['updates', 'Updates', 'download'], ['about', 'About', 'info'],
+  ['github', 'GitHub', 'branch'], ['updates', 'Updates', 'download'], ['about', 'About', 'info'],
 ].map(([key, title, ic]) => ({ key, title, icon: ic, intro: '' }));
 // 0.4 page names → 0.5 pages
 const OLD = { models: 'accounts', usage: 'routing', devices: 'mode', notifications: 'general', profile: 'general',
@@ -50,6 +50,7 @@ const SECTIONS = {
     ['Printing', 'np_printing'], ['Feed & notifications', 'np_feed'], ['Writing notes', 'np_notes'],
     ['Research crew', 'np_crew']],
   updates: [['', 'page_updates']],
+  github: [['', 'page_github']],
   about: [['', 'page_about']],
 };
 // 0.19: the settings pages in groups (a page not named here, such as a host's page, goes to "Pages")
@@ -57,7 +58,7 @@ const NAV_GROUPS = [
   ['Basics', ['general', 'personalization', 'voice']],
   ['AI', ['accounts', 'agents', 'routing', 'permissions', 'skills', 'commands', 'research']],
   ['Pages', null],
-  ['System', ['mode', 'devices', 'updates', 'about']],
+  ['System', ['mode', 'devices', 'github', 'updates', 'about']],
 ];
 // pages whose sections fold (the first one open): long pages become a short list of what can be set
 const FOLD_FROM = 4;
@@ -82,6 +83,8 @@ export function collapsible(title, ...children) {
 
 export class SettingsView {
   constructor(state, hooks) { this.state = state; this.hooks = hooks; this.layout = null; }
+
+  close() { if (this.hooks.close) this.hooks.close(); else history.back(); }
 
   async loadLayout() {
     if (this.layout) return this.layout;
@@ -118,8 +121,11 @@ export class SettingsView {
     this.nav = h('nav', { class: 'settings-nav', 'aria-label': 'Settings pages' }, h('div', { class: 'side-section' }, 'Settings'),
       h('div', { class: 'settings-search-row' }, this.search), grouped);
     this.body = h('div', { class: 'settings-page' });
-    container.append(h('div', { class: 'chat' }, h('div', { class: 'topbar' }, this.hooks.menuButton(), h('div', { class: 'titles' },
-      h('h1', {}, 'Settings'))), h('div', { class: 'settings', style: { flex: 1, minHeight: 0 } }, this.nav, this.body)));
+    // 0.27: Settings closes like a sheet: the cross where the gear always is (or Esc, or Ctrl+,) goes back to where you were
+    container.append(h('div', { class: 'chat' }, h('div', { class: 'topbar' }, this.hooks.menuButton(),
+      h('div', { class: 'titles' }, h('h1', {}, 'Settings')),
+      button('Close settings (Esc)', { icon: 'close', iconOnly: true, kind: 'ghost settings-close', onclick: () => this.close() })),
+    h('div', { class: 'settings', style: { flex: 1, minHeight: 0 } }, this.nav, this.body)));
     this.render();
   }
 
@@ -401,6 +407,59 @@ export class SettingsView {
         button(label, { kind: 'primary', onclick: act })), adv));
     }
     p.append(result);
+    p.append(this.moreAccounts());
+  }
+
+  // 0.27: more than one Claude or ChatGPT account (work and personal …): each its own sign-in folder, its own usage
+  // and "one at a time", picked in the message box like a model
+  moreAccounts() {
+    const list = (this.conf.agent_accounts || []).slice();
+    const backends = this.state.backends || [];
+    const save = async (next) => { await this.save({ agent_accounts: next }); if (this.hooks.reload) await this.hooks.reload(); this.render(); };
+    const signIn = (a, b) => {
+      const home = (b && b.account_home) || '(the account folder)';
+      const claude = a.kind === 'claude-code';
+      const cmd = claude ? `CLAUDE_CONFIG_DIR="${home}" claude` : `CODEX_HOME="${home}" codex login --device-auth`;
+      const docker = claude ? `docker compose exec agent-hub env CLAUDE_CONFIG_DIR="${home}" claude` : `docker compose exec agent-hub env CODEX_HOME="${home}" codex login --device-auth`;
+      dialog(`Sign in: ${a.name}`, h('div', {},
+        h('p', {}, `Run this in a terminal where Mona's engine runs${claude ? ', then type /login and follow the link' : ' and follow the link'} with your ${a.name} account:`),
+        h('pre', { class: 'notes-text copyable' }, cmd),
+        h('p', { class: 'muted small-text' }, 'On a server in Docker (in the folder of docker-compose.yml):'),
+        h('pre', { class: 'notes-text copyable' }, docker),
+        h('p', { class: 'muted small-text' }, 'A terminal beside any chat (the terminal button at the top of a chat) works too. Then press Look again.')),
+      [{ label: 'Close' }, { label: 'Look again', kind: 'primary', value: async () => { await api.post('/api/v1/backends/refresh').catch(() => {}); if (this.hooks.reload) await this.hooks.reload(); this.render(); } }]);
+    };
+    const rows = list.map((a, i) => {
+      const b = backends.find((x) => x.key === `${a.kind}@${a.id}`);
+      const ready = b && b.ready !== false;
+      return h('div', { class: 'list-row account-row' }, icon(a.kind === 'claude-code' ? 'prompt' : 'run'),
+        h('div', { class: 'grow' }, h('strong', {}, a.name), h('div', { class: 'muted small-text' },
+          `${a.kind === 'claude-code' ? 'Claude Code' : 'Codex'} · ${ready ? 'signed in' : 'not signed in yet'}`)),
+        button(ready ? 'Sign in again' : 'Sign in', { kind: ready ? 'small' : 'primary small', onclick: () => signIn(a, b) }),
+        button('Rename', { icon: 'rename', iconOnly: true, kind: 'ghost small', onclick: async () => {
+          const { promptDialog } = await import('./ui.js');
+          const n = await promptDialog('Rename the account', 'Name', a.name);
+          if (n && n.trim()) { const next = list.slice(); next[i] = { ...a, name: n.trim() }; save(next); }
+        } }),
+        button('Remove', { icon: 'trash', iconOnly: true, kind: 'ghost small', onclick: async () => {
+          if (await confirmDialog('Remove this account?', `${a.name} is no longer offered in the message box. Its sign-in folder stays on the engine computer until you delete it.`, 'Remove', 'danger solid')) save(list.filter((x) => x !== a));
+        } }));
+    });
+    const add = (kind) => async () => {
+      const { promptDialog } = await import('./ui.js');
+      const n = await promptDialog(kind === 'claude-code' ? 'Another Claude account' : 'Another ChatGPT account', 'Name (e.g. Work)', '');
+      if (!n || !n.trim()) return;
+      const id = Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, 'x').padEnd(6, 'x');
+      await save(list.concat({ id, kind, name: n.trim() }));
+      const a = { id, kind, name: n.trim() };
+      signIn(a, (this.state.backends || []).find((x) => x.key === `${kind}@${id}`));
+    };
+    return h('div', { class: 'section more-accounts' }, h('h3', {}, 'More accounts'),
+      h('p', { class: 'muted small-text' }, 'Another Claude or ChatGPT account, for example work and personal. Each one signs in on its own, keeps its own usage ' +
+        'and works in parallel with the others; you switch between them in the message box, like a model.'),
+      rows.length ? h('div', { class: 'list' }, rows) : null,
+      h('div', { class: 'row' }, button('Add a Claude account', { icon: 'plus', kind: 'small', onclick: add('claude-code') }),
+        button('Add a ChatGPT account', { icon: 'plus', kind: 'small', onclick: add('codex') })));
   }
 
   async sec_worktrees_advanced(p) {
@@ -1153,7 +1212,68 @@ export class SettingsView {
         toggle('Reminders', c.push_reminder, (v) => this.save({ push_reminder: v }), 'Calendar reminders and to-do deadlines.'),
         toggle('Meetings', c.push_meeting !== false, (v) => this.save({ push_meeting: v }), 'Phone notification before a meeting, with Join.'),
         toggle('3D prints', c.push_print !== false, (v) => this.save({ push_print: v }), 'A print finished, stopped or paused.'),
-        h('p', { class: 'muted small-text' }, 'Encrypted for your device; the push service cannot read it.')));
+        h('p', { class: 'muted small-text' }, 'Encrypted for your device; the push service cannot read it.')),
+      h('div', { class: 'section' }, h('h3', {}, 'In the app'),
+        toggle('Show confirmations', !!c.show_confirmations, (v) => this.save({ show_confirmations: v }),
+          'Short notices such as “Saved”, “Copied” or “New note” for what you just did. Off: only errors, warnings and what you could not see otherwise.')));
+  }
+
+  // ------------------------------------------------------------ GitHub (0.27): set up once, from any device. Mona
+  // installs the GitHub CLI in your home folder (no administrator rights; on a server in Docker it stays on the volume,
+  // so updates keep it), you sign in with a one-time code at github.com/login/device, git uses that sign-in, and
+  // commits get your name and GitHub's private address. No token is ever typed into Mona or shown.
+  async page_github(p) {
+    const box = h('div');
+    p.append(box);
+    const draw = async () => {
+      let st;
+      try { st = await api.get('/api/v1/github'); } catch (e) { put(box, h('p', { class: 'muted' }, e.message)); return; }
+      const step = (n, done, title, body) => h('div', { class: 'section gh-step' + (done ? ' done' : '') },
+        h('h3', {}, h('span', { class: 'gh-num' }, done ? icon('check') : String(n)), title), body);
+      const busy = (b, label) => { b.disabled = true; b.querySelector('span:not(.icon)') && (b.querySelector('span:not(.icon)').textContent = label); };
+      const flow = st.login_flow || {};
+      const install = button(st.installed ? 'Update the GitHub CLI' : 'Install the GitHub CLI', { kind: st.installed ? 'small' : 'primary', icon: 'download', onclick: async () => {
+        busy(install, 'Installing…');
+        try { const r = await api.post('/api/v1/github/install'); toast(`GitHub CLI ${r.version} is installed`, 'info'); } catch (e) { toast(e.message, 'error'); }
+        draw();
+      } });
+      const signIn = button(flow.state === 'waiting' ? 'Waiting for GitHub…' : 'Sign in to GitHub', { kind: 'primary', icon: 'key', disabled: !st.installed, onclick: async () => {
+        busy(signIn, 'Starting…');
+        try { await api.post('/api/v1/github/login'); } catch (e) { toast(e.message, 'error'); }
+        draw();
+      } });
+      const name = h('input', { type: 'text', value: st.identity.name || '', placeholder: 'Your name' });
+      const mail = h('input', { type: 'text', value: st.identity.email || '', placeholder: 'id+login@users.noreply.github.com' });
+      put(box,
+        h('p', { class: 'muted' }, 'Once this is done, the agents in Mona can push, open pull requests and publish releases on your repositories — ' +
+          'on the computer or server where Mona runs. Anything that sends something away still asks you first, unless you allowed it.'),
+        step(1, st.installed, 'GitHub CLI', h('div', {},
+          h('p', { class: 'small-text muted' }, st.installed ? `Installed${st.version ? ' — version ' + st.version : ''}: ${st.path}` :
+            st.can_install ? 'Not installed. Mona downloads it from GitHub, checks it and puts it in your home folder (no administrator rights).' : 'Not installed: ' + 'see cli.github.com.'),
+          st.can_install ? h('div', { class: 'row' }, install) : null)),
+        step(2, !!st.login, 'Sign in', h('div', {},
+          st.login ? h('p', {}, 'Signed in as ', h('strong', {}, st.login), '.') : null,
+          !st.login && flow.state === 'waiting' && flow.code ? h('div', { class: 'gh-code' },
+            h('p', {}, 'On any device, open ', h('a', { href: flow.url, target: '_blank', rel: 'noopener noreferrer' }, 'github.com/login/device'), ' and type this code:'),
+            h('div', { class: 'gh-code-value' }, flow.code, button('Copy', { icon: 'copy', iconOnly: true, kind: 'ghost small', onclick: () => navigator.clipboard.writeText(flow.code) })),
+            h('p', { class: 'muted small-text' }, 'This page updates by itself when GitHub confirms.'),
+            button('Cancel', { kind: 'small', onclick: async () => { await api.post('/api/v1/github/login/cancel'); draw(); } })) : null,
+          !st.login && flow.state === 'failed' ? h('p', { class: 'warn-text' }, flow.error) : null,
+          st.error ? h('p', { class: 'warn-text small-text' }, st.error) : null,
+          h('div', { class: 'row' }, st.login ? button('Sign out', { kind: 'small', onclick: async () => {
+            if (await confirmDialog('Sign out of GitHub?', 'The agents in Mona can no longer push or publish until you sign in again.', 'Sign out')) { await api.post('/api/v1/github/logout').catch((e) => toast(e.message, 'error')); draw(); }
+          } }) : flow.state === 'waiting' && flow.code ? null : signIn))),
+        step(3, st.git_uses_gh && !!st.identity.email, 'Git uses this sign-in', h('div', {},
+          h('p', { class: 'small-text muted' }, st.git_uses_gh ? 'git push and git pull use your GitHub sign-in.' : 'Not yet: git would ask for a password.'),
+          h('div', { class: 'gh-identity' }, field('Name in commits', name), field('E-mail in commits', mail, "GitHub's private no-reply address keeps your own address out of public history.")),
+          h('div', { class: 'row' },
+            button('Save', { kind: 'small', onclick: async () => { try { await api.put('/api/v1/github/identity', { name: name.value, email: mail.value }); toast('Saved'); draw(); } catch (e) { toast(e.message, 'error'); } } }),
+            st.login && !st.git_uses_gh ? button('Let git use the sign-in', { kind: 'primary small', onclick: async () => { try { await api.post('/api/v1/github/setup-git'); draw(); } catch (e) { toast(e.message, 'error'); } } }) : null))),
+        h('p', { class: 'muted small-text' }, 'On a server you can also do it in a terminal: ', h('code', {}, 'agent-hub github setup'),
+          ' (Docker: ', h('code', {}, 'docker compose exec agent-hub agent-hub github setup'), ').'));
+      if (flow.state === 'waiting') { clearTimeout(this.ghTimer); this.ghTimer = setTimeout(() => { if (box.isConnected) draw(); }, 3000); }
+    };
+    await draw();
   }
 
   // ------------------------------------------------------------ Purrview (0.9): its own settings, stored by the

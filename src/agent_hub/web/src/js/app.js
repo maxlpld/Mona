@@ -1,6 +1,6 @@
 // Agent Hub web interface: one page for the app window, SPM Studio's panel, browsers and the iPhone web app.
 import { api, ApiError } from './api.js';
-import { h, icon, button, clear, toast, notice, menu, promptDialog, confirmDialog, dialog, put, plain, statusMark, fitBars } from './ui.js';
+import { h, icon, button, clear, toast, notice, menu, promptDialog, confirmDialog, dialog, put, plain, statusMark, fitBars, setConfirmations } from './ui.js';
 import { initBridge, bridge, call, applyHostTheme, hostTheme, readHostTheme, appSystemDark } from './bridge.js';
 import { ChatView } from './chat.js';
 import { CalendarView, meetingPopup } from './calendar.js';
@@ -34,6 +34,7 @@ export const state = {
 // 0.24: the pages of each side of the switch at the top left (Chat · Code)
 const CODE_VIEWS = ['code'];
 let lastChatHash = '#/chat';
+let beforeSettings = '#/chat';          // 0.27: where Settings goes back to
 const views = {};
 let reloadTimer = null;
 
@@ -167,6 +168,7 @@ export async function loadAll() {
   state.projects = projects.projects;
   state.chats = chats.chats;
   state.settings = settings;
+  setConfirmations(settings.show_confirmations);          // 0.27
   state.backends = backends.backends;
   // 0.11.1: a chat whose live events came in during these requests keeps the newer state they brought
   const runs = st.runs || {};
@@ -266,7 +268,7 @@ function layout() {
     h('div', { class: 'side-actions' }, els.newBtn),
     h('div', { class: 'side-search' }, els.search),
     h('div', { class: 'side-scroll' }, els.nav,
-    els.listHead = h('div', { class: 'side-section' }, 'Chats',
+    els.listHead = h('div', { class: 'side-section' }, 'Projects',
       button('Import a shared project (.zip)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
       button('New project', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: newProject })),
     els.chatList, els.codeList), h('div', { class: 'side-bottom' }, els.sync, els.rings, els.conn));
@@ -289,7 +291,7 @@ function layout() {
   api.offline.addEventListener('notice', (e) => toast(e.detail));
   api.offline.addEventListener('conflict', () => renderSync(api.offline.status()));
   renderSync(api.offline.status());
-  views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton, desk: true });
+  views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton, desk: true, modeSwitch: true, openInCode });
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
   views.notes = new NotesView(state, { menuButton, newChat: (text) => newChat('', '', { text, send: false }) });
@@ -306,15 +308,25 @@ function layout() {
   views.boards = new BoardsView(state, { menuButton, deskChat });           // 0.26
   views.agents = new AgentsView(state, { menuButton, reload: async () => { const r = await api.get('/api/v1/agents').catch(() => null); if (r) state.agents = r.agents; } });
   refreshApps();
-  views.project = new ProjectView(state, { menuButton, newChat });
+  views.project = new ProjectView(state, { menuButton, newChat, openChat, chatMenu, editProject, projectMenu, shortAgo });
   views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
-  views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); } });
+  views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); },
+    close: () => { location.hash = beforeSettings && !beforeSettings.startsWith('#/settings') ? beforeSettings : '#/chat'; } });
   document.addEventListener('keydown', globalKeys);
   renderBanner();
   setTimeout(checkUpdates, 3000);
 }
 
 function inCode() { return CODE_VIEWS.includes(state.view); }
+
+// 0.27: Chat · Code inside a project: the Code page opens the chat's folder with the same chat beside the editor
+function openInCode(folder, chatId) {
+  if (!views.code) return;
+  views.code.pending = { folder, chat: chatId };
+  if (state.view === 'code') { const p = views.code.pending; views.code.pending = null; views.code.openWith(p.folder, p.chat); }
+  else location.hash = '#/code';
+}
+window.addEventListener('mona-open-folder', (e) => openInCode(e.detail, ''));
 
 // Chat · Code: Code opens the Code page (your folders); Chat goes back to where you were
 function switchMode(mode) {
@@ -458,58 +470,71 @@ async function renderCodeList() {
   const rows = (ov.folders || []).map((f) => h('button', { type: 'button', class: 'chat-item' + (current === f.path ? ' active' : ''), title: f.path,
     onclick: () => { if (state.view !== 'code') location.hash = '#/code'; views.code.openFolder(f.path); } },
   icon('folder'), h('span', { class: 'title' }, f.name || f.path.split(/[\\/]/).filter(Boolean).pop())));
-  put(els.codeList, h('div', { class: 'side-section' }, 'Folders'),
+  // 0.27: your projects stay in the sidebar in Code too (those with a folder open it in the editor)
+  const projects = state.projects.filter((p) => !p.archived && p.folder).map((p) => h('button', { type: 'button',
+    class: 'chat-item project-item' + (current === p.folder ? ' active' : ''), title: p.folder, onclick: () => openInCode(p.folder, '') },
+  icon('folder-closed'), h('span', { class: 'title' }, p.name)));
+  put(els.codeList, projects.length ? h('div', { class: 'side-section' }, 'Projects') : null, projects,
+    h('div', { class: 'side-section' }, 'Folders'),
     rows.length ? rows : h('p', { class: 'muted small-text side-empty' }, 'Open a folder to start.'));
 }
 
+// 0.27: like Claude — your projects first (each opens its own page: a message box, its chats and its files), then
+// your chats, newest first, with the project they belong to in small letters.
+const SHOWN_CHATS = 60;
 export function renderChatList() {
   if (!els.chatList) return;
+  const scroller = els.chatList.closest('.side-scroll');
+  const keepTop = scroller ? scroller.scrollTop : 0;              // redrawing the list never jumps to the top
   const q = state.query;
   const chats = state.chats.filter((c) => !c.archived && (!q || (c.title || '').toLowerCase().includes(q)));
-  const byProject = {};
-  for (const c of chats) (byProject[c.project || ''] ||= []).push(c);
+  const count = {};
+  for (const c of state.chats) if (!c.archived && c.project) count[c.project] = (count[c.project] || 0) + 1;
   const list = clear(els.chatList);
-  const pinned = chats.filter((c) => c.pinned);
-  if (pinned.length) list.append(h('div', { class: 'side-section' }, 'Pinned'), ...pinned.map(chatItem));
-  const projects = [{ id: '', name: 'General' }, ...state.projects.filter((p) => !p.archived)];
+  const projects = state.projects.filter((p) => !p.archived && (!q || p.name.toLowerCase().includes(q)));
   for (const p of projects) {
-    const items = (byProject[p.id] || []).filter((c) => !c.pinned);
-    if (!items.length && (q || p.id === '')) continue;
-    const collapsed = state.collapsed[p.id];
-    const head = h('button', { class: 'project-head', type: 'button', 'aria-expanded': String(!collapsed),
-      onclick: () => { state.collapsed[p.id] = !collapsed; renderChatList(); },
-      oncontextmenu: (e) => { e.preventDefault(); projectMenu(head, p); } },
-      icon(collapsed ? 'folder-closed' : 'folder-open'), h('span', { class: 'title' }, p.name),
-      h('span', { class: 'spacer' }), h('span', { class: 'small-text' }, items.length || ''),
-      h('span', { class: 'project-files-btn', role: 'button', tabindex: '0', title: 'Project files: instructions, playbooks, templates',
-        'aria-label': `Project files of ${p.name}`,
-        onclick: (e) => { e.stopPropagation(); location.hash = '#/project/' + (p.id || 'general'); },
-        onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); location.hash = '#/project/' + (p.id || 'general'); } } },
-      icon('playbook')));
-    list.append(h('div', { class: 'project' }, head, collapsed ? null : items.slice(0, 60).map(chatItem)));
+    const here = state.view === 'project' && state.page === p.id;
+    const row = h('button', { class: 'chat-item project-item' + (here ? ' active' : ''), type: 'button', title: p.folder ? `${p.name} — ${p.folder}` : p.name,
+      'data-project': p.id, onclick: () => { location.hash = '#/project/' + p.id; },
+      oncontextmenu: (e) => { e.preventDefault(); projectMenu(row, p); } },
+    icon(here ? 'folder-open' : 'folder-closed'), h('span', { class: 'title' }, p.name), h('span', { class: 'chat-when' }, count[p.id] || ''));
+    list.append(row);
   }
+  if (!projects.length && !q) list.append(h('button', { type: 'button', class: 'chat-item side-empty-action', onclick: newProject }, icon('plus'), h('span', { class: 'title' }, 'New project')));
+  const pinned = chats.filter((c) => c.pinned);
+  const rest = chats.filter((c) => !c.pinned);
+  list.append(h('div', { class: 'side-section chats-head' }, 'Chats'));
+  if (pinned.length) list.append(...pinned.map(chatItem));
+  const more = state.moreChats ? rest : rest.slice(0, SHOWN_CHATS);
+  list.append(...more.map(chatItem));
+  if (rest.length > more.length) list.append(h('button', { type: 'button', class: 'chat-item more-chats', onclick: () => { state.moreChats = true; renderChatList(); } },
+    h('span', { class: 'title muted' }, `Show ${rest.length - more.length} more`)));
+  if (!chats.length) list.append(h('p', { class: 'muted small-text side-empty' }, q ? 'No chat matches.' : 'No chat yet.'));
+  if (scroller) scroller.scrollTop = keepTop;
 }
 
-function chatItem(c) {
+function chatItem(c, i, all, { inProject = false } = {}) {
+  const project = !inProject && c.project ? state.projects.find((p) => p.id === c.project) : null;
   const run = state.runs[c.id];
   const st = (run && run.state) || c.state || 'idle';
   const el = h('button', { class: 'chat-item' + (state.chatId === c.id && state.view === 'chat' ? ' active' : ''),
     type: 'button', 'data-chat': c.id, title: c.title,
     onclick: () => openChat(c.id), oncontextmenu: (e) => { e.preventDefault(); chatMenu(el, c); } },
     statusMark(st, !!state.unread[c.id]), c.mode === 'brainstorm' ? icon('brainstorm') : null,
-    h('span', { class: 'title' }, c.title || 'New chat'), h('span', { class: 'chat-when' }, shortAgo(c.updated || c.created)));
+    h('span', { class: 'title' }, c.title || 'New chat', project ? h('small', { class: 'chat-project' }, project.name) : null),
+    h('span', { class: 'chat-when' }, shortAgo(c.updated || c.created)));
   return el;
 }
 
 // 0.26: how long ago, short enough for the list
-function shortAgo(ts) {
+export function shortAgo(ts) {
   if (!ts) return '';
   const s = Math.max(0, Date.now() / 1000 - (typeof ts === 'number' ? ts : Date.parse(ts) / 1000));
   if (!Number.isFinite(s)) return '';
   return s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : s < 604800 ? `${Math.floor(s / 86400)}d` : s < 31536000 ? `${Math.floor(s / 604800)}w` : `${Math.floor(s / 31536000)}y`;
 }
 
-function chatMenu(anchor, c) {
+export function chatMenu(anchor, c) {
   menu(anchor, [
     { label: 'Rename', icon: 'rename', onclick: async () => {
       const t = await promptDialog('Rename chat', 'Title', c.title || '');
@@ -536,12 +561,12 @@ async function moveDialog(c) {
   if (r !== null && r !== 'Cancel') await api.patch(`/api/v1/chats/${c.id}`, { project: r });
 }
 
-function projectMenu(anchor, p) {
+export function projectMenu(anchor, p) {
   if (!p.id) return;
   menu(anchor, [
     { label: 'New chat here', icon: 'chat-new', onclick: () => newChat(p.id) },
     { label: 'New brainstorming here', icon: 'brainstorm', onclick: () => newChat(p.id, 'brainstorm') },
-    { label: 'Project files…', icon: 'playbook', onclick: () => { location.hash = '#/project/' + p.id; } },
+    { label: 'Open the project', icon: 'folder-open', onclick: () => { location.hash = '#/project/' + p.id; } },
     { label: 'Edit project…', icon: 'edit', onclick: () => editProject(p) },
     '-',
     { label: 'Delete project', icon: 'trash', danger: true, onclick: async () => {
@@ -569,17 +594,41 @@ function pickProjectZip() {
   input.click();
 }
 
-async function newProject() {
-  const name = await promptDialog('New project', 'Name');
-  if (name) { await api.post('/api/v1/projects', { name }); }
+// 0.27: a project gets its folder when it is made (a git repository: one worktree per chat)
+export async function newProject() {
+  const name = h('input', { type: 'text', placeholder: 'e.g. Mona', 'aria-label': 'Name' });
+  const folder = h('input', { type: 'text', placeholder: 'Optional: a folder on the engine computer, e.g. /home/agenthub/github/Mona', 'aria-label': 'Folder' });
+  const instr = h('textarea', { rows: 4, placeholder: 'Optional: how Mona works in this project (you can change it later)', 'aria-label': 'Instructions' });
+  const pick = button('Choose…', { icon: 'folder-open', kind: 'small', onclick: async () => {
+    const { chooseFolder } = await import('./home.js');
+    const f = await chooseFolder('Folder of the project', folder.value.trim());
+    if (f) { folder.value = f; if (!name.value.trim()) name.value = f.split(/[\\/]/).filter(Boolean).pop() || ''; }
+  } });
+  setTimeout(() => name.focus(), 50);
+  const r = await dialog('New project', h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Name'), name),
+    h('label', { class: 'field' }, h('span', {}, 'Folder'), h('div', { class: 'row folder-row' }, folder, pick)),
+    h('label', { class: 'field' }, h('span', {}, 'Instructions for every chat'), instr)),
+  [{ label: 'Cancel' }, { label: 'Create', kind: 'primary', value: () => 'ok' }]);
+  if (r !== 'ok' || !name.value.trim()) return;
+  try {
+    const p = await api.post('/api/v1/projects', { name: name.value.trim(), folder: folder.value.trim(), instructions: instr.value });
+    state.projects.push(p);
+    renderChatList();
+    location.hash = '#/project/' + p.id;
+  } catch (e) { toast(e.message, 'error'); }
 }
 
-async function editProject(p) {
+export async function editProject(p) {
   const name = h('input', { type: 'text', value: p.name });
   const folder = h('input', { type: 'text', value: p.folder || '', placeholder: 'A folder on the engine computer (a git repository gets one worktree per chat)' });
   const instr = h('textarea', { rows: 6 }, p.instructions || '');
+  const pick = button('Choose…', { icon: 'folder-open', kind: 'small', onclick: async () => {
+    const { chooseFolder } = await import('./home.js');
+    const f = await chooseFolder('Folder of the project', folder.value.trim());
+    if (f) folder.value = f;
+  } });
   const r = await dialog('Edit project', h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Name'), name),
-    h('label', { class: 'field' }, h('span', {}, 'Folder'), folder),
+    h('label', { class: 'field' }, h('span', {}, 'Folder'), h('div', { class: 'row folder-row' }, folder, pick)),
     h('label', { class: 'field' }, h('span', {}, 'Instructions for every chat'), instr)),
   [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', value: () => 'save' }]);
   if (r === 'save') await api.patch(`/api/v1/projects/${p.id}`, { name: name.value, folder: folder.value, instructions: instr.value });
@@ -624,6 +673,7 @@ function route() {
   if (views[state.view] && views[state.view].away) views[state.view].away();       // 0.26: what runs beside a chat, cameras … stops
   state.view = view;
   if (!CODE_VIEWS.includes(view) && view !== 'settings') lastChatHash = location.hash || '#/chat';
+  if (view !== 'settings') beforeSettings = location.hash || '#/chat';
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
   state.page = view === 'settings' || view === 'project' || view === 'agents' ? (parts[1] || '') : view === 'paper' || view === 'notes' ? (parts[1] || '')
@@ -632,9 +682,47 @@ function route() {
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
   renderChatList();
+  rememberFields(shownHash);
   clear(els.view);
+  shownHash = location.hash || '#/chat';
   views[view].mount(els.view, view === 'chat' ? state.chatId : state.page);
+  restoreFields(shownHash);
   watchTopbar();
+}
+
+// 0.27: text typed on a page and not saved yet stays when you open another page and come back (on this device).
+// The message boxes keep their drafts themselves (chat.js); this covers every other text field of a page.
+let shownHash = '';
+const fieldMemory = {};
+const FIELDS = 'textarea, input[type="text"], input:not([type])';
+function fieldsOf(root) {
+  const seen = {};
+  return [...root.querySelectorAll(FIELDS)].filter((el) => !el.closest('.composer') && !el.readOnly && !el.disabled)
+    .map((el) => { const name = el.tagName + '|' + (el.name || el.getAttribute('aria-label') || el.placeholder || ''); seen[name] = (seen[name] || 0) + 1; return [name + '|' + seen[name], el]; });
+}
+function rememberFields(hash) {
+  if (!hash || !els.view) return;
+  const kept = {};
+  for (const [key, el] of fieldsOf(els.view)) if (el.value && el.value !== el.defaultValue) kept[key] = el.value;
+  if (Object.keys(kept).length) fieldMemory[hash] = kept; else delete fieldMemory[hash];
+}
+function restoreFields(hash) {
+  const kept = fieldMemory[hash];
+  if (!kept || !window.MutationObserver) return;
+  const apply = () => {
+    for (const [key, el] of fieldsOf(els.view)) {
+      if (key in kept && el.value === el.defaultValue) {
+        el.value = kept[key];
+        delete kept[key];
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    if (!Object.keys(kept).length) { delete fieldMemory[hash]; obs.disconnect(); }
+  };
+  const obs = new MutationObserver(apply);
+  obs.observe(els.view, { childList: true, subtree: true });
+  apply();
+  setTimeout(() => obs.disconnect(), 4000);
 }
 
 // 0.12.1: every page has the Settings gear in the top-right corner of its top bar (the sidebar no longer lists it)
@@ -744,7 +832,7 @@ function onEvent(e) {
       if (p) { state.projects = p.projects; renderChatList(); }
     }, 120);
   }
-  if (e.type === 'settings.changed') api.get('/api/v1/settings').then((s) => { state.settings = s; renderBanner(); applyTheme(themeChoice(s, hostTheme()), hostTheme()); renderRings(); });
+  if (e.type === 'settings.changed') api.get('/api/v1/settings').then((s) => { state.settings = s; setConfirmations(s.show_confirmations); renderBanner(); applyTheme(themeChoice(s, hostTheme()), hostTheme()); renderRings(); });
   if (e.type === 'backends.changed') api.get('/api/v1/backends').then((b) => { state.backends = b.backends; });
   if (e.type === 'agents.changed') api.get('/api/v1/agents').then((r) => { state.agents = r.agents || []; }).catch(() => {});
   if (['usage.changed', 'limits.changed'].includes(e.type)) renderRings();
@@ -808,7 +896,9 @@ function globalKeys(e) {
   else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); els.search.focus(); }
   else if (mod && ['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key)) { e.preventDefault(); location.hash = '#/' + ['chat', 'calendar', 'todo', 'mail', 'paper', 'notes', 'code', 'slides', 'poster'][+e.key - 1]; }
   else if (mod && e.key === '.') { e.preventDefault(); switchMode(inCode() ? 'chat' : 'code'); }
-  else if (mod && e.key === ',') { e.preventDefault(); location.hash = '#/settings'; }
+  else if (mod && e.key === ',') { e.preventDefault(); if (state.view === 'settings') views.settings.close(); else location.hash = '#/settings'; }
+  else if (e.key === 'Escape' && state.view === 'settings' && !document.querySelector('.popover, .menu') &&
+    !(document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && document.activeElement.value)) { e.preventDefault(); views.settings.close(); }
   else if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); const p = document.querySelector('.composer .model-pill:not(.agents-pill):not(.effort-pill)'); if (p) p.click(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); const f = document.querySelector('.topbar .full-access'); if (f) f.click(); }

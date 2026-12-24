@@ -94,7 +94,7 @@ def test_any_paired_device_can_add_another(hub):
     settings_js = (WEB / 'js' / 'settings.js').read_text(encoding='utf8')
     assert "button('Pair a device'" in settings_js and "button('New code'" in settings_js
     from agent_hub import settings_layout
-    assert [p['key'] for p in settings_layout.PAGES][-4:] == ['personalization', 'devices', 'updates', 'about']
+    assert [p['key'] for p in settings_layout.PAGES][-5:] == ['personalization', 'devices', 'github', 'updates', 'about']   # 0.27: + GitHub (asked for)
 
 
 # ------------------------------------------------------------------ 3. Auto mode

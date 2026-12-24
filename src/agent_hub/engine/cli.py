@@ -4,7 +4,8 @@
 devices, decided on the engine's own computer — on a server, the only way to turn it on),
 ``agent-hub latex status|install`` (0.22: is there a LaTeX here, and install Mona's own engine when there is none —
 what the installers run, so LaTeX works out of the box), ``agent-hub slicer status|install|test`` (0.26.2: the slicer
-for 3D prints on this computer; ``test`` slices a small cube with it)."""
+for 3D prints on this computer; ``test`` slices a small cube with it), ``agent-hub github status|install|login|setup``
+(0.27: GitHub for the agents)."""
 from __future__ import annotations
 
 import argparse
@@ -167,6 +168,39 @@ def slicer_cmd(args) -> int:
     return 0
 
 
+def github_cmd(args) -> int:
+    """0.27: ``agent-hub github status|install|login|setup`` — the same as Settings › GitHub, in a terminal (setup =
+    install when missing, sign in when needed, let git use the sign-in, give commits a name)."""
+    from .. import github
+    import subprocess
+    if args.action in ('install', 'setup') and (args.action == 'install' or not github.gh_path()):
+        try:
+            r = github.install()
+            print(f"GitHub CLI {r['version']} installed in {r['path']}")
+        except Exception as exc:
+            print('Could not install the GitHub CLI:', exc, file=sys.stderr)
+            return 1
+    if args.action in ('login', 'setup'):
+        if not github.gh_path():
+            print('Install the GitHub CLI first: agent-hub github install', file=sys.stderr)
+            return 1
+        if args.action == 'login' or not github.status().get('login'):
+            env = github.path_env({k: v for k, v in __import__('os').environ.items() if k not in ('GH_TOKEN', 'GITHUB_TOKEN')})
+            rc = subprocess.call([github.gh_path(), 'auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https',
+                                  '--web', '--scopes', 'workflow'], env=env)
+            if rc != 0:
+                return rc
+        github._run(['auth', 'setup-git', '--hostname', 'github.com'], timeout=30)
+        github.default_identity()
+    st = github.full_status()
+    print(json.dumps({k: st[k] for k in ('installed', 'version', 'path', 'login', 'git_uses_gh', 'identity', 'error')}, indent=1))
+    try:                                             # a running engine tells its agents at once
+        _local_call('/api/v1/github')
+    except BaseException:
+        pass
+    return 0
+
+
 def service_cmd(args) -> int:
     from . import service
     if args.action == 'install':
@@ -202,6 +236,8 @@ def main(argv) -> int:
     p.add_argument('action', choices=['status', 'install', 'test'])
     p.add_argument('--to', default='', help='install it in (or look in) this folder')
     p.add_argument('--data', help='data folder')
+    p = sub.add_parser('github', help='GitHub for the agents: install the GitHub CLI, sign in, let git use it')
+    p.add_argument('action', choices=['status', 'install', 'login', 'setup'])
     p = sub.add_parser('service', help='background service (keep running after the window closes)')
     p.add_argument('action', choices=['install', 'remove', 'status'])
     p.add_argument('--port', type=int, default=8765)
@@ -215,4 +251,5 @@ def main(argv) -> int:
     if getattr(args, 'data', None):
         import os
         os.environ['AGENT_HUB_DATA'] = args.data
-    return {'serve': serve, 'pair': pair, 'service': service_cmd, 'code': code_cmd, 'latex': latex_cmd, 'slicer': slicer_cmd}[args.command](args)
+    return {'serve': serve, 'pair': pair, 'service': service_cmd, 'code': code_cmd, 'latex': latex_cmd, 'slicer': slicer_cmd,
+            'github': github_cmd}[args.command](args)

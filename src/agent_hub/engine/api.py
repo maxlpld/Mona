@@ -85,6 +85,14 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         r('POST', '/api/v1/chats/{id}/resume', lambda q: self.run_action(q, 'resume'))
         r('POST', '/api/v1/chats/{id}/edit-last', self.edit_last)
         r('POST', '/api/v1/chats/{id}/final-prompt', self.final_prompt)
+        r('POST', '/api/v1/chats/{id}/compact', self.compact)                 # 0.27
+        r('GET', '/api/v1/github', self.github_state)                          # 0.27: Settings › GitHub
+        r('POST', '/api/v1/github/install', self.github_install)
+        r('POST', '/api/v1/github/login', self.github_login)
+        r('POST', '/api/v1/github/login/cancel', self.github_login_cancel)
+        r('POST', '/api/v1/github/logout', self.github_logout)
+        r('POST', '/api/v1/github/setup-git', self.github_setup_git)
+        r('PUT', '/api/v1/github/identity', self.github_identity)
         r('POST', '/api/v1/chats/{id}/execute', self.execute)
         r('POST', '/api/v1/chats/{id}/approval', self.approval)
         r('POST', '/api/v1/chats/{id}/route', self.route_answer)
@@ -681,6 +689,62 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
             self.engine.chats_changed(cid)
             return {'text': text}
         return self.call(go)
+
+    # ---- 0.27: GitHub, set up from Settings (works on a server and in Docker: all in the user's home)
+    def _gh_done(self, info=None):
+        from .. import github
+        try:
+            self.engine.github = github.status()
+        except Exception:
+            pass
+        self.engine.events.publish('github.changed', login=dict(info or {}))
+
+    def github_state(self, q):
+        from .. import github
+        st = github.full_status()
+        flow = getattr(self.engine, 'github_flow', None)
+        st['login_flow'] = flow.snapshot() if flow else {'state': 'idle'}
+        self.engine.github = {k: st[k] for k in ('installed', 'login', 'error')}
+        return st
+
+    def github_install(self, q):
+        from .. import github
+        r = github.install()
+        self._gh_done()
+        return r
+
+    def github_login(self, q):
+        from .. import github
+        flow = getattr(self.engine, 'github_flow', None)
+        if flow is None:
+            flow = self.engine.github_flow = github.DeviceLogin(on_done=lambda info: self._gh_done(info))
+        return flow.start()
+
+    def github_login_cancel(self, q):
+        flow = getattr(self.engine, 'github_flow', None)
+        if flow:
+            flow.cancel()
+        return {'ok': True}
+
+    def github_logout(self, q):
+        from .. import github
+        r = github.sign_out()
+        self._gh_done()
+        return r
+
+    def github_setup_git(self, q):
+        from .. import github
+        github._run(['auth', 'setup-git', '--hostname', 'github.com'], timeout=30)
+        github.default_identity()
+        return github.full_status()
+
+    def github_identity(self, q):
+        from .. import github
+        return github.set_identity(str(q.get('name', '')), str(q.get('email', '')))
+
+    def compact(self, q):
+        cid = q.params['id']
+        return self.call(lambda: self.engine.compact_chat(cid, bool(q.get('notes', True))).snapshot())
 
     def final_prompt(self, q):
         cid = q.params['id']

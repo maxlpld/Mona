@@ -312,3 +312,25 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Boards: pen pressure, palm rejection, eraser, shapes, text, formulas, pictures, select and scale, undo; handwriting to notes and to-dos, sketches to 3D models; Mona draws and writes on them (`board_draw`), live, to be undone like one’s own strokes | ✓ | ✓ | — | `<default folder>/Boards` |
 | Live steps with details and times, kept folded with each reply | ✓ | ✓ | — | Claude Code and Codex |
 | Notification when a print finishes, stops or pauses | ✓ | ✓ | — | Settings › General › Notifications |
+
+## 0.27: calmer chats, projects first, GitHub from Settings
+
+- The chat follows the newest text while you are at its end and stays put when you scroll up; only new messages are
+  added (no redraw from the top). Drafts of every message box and unsaved text fields survive page changes.
+- Sidebar: Projects (each opens its page), then Chats (newest first, with their project). Project page: message box,
+  the project's chats, and *Project knowledge* (folder, instructions, playbooks, templates, values). New project asks
+  for its folder.
+- Message box: text above, one row below — **+** (files, scan, agents, full access, context), **Brainstorm** toggle,
+  agents, the context ring, the model (with effort), voice, Send. *Chat · Code* switch in a chat with a project folder.
+- Context: the ring shows the share used (reported by Claude Code and Codex at each call); `/context` shows details,
+  `/compact` or *Compact now* summarises and continues with a fresh context (and can update the project's notes).
+  Engine: `POST /api/v1/chats/{id}/compact`; the summary is a message of kind `compact_summary`; agents' sessions of
+  the chat restart and read it first.
+- Files a reply makes open in the panel on the right, as tabs.
+- Plain confirmations are quiet (Settings › General › Notifications › Show confirmations).
+- Settings closes (cross, Esc, Ctrl+,). Top bars never draw named buttons over each other.
+- Settings › GitHub: install the GitHub CLI (in ~/.local/bin, checked against the release checksums), device sign-in,
+  `gh auth setup-git`, commit name and address; `agent-hub github status|install|login|setup`; installer `--github` /
+  `--no-github`.
+- More accounts: extra Claude Code / Codex accounts (`agent_accounts`), each with its own config folder
+  (`CLAUDE_CONFIG_DIR` / `CODEX_HOME` under the data folder's `accounts/`), account group, usage ring and sessions.

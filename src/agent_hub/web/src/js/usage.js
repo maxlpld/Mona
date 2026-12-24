@@ -16,6 +16,7 @@ const PAGES = { anthropic: 'https://claude.ai/settings/usage', openai: 'https://
 const NS = 'http://www.w3.org/2000/svg';
 
 export function providerColor(group, provider = '') {
+  group = String(group).split('@')[0];
   return COLORS['api:' + provider] || COLORS[group] || COLORS[String(group).split(':')[0]] || '#9AA0A6';
 }
 
@@ -44,7 +45,7 @@ export function ringSvg(color, share) {
 // 0.10, Mona: the usage as something the cat eats or plays with — the fish for Claude, the kibble bowl for ChatGPT,
 // the yarn for every other cloud account — full, three quarters, half, nearly empty (four fixed states).
 export function meterKind(group) {
-  const g = String(group || '');
+  const g = String(group || '').split('@')[0];
   if (g === 'anthropic' || g === 'api:anthropic') return 'fish';
   if (g === 'openai' || g === 'api:openai') return 'bowl';
   return 'yarn';
@@ -85,10 +86,23 @@ function mainWindow(lim) {
   return windows.length ? windows[0][1] : null;
 }
 
-function labelOf(g) { return LABELS[g] || (g.startsWith('api:') ? g.slice(4).replace(/^./, (c) => c.toUpperCase()) : g); }
-function longOf(g) { return LONG[g] || (g.startsWith('api:') ? labelOf(g) + ' API key' : g); }
+// 0.27: an extra account ("anthropic@k3f9") is named after the account (Settings › AI accounts › More accounts)
+let ACCOUNT_NAMES = {};
+export function setAccountNames(backends) {
+  ACCOUNT_NAMES = {};
+  for (const b of backends || []) if (b.account_id) ACCOUNT_NAMES[b.group] = b.account || b.account_id;
+}
+function labelOf(g) {
+  if (g.includes('@')) return (LABELS[g.split('@')[0]] || g.split('@')[0]) + ' · ' + (ACCOUNT_NAMES[g] || g.split('@')[1]);
+  return LABELS[g] || (g.startsWith('api:') ? g.slice(4).replace(/^./, (c) => c.toUpperCase()) : g);
+}
+function longOf(g) {
+  if (g.includes('@')) return (LONG[g.split('@')[0]] || g.split('@')[0]) + ' · ' + (ACCOUNT_NAMES[g] || g.split('@')[1]);
+  return LONG[g] || (g.startsWith('api:') ? labelOf(g) + ' API key' : g);
+}
 
 export function usageRings(data, backends, style = 'rings') {
+  setAccountNames(backends);
   return ringKeys(data, backends).map((g) => {
     const lim = (data.limits || {})[g];
     const main = mainWindow(lim);

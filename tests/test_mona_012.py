@@ -453,9 +453,13 @@ def test_settings_is_the_gear_of_every_page_and_the_octopus_sits_by_the_micropho
         assert page.locator('.settings-btn').count() == 0                  # not on the settings page itself
         page.goto(handle.url + '/#/chat')
         page.keyboard.press('Control+n')
-        page.wait_for_selector('.composer-bar .mic + .full-access')
+        # 0.27 (asked by the user): the octopus left the bar for the message box's "+" menu; it shows in the bar while on
+        page.wait_for_selector('.chat .topbar h1 >> text=New chat')
+        page.wait_for_selector('.composer-bar .composer-plus')
         assert page.locator('.chat .topbar .full-access').count() == 0
-        page.click('.composer-bar .full-access')
+        assert page.locator('.composer-bar .full-access').is_hidden()
+        page.click('.composer-bar .composer-plus')
+        page.click('.menu-item >> text=Full access')
         page.click('.dialog button >> text=Turn on')
         api.wait(lambda: api.get('/api/v1/settings')['full_access'] is True)
         page.wait_for_selector('.composer-bar .full-access.on')

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-hub"
-version = "0.26.2"
+version = "0.27.0"
 description = "Mona — your AI agents (Claude Code, Codex, APIs, local models) on your own engine: app window, browser and iPhone web app, approvals, skills, worktrees, calendar, to-do, e-mail, a daily newspaper of papers"
 readme = "README.md"
 requires-python = ">=3.10"

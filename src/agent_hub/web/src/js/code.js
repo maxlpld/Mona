@@ -95,6 +95,13 @@ export class CodeView {
         h('p', { class: 'muted small-text' }, 'Then reload this page.')));
       return;
     }
+    if (this.pending) {                      // 0.27: a project chat switched to Code: its folder, the same chat beside it
+      const { folder, chat } = this.pending;
+      this.pending = null;
+      this.forceHome = false;
+      await this.openWith(folder, chat);
+      return;
+    }
     const wanted = this.forceHome ? '' : (this.folder || load(LAST));
     this.forceHome = false;
     if (wanted && (overview.folders.some((f) => f.path === wanted) || overview.projects.some((p) => p.path === wanted) ||
@@ -203,6 +210,15 @@ export class CodeView {
     show(at);
   }
 
+  // 0.27: open a folder with a chat that already exists (Chat · Code in a project's message box)
+  async openWith(folder, chatId) {
+    this.wantedChat = chatId || '';
+    if (chatId && !this.sizes.chatOpen) { this.sizes.chatOpen = true; }
+    await this.openFolder(folder);
+    this.wantedChat = '';
+    if (this.folder && chatId && this.chatId !== chatId) { this.chatId = chatId; await this.startChat(); }
+  }
+
   // ------------------------------------------------------------ a folder is open
   async openFolder(path, quiet = false) {
     this.shell();
@@ -218,7 +234,7 @@ export class CodeView {
       this.active = '';
       this.dirs = {};
       this.expanded = new Set(['']);
-      this.chatId = '';
+      this.chatId = this.wantedChat || '';
       this.termCwd = info.path;
     }
     this.folder = info.path;
@@ -1217,6 +1233,7 @@ export class CodeView {
     } catch (e) { put(this.chatHost, h('p', { class: 'muted pad' }, e.message)); return; }
     if (!this.chatView) {
       this.chatView = new ChatView(this.state, {
+        modeSwitch: true, inCode: true,                         // 0.27: Chat · Code in its message box
         menuButton: () => h('span'), openChat: (id) => { location.hash = '#/chat/' + id; },
         newChat: () => { location.hash = '#/chat'; }, refreshList: () => {},
         openFile: (f) => this.openFromChat(f), context: () => this.contextText(), noAutoFocus: true,

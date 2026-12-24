@@ -46,6 +46,8 @@ PAGES = [
      'intro': 'Choose the theme and how usage is shown.'},
     {'key': 'devices', 'title': 'Devices', 'icon': 'devices',
      'intro': 'Your paired phones and computers; add another one here.'},
+    {'key': 'github', 'title': 'GitHub', 'icon': 'branch',
+     'intro': 'Sign in once so agents can push and publish releases.'},
     {'key': 'updates', 'title': 'Updates', 'icon': 'download',
      'intro': 'Your Mona version and new releases.'},
     {'key': 'about', 'title': 'About', 'icon': 'info',
@@ -216,6 +218,10 @@ SETTINGS = {
                                                                                  'runs.'),
     'calendar_start_summary': ('calendar', 'Reminders', 'Summary at start', 'Missed and upcoming reminders when Agent '
                                                                             'Hub opens.'),
+    'show_confirmations': ('general', 'Notifications', 'Show confirmations', 'Short notices such as “Saved” or '
+                           '“Copied” for what you just did. Off: only errors, warnings and what you could not see.'),
+    'agent_accounts': ('accounts', 'Claude Code and Codex', 'More accounts', 'Another Claude or ChatGPT account, '
+                       'each with its own sign-in and usage, switched in the message box.'),
     'meeting_reminders': ('calendar', 'Meeting reminders', 'Remind me before meetings',
                           'A small window with Join appears on top before each meeting.'),
     'meeting_reminder_minutes': ('calendar', 'Meeting reminders', 'When', 'Minutes before; each event can set its '
@@ -357,7 +363,10 @@ ACTIONS = [
     ('accounts', 'Cloud subscriptions', 'Refresh accounts', 'Look again for agents and models, and refresh usage.'),
     ('accounts', 'Claude Code', 'Claude Code', 'Install and sign in.'),
     ('accounts', 'Codex', 'Codex', 'Install and sign in.'),
-    ('code', 'Git', 'GitHub', 'Sign in with the GitHub CLI.'),
+    ('github', 'GitHub', 'Install the GitHub CLI', 'One button: no administrator rights, also on a server in Docker.'),
+    ('github', 'GitHub', 'Sign in to GitHub', 'With a one-time code typed at github.com/login/device, from any device.'),
+    ('github', 'GitHub', 'Commit name and e-mail', 'What git writes in your commits (GitHub\'s private address by '
+                                                       'default).'),
     ('agents', 'Agents', 'Add an agent', 'Write one, or import a file, a .zip or a GitHub link.'),
     ('agents', 'Agents', 'Specialist agents', 'Searcher, Reader, Writer, Synthesist, Reviewer, Planner, Coder and '
                                               'yours.'),

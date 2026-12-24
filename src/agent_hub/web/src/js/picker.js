@@ -209,6 +209,7 @@ export class EffortPicker {
   render() {
     const level = ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].indexOf(this.current);
     this.el.replaceChildren(effortMeter(level), h('span', { class: 'pill-text' }, EFFORT_LABELS[this.current] || 'Default'));
+    this.el.classList.toggle('chosen', !!this.current);
     this.el.title = `Effort: ${EFFORT_LABELS[this.current] || 'Default'} — ${EFFORT_TIPS[this.current] || ''}`;
   }
 

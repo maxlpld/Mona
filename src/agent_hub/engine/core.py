@@ -437,7 +437,18 @@ class Run(Owner):
         except OSError:
             context_file = None
         messages = chat['messages']
+        compact = chat.get('compact') if isinstance(chat.get('compact'), dict) else None
+        if compact and 0 <= int(compact.get('at', -1)) < len(messages):
+            summary = messages[int(compact['at'])].get('content', '')
+            messages = messages[int(compact['at']) + 1:]        # what the agent sees now: the summary, then the rest
+            # an agent that starts a new session (after compacting, or another agent later) reads the summary first
+            state = self.engine.root / 'sessions' / session_file(info, self.chat_id, brainstorming)
+            if summary and info['kind'] in ('claude-code', 'codex') and not state.exists():
+                self.compact_recap = ('[This conversation was compacted to free the context. Your own summary of it '
+                                      'so far — continue from it]\n' + summary + '\n[End of the summary]\n\n')
         seen = int((chat.get('seen_by') or {}).get(key, 0))
+        if compact:
+            seen = max(0, seen - int(compact.get('at', 0)) - 1)
         missed = messages[seen:-1] if messages and messages[-1]['role'] == 'user' else messages[seen:]
         text = (messages[-1].get('prompt') or messages[-1]['content']) if messages and messages[-1]['role'] == 'user' \
             else ''                                 # 0.12: a command's message reaches the model without the command
@@ -451,7 +462,7 @@ class Run(Owner):
         self.backend_info = info
         if hasattr(self.backend, 'tier_args'):
             self.backend.tier_args = args
-            self.backend.extra_env = env
+            self.backend.extra_env = {**(info.get('env') or {}), **env}     # 0.27: the account's own sign-in folder
         if hasattr(self.backend, 'backend') and isinstance(getattr(self.backend, 'backend', None), dict):
             self.backend.backend = dict(self.backend.backend, effort=chosen_effort)
         if info['kind'] in ('claude-code', 'codex'):        # 0.12: research tools follow the settings each turn
@@ -518,11 +529,16 @@ class Run(Owner):
                     preamble += '\n\n' + agents_text
             history = [{'role': 'user', 'content': '[Instructions for this conversation]\n' + preamble},
                        {'role': 'assistant', 'content': 'Understood.'}]
+            if compact and 0 <= int(compact.get('at', -1)) < len(chat['messages']):     # 0.27: compacted
+                history += [{'role': 'user', 'content': '[Summary of the conversation so far]'},
+                            {'role': 'assistant', 'content': chat['messages'][int(compact['at'])].get('content', '')}]
+                self.compact_recap = ''
             history += [{'role': m['role'], 'content': (m.get('prompt') or m['content']) if m['role'] == 'user'
                          else m['content']} for m in messages if m['role'] in ('user', 'assistant')][-22:]
             self.backend.prompt_messages(history)
             return
-        message = (ctx.recap(missed) if missed else '') + text
+        message = getattr(self, 'compact_recap', '') + (ctx.recap(missed) if missed else '') + text
+        self.compact_recap = ''
         if getattr(self.backend, 'running', False):
             self.backend.prompt(message)
         else:
@@ -539,7 +555,7 @@ class Run(Owner):
             backend = factory(self, info, workspace)
         elif info['kind'] in ('claude-code', 'codex'):
             mcp_config = self.engine.mcp_config(self.chat_id) if info['kind'] == 'claude-code' else ''
-            state = sessions / f"{info['kind']}-{self.chat_id}{'-brainstorm' if brainstorming else ''}.json"
+            state = sessions / session_file(info, self.chat_id, brainstorming)
             backend = engine_backends.CliBackend(self.loop, info['kind'], info['executable'], workspace, state,
                                                  roots=roots, full=full, mcp_config=mcp_config,
                                                  read_only=brainstorming, system_append=context_file)
@@ -547,7 +563,8 @@ class Run(Owner):
             backend = engine_backends.DirectBackend(self.loop, info)
         backend.usage.connect(self._usage)
         backend.stats.connect(self._stats)
-        backend.limits.connect(self.engine.record_limits)
+        backend.limits.connect(lambda payload: self.engine.record_limits(          # 0.27: an extra account's own rings
+            dict(payload, group=info['group']) if '@' in str(info.get('group', '')) else payload))
         backend.text.connect(self._text)
         if hasattr(backend, 'retext'):
             backend.retext.connect(self._retext)
@@ -562,6 +579,17 @@ class Run(Owner):
         backend.stopped.connect(self._stopped)
         self.backend = backend
         backend.start()
+
+    def _forget_sessions(self):
+        """0.27: after compacting, the agents' own sessions of this chat are left behind (the next turn starts fresh)."""
+        self._drop_backend()
+        self.backend_info = None
+        sessions = self.engine.root / 'sessions'
+        for f in list(sessions.glob(f'*-{self.chat_id}.json')) + list(sessions.glob(f'*-{self.chat_id}-brainstorm.json')):
+            try:
+                f.unlink()
+            except OSError:
+                pass
 
     def _drop_backend(self):
         if self.backend is not None:
@@ -670,6 +698,9 @@ class Run(Owner):
             total['cost_usd'] = round(float(total.get('cost_usd') or 0) + float(u['cost_usd']), 6)
         if u.get('source'):
             total['source'] = u['source']
+        for k in ('context_tokens', 'context_window'):          # 0.27: the latest value, not a sum
+            if u.get(k):
+                total[k] = int(u[k])
 
     def _stats(self, s: dict):
         self.turn['stats'] = dict(s)
@@ -715,7 +746,7 @@ class Run(Owner):
             from ..agents.steps import summary
             meta['steps'], meta['steps_title'] = steps, summary(steps)
         usage = dict(self.turn.get('usage') or {})
-        if usage.get('input_tokens') or usage.get('output_tokens'):
+        if usage.get('input_tokens') or usage.get('output_tokens') or usage.get('context_tokens'):
             meta['usage'] = usage
         if self.turn.get('stats'):
             meta['stats'] = self.turn['stats']
@@ -734,8 +765,10 @@ class Run(Owner):
                                                  self.turn.get('roots', []), before=self.turn.get('before'))
             if produced:
                 meta['files'] = produced                 # 0.13: cards under the reply, opened in the preview
+        compacting = self.turn.get('kind') == 'compact_request' and bool(text)
         if text:
-            kind = 'final_prompt' if self.turn.get('kind') == 'final_prompt_request' else ''
+            kind = 'final_prompt' if self.turn.get('kind') == 'final_prompt_request' else \
+                'compact_summary' if compacting else ''
             message = self.engine.store.add_message(self.chat_id, 'assistant', ctx.strip_tags(text) or text, **meta,
                                                     **({'kind': kind} if kind else {}))
             self.publish('chat.message', message=message)
@@ -759,6 +792,10 @@ class Run(Owner):
         if chat is not None:
             chat = self.engine.store.get_chat(self.chat_id)
             chat.setdefault('seen_by', {})[key] = len(chat['messages'])
+            if compacting:                  # 0.27: the agent starts again from its summary (a fresh, small context)
+                chat['compact'] = {'at': len(chat['messages']) - 1, 'ts': time.time()}
+                chat['seen_by'] = {k: len(chat['messages']) for k in list(chat['seen_by']) + [key]}
+                self._forget_sessions()
             if meta['mode'] == 'brainstorm':
                 spec = brainstorm.latest_spec(chat['messages'])
                 if spec:
@@ -1071,6 +1108,8 @@ class Engine:
             if detect:
                 self.refresh_backends()
                 self.auto_refresh_usage()
+                # 0.27: what the agents are told about GitHub (it said "gh is not installed" even when it was)
+                threading.Thread(target=self._github_status, daemon=True).start()
         self.loop.run_sync(init)
 
     def call(self, fn, *args, timeout: float = 30.0):
@@ -1196,9 +1235,18 @@ class Engine:
 
     # ---- settings
     def save_settings(self, conf: dict):
+        before = list(self.conf.get('agent_accounts') or [])
         self.conf = hubsettings.save(self.root, conf)
         self.events.publish('settings.changed')
+        if before != list(self.conf.get('agent_accounts') or []):           # 0.27: an account added or removed
+            self.refresh_accounts()
         return self.conf
+
+    def refresh_accounts(self):
+        """0.27: the extra Claude Code / Codex accounts again (added, removed, signed in), without a full detection."""
+        base = [b for b in self.backends if not b.get('account_id')]
+        self.backends = base + scheduler.account_backends(self.conf, self.root, base)
+        self.events.publish('backends.changed')
 
     def add_rule(self, rule: dict):
         conf = dict(self.conf)
@@ -1211,7 +1259,9 @@ class Engine:
             self.ai_conf = current_host().ai_config() or {}
         except Exception:
             self.ai_conf = {}
-        self.backends = scheduler.detect_backends(self.ai_conf) if self._detect else list(self.backends)
+        self.backends = scheduler.detect_backends(self.ai_conf) if self._detect else \
+            [b for b in self.backends if not b.get('account_id')]
+        self.backends += scheduler.account_backends(self.conf, self.root, self.backends)   # 0.27: more accounts
         self.events.publish('backends.changed')
         if self._detect:
             self._warm_accounts()
@@ -1312,6 +1362,12 @@ class Engine:
         from .. import github
         self.github = github.status()
         return self.github
+
+    def _github_status(self):
+        try:
+            self.refresh_github()
+        except Exception:
+            pass
 
     def setup_text(self, info: dict | None = None) -> str:
         """What the assistant knows about this setup (accounts, backend, routing, permissions, skills)."""
@@ -1508,6 +1564,20 @@ class Engine:
     def interrupted(self) -> list[str]:
         return [c for c, r in self.runs.items() if r.state == 'interrupted']
 
+    # ---- 0.27: compacting a chat (the context is full, or the user asks: /compact or Context › Compact)
+    def compact_chat(self, chat_id: str, notes: bool = True):
+        chat = self.store.get_chat(chat_id) or {}
+        if not [m for m in chat.get('messages') or [] if m.get('role') == 'assistant']:
+            raise ValueError('Nothing to compact yet: this chat has no reply.')
+        project = self.store.project(chat.get('project', '')) if chat.get('project') else None
+        folder = (project or {}).get('folder') or chat.get('code_folder') or ''
+        run = self.run_for(chat_id)
+        if run.busy or run.state == 'queued':
+            raise ValueError('Mona is working in this chat: compact it when the reply is done.')
+        run.send(compact_request(folder if notes else ''), chat.get('backend', ''), kind='compact_request',
+                 meta={'display': '/compact' + (' (and update the project notes)' if notes and folder else '')})
+        return run
+
     # ---- brainstorming → execution
     def generate_final_prompt(self, chat_id: str):
         run = self.run_for(chat_id)
@@ -1594,3 +1664,28 @@ def free_port() -> int:
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+def compact_request(folder: str = '') -> str:
+    """0.27: what the agent is asked when a chat is compacted (its answer becomes the whole memory of the chat)."""
+    notes = ''
+    if folder:
+        notes = (f'\n\nFirst, if the project folder ({folder}) keeps notes on the state of the work (a PROJECT_STATE.md, '
+                 'NOTES.md, CHANGELOG or the notes file named in its AGENTS.md or CLAUDE.md), bring them up to date with '
+                 'what this conversation decided or changed that will still matter later. Keep everything else in them as '
+                 'it is and never contradict them unless this conversation really changed that point (then replace the '
+                 'old statement). Do not create a new notes file. End the summary with one line saying which file you '
+                 'updated, or that none needed it.')
+    return ('[Compact this conversation] The context of this chat is getting full. After your answer you start again '
+            'with nothing but the summary you write now, so write it for yourself: the goal and what the user asked, '
+            'the decisions and why, what is done (with file paths), what is left and the very next step, open '
+            'questions, and the facts you will need (names, numbers, commands, versions). Dense but complete, in '
+            'Markdown with short sections.' + notes + '\n\nAnswer with the summary only.')
+
+
+def session_file(info: dict, chat_id: str, brainstorming: bool = False) -> str:
+    """The file that keeps an agent's own session id for a chat (0.27: one per account, so switching account in a chat
+    never hands one account's session to the other)."""
+    key = str(info.get('key') or info.get('kind') or '')
+    name = info['kind'] if key == info.get('kind') else key.replace('@', '-').replace(':', '-').replace('/', '-')
+    return f"{name}-{chat_id}{'-brainstorm' if brainstorming else ''}.json"

@@ -125,6 +125,9 @@ DEFAULTS = {
     # ---- 0.5
     'update_check_at_start': True,         # standalone app: look at the GitHub releases once at start
     # ---- 0.7: meeting popups
+    # ---- 0.27
+    'show_confirmations': False,           # notices such as "Saved" or "Copied" for what you just did and can see
+    'agent_accounts': [],                  # more Claude Code / Codex accounts: [{id, kind, name}], each its own sign-in
     'meeting_reminders': True,             # a compact popup before meetings (events with a video-call link)
     'meeting_reminder_minutes': 5,         # minutes before (each event can override it)
     'meeting_reminder_all_events': False,  # … also for timed events without a link
@@ -211,6 +214,10 @@ def load(root: Path) -> dict:
     out['extra_folders'] = [str(f) for f in out['extra_folders'] if str(f).strip()][:50]
     out['file_search_roots'] = [str(f) for f in out['file_search_roots'] if str(f).strip()][:20]
     out['always_rules'] = [r for r in out['always_rules'] if isinstance(r, dict) and r.get('tool')][:200]
+    import re as _re
+    out['agent_accounts'] = [{'id': str(a['id']), 'kind': a['kind'], 'name': str(a.get('name') or '')[:40]}
+                             for a in out['agent_accounts'] if isinstance(a, dict) and a.get('kind') in ('claude-code', 'codex')
+                             and _re.fullmatch(r'[a-z0-9]{4,16}', str(a.get('id') or ''))][:8]
     return out
 
 

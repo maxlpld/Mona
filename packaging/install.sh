@@ -10,6 +10,7 @@
 #   sudo bash install.sh --wheel FILE    # install a wheel you downloaded
 #   sudo bash install.sh --port 8765     # another local port
 #   options: --no-agents (skip Claude Code, Codex) · --no-serve (skip Tailscale Serve) · --no-pair
+#            --github (set up GitHub for the agents now) · --no-github (later, in Settings › GitHub; no question)
 #
 # What it does: installs what is missing (Python venv, git, Node.js) with apt; creates the system user "agenthub"
 # (home /home/agenthub), a virtual environment in /opt/agent-hub and the systemd service "agent-hub" that runs the
@@ -30,6 +31,7 @@ PORT_SET=0
 AGENTS=1
 SERVE=1
 PAIR=1
+GITHUB=ask
 SERVICE_USER="agenthub"
 PREFIX="/opt/agent-hub"
 
@@ -44,7 +46,9 @@ while [ $# -gt 0 ]; do
     --no-agents) AGENTS=0 ;;
     --no-serve) SERVE=0 ;;
     --no-pair) PAIR=0 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --github) GITHUB=yes ;;
+    --no-github) GITHUB=no ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -91,6 +95,20 @@ sys.exit(0 if used and not any(str(h.get("Proxy","")).endswith(":'"$1"'") for h 
     echo "Tailscale Serve did not start. Turn on HTTPS certificates in your Tailscale settings on the web (DNS › Enable HTTPS),"
     echo "then run:  sudo tailscale serve --bg --https=443 http://127.0.0.1:$1"
   fi
+}
+
+# 0.27: GitHub for the agents (push, pull requests, releases), now or later. "Now" installs the GitHub CLI in the
+# service user's home (no administrator rights; in Docker on the volume, so updates keep it) and signs in with a
+# one-time code typed at github.com/login/device. Asked only when someone is at the terminal; never on an update.
+github_setup() {   # $@: the command that runs "agent-hub github setup" as the service user
+  [ "$GITHUB" = no ] && return 0
+  if [ "$GITHUB" = ask ]; then
+    [ "$UPDATE" = 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ] || { echo "GitHub for the agents: later, in Settings › GitHub."; return 0; }
+    printf '\nSet up GitHub for the agents now (push, pull requests, releases)? [y/N] ' > /dev/tty
+    local answer=''; read -r answer < /dev/tty || true
+    case "$answer" in y|Y|yes|YES) ;; *) echo "Later: Settings › GitHub, from any device."; return 0 ;; esac
+  fi
+  "$@" < /dev/tty || echo "GitHub was not set up: do it later in Settings › GitHub."
 }
 
 ADDRESS=""
@@ -208,6 +226,7 @@ YAML
   if [ "$PAIR" = 1 ]; then
     for _ in $(seq 1 30); do docker compose exec -T agent-hub agent-hub pair --qr 2>/dev/null && break; sleep 2; done
   fi
+  github_setup docker compose exec agent-hub agent-hub github setup
   echo
   echo "Open ${ADDRESS:-the address of this computer on your tailnet} on your phone or PC (Tailscale connected) and type the code."
   echo "In the app: Settings › AI accounts to add API keys. For a Claude or ChatGPT subscription, once:"
@@ -316,6 +335,7 @@ if [ "$PAIR" = 1 ] && [ "$UPDATE" = 0 ]; then
   sleep 2
   sudo -iu "$SERVICE_USER" agent-hub pair --qr || echo "pair later:  sudo -iu $SERVICE_USER agent-hub pair --qr"
 fi
+github_setup sudo -iu "$SERVICE_USER" agent-hub github setup
 echo
 echo "Open ${ADDRESS:-the address of this computer on your tailnet} on your phone or PC (Tailscale connected) and type the code."
 echo "In the app: Settings › AI accounts to add API keys. For a Claude or ChatGPT subscription, once:"

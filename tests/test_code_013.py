@@ -475,12 +475,15 @@ def test_a_file_the_agent_made_is_readable_in_the_chat(hub):
         page.click('.picker-row[data-key="fake"]')
         page.fill('.composer textarea', 'make file notes.md with # Plan\\n\\n| a | b |\\n|---|---|\\n| 1 | 2 |\\n')
         page.keyboard.press('Enter')
-        page.wait_for_selector('.produced-preview .doc-preview h1 >> text=Plan', timeout=30000)   # read inline
-        assert page.locator('.produced-preview .doc-preview td').count() == 2
-        page.click('.produced-card')
-        page.wait_for_selector('.preview-pane .doc-preview h1 >> text=Plan')                     # and beside the chat
+        # 0.27 (asked by the user): a file a reply makes opens beside the chat by itself, as a tab — no copy inside the chat
+        page.wait_for_selector('.preview-pane .doc-preview h1 >> text=Plan', timeout=30000)
+        assert page.locator('.preview-pane .doc-preview td').count() == 2
+        assert page.locator('.produced-preview').count() == 0
+        assert page.locator('.preview-tab.on').inner_text().strip() == 'notes.md'
         page.click('.preview-pane button[aria-label="Close the preview"]')
         assert page.locator('.preview-pane').is_hidden()
+        page.click('.produced-card')
+        page.wait_for_selector('.preview-pane .doc-preview h1 >> text=Plan')                     # the card opens it again
         assert not errors, errors
     finally:
         browser.close()

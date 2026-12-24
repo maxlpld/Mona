@@ -229,6 +229,9 @@ class CliBackend(_Base):
             self.error.emit(redact(value)[:600] + hint)
         elif kind == 'usage':
             self.usage.emit(dict(value))
+        elif kind == 'context':                        # 0.27: how full the context is now
+            self.usage.emit({'context_tokens': int(value.get('tokens') or 0),
+                             **({'context_window': int(value['window'])} if value.get('window') else {})})
         elif kind == 'limits':
             self.limits.emit(dict(value))
 

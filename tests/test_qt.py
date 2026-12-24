@@ -388,7 +388,7 @@ def test_settings_dialog_builds_every_page(qt, hub):
     from agent_hub.ui.settings_dialog import SettingsDialog
     d = SettingsDialog(hub)
     titles = [p['title'] for p in settings_layout.PAGES]
-    assert d.pages == titles and d.nav.count() == 19                 # standalone: no host page (0.10: 16 pages; 0.12: 18; 0.13: + Code)
+    assert d.pages == titles and d.nav.count() == 20                 # standalone: no host page (0.10: 16 pages; 0.12: 18; 0.13: + Code; 0.27: + GitHub)
     # 0.7: Calendar, To-do and Email are pages of their own (the assistant's options are on them)
     assert [t for t, _p, _s in d.extra_pages][:3] == ['Calendar', 'To-do', 'Email']
     d.search.setText('cloud audio')

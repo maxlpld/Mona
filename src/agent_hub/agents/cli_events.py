@@ -102,6 +102,14 @@ def build_args(agent: str, session: str, tools: bool, system_text: str = '',
     raise ValueError('Unknown agent ' + agent)
 
 
+def context_size(usage) -> int:
+    """0.27: the tokens a model call had in its context (everything it read, cached or not, and what it wrote)."""
+    if not isinstance(usage, dict):
+        return 0
+    return sum(int(usage.get(k) or 0) for k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens',
+                                                'output_tokens'))
+
+
 class CliEvents:
     """Reduce one agent's JSON lines to (kind, value): text · replace · log · activity ·
     error · done · model · session."""
@@ -138,6 +146,9 @@ class CliEvents:
         if typ == 'stream_event':
             ev = e.get('event') or {}
             delta = ev.get('delta') or {}
+            if ev.get('type') == 'message_start':          # 0.27: how full the context is, at every model call
+                n = context_size((ev.get('message') or {}).get('usage'))
+                return [('context', {'tokens': n})] if n else []
             if ev.get('type') == 'content_block_delta' and delta.get('type') == 'text_delta':
                 self.streamed = True
                 return [('text', str(delta.get('text', '')))]
@@ -148,6 +159,9 @@ class CliEvents:
             return []
         if typ == 'assistant':
             out = []
+            n = context_size((e.get('message') or {}).get('usage'))
+            if n:
+                out.append(('context', {'tokens': n}))
             for part in ((e.get('message') or {}).get('content') or []):
                 if part.get('type') == 'tool_use':
                     from .steps import describe
@@ -179,6 +193,17 @@ class CliEvents:
     def _codex(self, e):
         typ = e.get('type')
         payload = e.get('payload') if isinstance(e.get('payload'), dict) else e.get('msg') if isinstance(e.get('msg'), dict) else e
+        if isinstance(payload, dict) and isinstance(payload.get('info'), dict) and \
+                isinstance(payload['info'].get('last_token_usage'), dict):
+            last = payload['info']['last_token_usage']          # 0.27: the context of the last model call
+            ctx = {'tokens': int(last.get('input_tokens') or 0) + int(last.get('output_tokens') or 0)}
+            if payload['info'].get('model_context_window'):
+                ctx['window'] = int(payload['info']['model_context_window'])
+            out = [('context', ctx)] if ctx['tokens'] else []
+            if isinstance(payload.get('rate_limits'), dict):
+                out.append(('limits', {'group': 'openai', 'codex': payload['rate_limits'],
+                                       'source': 'reported by OpenAI (Codex)'}))
+            return out
         if isinstance(payload, dict) and isinstance(payload.get('rate_limits'), dict):
             return [('limits', {'group': 'openai', 'codex': payload['rate_limits'],
                                 'source': 'reported by OpenAI (Codex)'})]

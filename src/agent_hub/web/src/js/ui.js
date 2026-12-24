@@ -57,7 +57,7 @@ export function icon(name, cls = '') {
 }
 
 export function button(label, opts = {}) {
-  const b = h('button', { class: 'btn ' + (opts.kind || ''), type: 'button', title: opts.title || (opts.iconOnly || opts.icon ? label : null),
+  const b = h('button', { class: 'btn ' + (opts.kind || '') + (opts.iconOnly ? ' icon-only' : ''), type: 'button', title: opts.title || (opts.iconOnly || opts.icon ? label : null),
     'aria-label': opts.iconOnly || opts.icon ? label : null, onclick: opts.onclick, disabled: opts.disabled, 'data-key': opts.key });
   if (opts.icon) b.append(icon(opts.icon));
   if (!opts.iconOnly) b.append(h('span', {}, label));
@@ -76,7 +76,20 @@ export function put(el, ...children) {
   return el;
 }
 
+// 0.27: fewer notifications. A plain confirmation of what you just did and can already see ("Saved", "Copied",
+// "New note: …", "… is on the page") is not shown any more; errors, warnings, progress and anything you could not
+// see otherwise still are. Settings › General › Notifications › Show confirmations brings them back.
+const CONFIRMATION = new RegExp('^(saved|copied|sent|uploaded|undone|updated|deleted|removed|moved|renamed|archived|' +
+  'pinned|unpinned|done|new note|conversation copied|token removed|key saved|key removed|merged|discarded|keep working)\\b|' +
+  '( saved| is on the page| are on the page| frame is on the page| is now in the template list)', 'i');
+let showConfirmations = false;
+export function setConfirmations(on) { showConfirmations = !!on; }
+export function isConfirmation(text) {
+  return typeof text === 'string' && CONFIRMATION.test(text.trim()) && !/\b(not|no|cannot|could not|failed|error)\b/i.test(text);
+}
+
 export function toast(text, kind = '') {
+  if (!kind && !showConfirmations && isConfirmation(text)) return h('div');      // a quiet confirmation: nothing shown
   const box = document.getElementById('toasts');
   const t = h('div', { class: 'toast ' + kind, role: 'status' }, text);
   box.append(t);
@@ -283,7 +296,7 @@ export function select(options, value, onchange, label = '') {
 // readers); what still does not fit scrolls sideways. Watches every header the pages put on screen.
 export function fitBars(root = document.body) {
   if (!window.ResizeObserver || !window.MutationObserver) return;
-  const BAR = '.code-actions, .doc-actions';
+  const BAR = '.code-actions, .doc-actions, .topbar > .row, .cal-bar > .row';      // 0.27: every top bar's buttons
   const fit = (bar) => {
     bar.classList.add('fitting');
     bar.classList.remove('compact');

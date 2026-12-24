@@ -77,6 +77,7 @@ Events: `{seq, epoch, type, time, chat?, …}` — `run.state`, `run.delta` (tex
 | POST | `/api/v1/chats/{id}/send` | `{text, backend?, attachments?: [{id} \| {path} \| {name, text}]}` — files are read into the prompt (any type); file paths written in `text` are attached too (setting `attach_paths`). The user message keeps `display` (what was typed) and `files` (for the cards) |
 | POST | `/api/v1/chats/{id}/added` | messages sent while the agent works wait for the running task (`send` adds them; the run's `added` lists them): `{now: true}` interrupts the step and gives them at once, `{drop: id \| '*'}` takes them back |
 | POST | `/api/v1/chats/{id}/stop` · `/regenerate` · `/resume` · `/edit-last` · `/final-prompt` | |
+| POST | `/api/v1/chats/{id}/compact` | 0.27: `{notes?}` — the agent writes a summary of the chat (and, with `notes`, brings the project's notes file up to date); the chat then continues from it with a fresh context (its agent sessions start again) |
 | POST | `/api/v1/chats/{id}/execute` | `{prompt, backend?}` → the new linked chat (brainstorming → execution) |
 | POST | `/api/v1/chats/{id}/approval` | `{card, choice: allow|always|deny}` (outbound: "always" counts as allow once) |
 | POST | `/api/v1/chats/{id}/route` | `{card, choice: alternative|queue|anyway}` |
@@ -93,6 +94,18 @@ Events: `{seq, epoch, type, time, chat?, …}` — `run.state`, `run.delta` (tex
 |---|---|---|
 | GET | `/api/v1/backends` | models and agents found on the engine computer |
 | POST | `/api/v1/backends/refresh` | detect again |
+
+## GitHub (0.27, Settings › GitHub)
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/github` | `{installed, version, path, login, error, identity: {name, email}, git_uses_gh, can_install, login_flow: {state, code, url}}` — never a token |
+| POST | `/api/v1/github/install` | download the newest GitHub CLI for this Linux computer, check it against the release checksums, put it in `~/.local/bin` (no root; on the Docker volume) |
+| POST | `/api/v1/github/login` | start a device sign-in → `{state, code, url}`: type the code at github.com/login/device; when done, git uses it (`gh auth setup-git`) and commits get a name |
+| POST | `/api/v1/github/login/cancel` | stop a sign-in that is waiting |
+| POST | `/api/v1/github/logout` | sign out of GitHub |
+| POST | `/api/v1/github/setup-git` | let git use the GitHub sign-in; give commits GitHub's private address when none is set |
+| PUT | `/api/v1/github/identity` | `{name?, email?}` — the name and e-mail of commits (`git config --global`) |
 | GET | `/api/v1/usage` | observed usage, provider-reported limits (`null` = nothing reported yet, with `reasons`), one ring per cloud account (`rings`) |
 | GET | `/api/v1/settings/layout` | settings pages (one-sentence intros) and every option's label and help, for the search; `?pages=<json>` adds the host app's own pages (`[{title, icon, intro, place}]`, named by what they contain) |
 | GET | `/api/v1/accounts` | sign-in states of Claude Code and Codex (names and states only, never a secret) and one plain line each |

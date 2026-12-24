@@ -36,8 +36,8 @@ def test_calendar_todo_email_are_separate_pages():
     keys = [p['key'] for p in settings_layout.PAGES]
     assert keys == ['general', 'accounts', 'agents', 'routing', 'permissions', 'mode', 'research', 'commands',
                     'code', 'skills', 'calendar', 'todo', 'email', 'voice', 'newspaper', 'personalization', 'devices',
-                    'updates', 'about']   # 0.9: Purrview; 0.10: Personalisation, Devices; 0.12: Research sources,
-    #                                       Commands (asked for); 0.13: Code (asked for)
+                    'github', 'updates', 'about']   # 0.9: Purrview; 0.10: Personalisation, Devices; 0.12: Research sources,
+    #                                       Commands (asked for); 0.13: Code (asked for); 0.27: GitHub (asked for)
     assert settings_layout.page('organizer')['key'] == 'calendar'                 # older page key still opens
 
 

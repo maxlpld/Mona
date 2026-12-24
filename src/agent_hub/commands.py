@@ -8,7 +8,8 @@ Commands work the same from every device because the engine reads them:
 * **Research** — ``/research``: the Searcher, Reader, Synthesist and Reviewer agents answer, with the user's Zotero library and Consensus first;
   ``/zotero`` and ``/consensus``: Mona runs that search itself and shows the result (no model, no tokens).
 * **Organise** — ``/note`` and ``/todo`` file the rest of the message as a note or a task.
-* **Chat** — ``/new``, ``/brainstorm``, ``/help`` are handled by the page (they change no message).
+* **Chat** — ``/new``, ``/brainstorm``, ``/context``, ``/compact``, ``/help`` are handled by the page (0.27: context
+  and compact).
 
 ``parse(text)`` returns what the engine does with a message, or None when it is not a command.
 """
@@ -31,6 +32,9 @@ CATALOG = [
     ('todo', '<task>', 'Add the task to your to-do list.', 'Organise', 'engine'),
     ('new', '', 'Start a new chat.', 'Chat', 'page'),
     ('brainstorm', '', 'Turn brainstorming (ideas only, nothing is run) on or off for this chat.', 'Chat', 'page'),
+    ('context', '', 'Show how full the context of this chat is, and compact it.', 'Chat', 'page'),
+    ('compact', '', 'Compact this chat: Mona writes a summary, updates the project notes and continues from it with a '
+     'fresh context.', 'Chat', 'page'),
     ('help', '', 'Show every command (Settings › Commands).', 'Chat', 'page'),
 ]
 SEND_TO = {'claude': 'claude', 'codex': 'codex', 'local': 'local'}
@@ -93,7 +97,7 @@ def parse(text: str) -> dict | None:
         return dict(out, action='search', source=name)
     if name in ('note', 'todo'):
         return dict(out, action=name)
-    if name in ('new', 'brainstorm', 'help'):
+    if name in ('new', 'brainstorm', 'help', 'context', 'compact'):
         return dict(out, action='page')
     return dict(out, action='unknown')
 

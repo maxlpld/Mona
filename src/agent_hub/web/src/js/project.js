@@ -13,23 +13,97 @@ const SECTIONS = [
 export class ProjectView {
   constructor(state, hooks) { this.state = state; this.hooks = hooks; }
 
+  // 0.27: a project page like Claude's: its name, a message box that starts a chat in it, its chats, and on the
+  // right what Mona knows about it (folder, instructions, playbooks, templates, values)
   async mount(container, pid) {
     this.container = container;
     this.pid = pid || 'general';
     this.project = this.state.projects.find((p) => p.id === this.pid) || { id: 'general', name: 'General' };
-    this.page = h('div', { class: 'project-page' });
+    const real = this.pid !== 'general';
+    this.page = h('div', { class: 'project-page project-side-body' });
+    this.chatsEl = h('div', { class: 'project-chats' });
     const top = h('div', { class: 'topbar' }, this.hooks.menuButton(),
-      h('div', { class: 'titles' }, h('h1', {}, this.project.name), h('div', { class: 'sub' }, 'Project files')),
+      h('div', { class: 'titles' }, h('h1', {}, this.project.name),
+        h('div', { class: 'sub' }, this.project.folder ? h('span', { title: this.project.folder }, icon('folder'), ' ', this.project.folder) : 'Project')),
       h('div', { class: 'row' },
-        button('New chat here', { icon: 'chat-new', kind: 'small', onclick: () => this.hooks.newChat(this.pid === 'general' ? '' : this.pid) }),
-        button('Share project (.zip)', { icon: 'share', kind: 'small', onclick: () => this.share() })));
-    container.append(h('div', { class: 'chat' }, top, h('div', { class: 'view' }, this.page)));
+        real ? button('Edit the project', { icon: 'edit', iconOnly: true, kind: 'ghost', onclick: async () => { await this.hooks.editProject(this.project); } }) : null,
+        button('Share project (.zip)', { icon: 'share', iconOnly: true, kind: 'ghost', onclick: () => this.share() }),
+        real ? button('More', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.hooks.projectMenu(e.currentTarget, this.project) }) : null));
+    this.input = h('textarea', { rows: 2, placeholder: `Start a chat in ${this.project.name}`, 'aria-label': 'Message' });
+    this.brain = false;
+    const brainBtn = button('Brainstorming: plan together, nothing is run', { icon: 'brainstorm', iconOnly: true, kind: 'ghost composer-toggle brainstorm-toggle', onclick: () => {
+      this.brain = !this.brain; brainBtn.classList.toggle('on', this.brain); brainBtn.setAttribute('aria-pressed', String(this.brain)); } });
+    brainBtn.append(h('span', { class: 'toggle-text' }, 'Brainstorm'));
+    const send = button('Send', { icon: 'send', iconOnly: true, kind: 'primary send-btn', onclick: () => this.start() });
+    this.input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && this.state.settings.send_with_enter !== false) { e.preventDefault(); this.start(); }
+    });
+    this.input.addEventListener('input', () => { this.input.style.height = 'auto'; this.input.style.height = Math.min(this.input.scrollHeight, 300) + 'px'; });
+    const composer = h('div', { class: 'composer project-composer' }, this.input,
+      h('div', { class: 'composer-bar' }, h('div', { class: 'composer-left' }, brainBtn), h('span', { class: 'spacer' }), h('div', { class: 'composer-right' }, send)));
+    const main = h('div', { class: 'project-main' }, h('div', { class: 'project-head' }, h('h2', {}, this.project.name),
+      this.project.instructions ? h('p', { class: 'muted project-intro' }, this.project.instructions.split('\n')[0].slice(0, 200)) : null),
+    composer, this.chatsEl);
+    this.side = h('aside', { class: 'project-side', 'aria-label': 'Project knowledge' },
+      h('div', { class: 'project-side-head' }, h('strong', {}, 'Project knowledge')), this.folderBox(), this.page);
+    container.append(h('div', { class: 'chat' }, top, h('div', { class: 'project-split' }, main, this.side)));
+    this.renderChats();
+    if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) this.input.focus();
     await this.load();
+  }
+
+  start() {
+    const text = this.input.value.trim();
+    if (!text) return;
+    this.input.value = '';
+    this.hooks.newChat(this.pid === 'general' ? '' : this.pid, this.brain ? 'brainstorm' : '', { text, send: true });
+  }
+
+  renderChats() {
+    if (!this.chatsEl) return;
+    const mine = this.state.chats.filter((c) => !c.archived && (c.project || 'general') === this.pid)
+      .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+    put(this.chatsEl, h('div', { class: 'project-chats-head' }, h('span', {}, mine.length ? `${mine.length} chat${mine.length > 1 ? 's' : ''}` : 'No chat yet')),
+      mine.map((c) => {
+        const row = h('button', { type: 'button', class: 'project-chat', onclick: () => this.hooks.openChat(c.id),
+          oncontextmenu: (e) => { e.preventDefault(); this.hooks.chatMenu(row, c); } },
+        c.mode === 'brainstorm' ? icon('brainstorm') : icon('chat'),
+        h('span', { class: 'project-chat-title' }, c.title || 'New chat'),
+        h('span', { class: 'project-chat-when muted' }, this.hooks.shortAgo ? this.hooks.shortAgo(c.updated || c.created) : ''));
+        return row;
+      }));
+  }
+
+  folderBox() {
+    const p = this.project;
+    if (this.pid === 'general') return null;
+    return h('div', { class: 'lib-section project-folder' }, h('h3', {}, icon('folder'), 'Folder'),
+      p.folder ? h('p', {}, h('code', { title: p.folder }, p.folder))
+        : h('p', { class: 'muted small-text' }, 'No folder yet. With a folder, Mona works in it; a git repository gets one worktree (branch) per chat, which you review with Review changes.'),
+      h('div', { class: 'row' }, button(p.folder ? 'Change…' : 'Choose a folder…', { kind: 'small', icon: 'folder-open', onclick: async () => {
+        const { chooseFolder } = await import('./home.js');
+        const f = await chooseFolder('Folder of the project', p.folder || '');
+        if (!f) return;
+        try { Object.assign(p, await api.patch(`/api/v1/projects/${p.id}`, { folder: f })); this.mount(clear(this.container), this.pid); }
+        catch (e) { toast(e.message, 'error'); }
+      } }), /^(\/|~|[A-Za-z]:[\\/])/.test(p.folder || '') ? button('Open in Code', { kind: 'small', icon: 'code', onclick: () => { location.hash = '#/code'; setTimeout(() => window.dispatchEvent(new CustomEvent('mona-open-folder', { detail: p.folder })), 50); } }) : null),
+      p.instructions !== undefined ? this.projectInstructions() : null);
+  }
+
+  projectInstructions() {
+    const p = this.project;
+    const area = h('textarea', { rows: 4, 'aria-label': 'Instructions for every chat' }, p.instructions || '');
+    return h('div', { class: 'project-instr' }, h('h3', {}, icon('notes'), 'Instructions for every chat'),
+      area, h('div', { class: 'row' }, button('Save', { kind: 'small', onclick: async () => {
+        try { Object.assign(p, await api.patch(`/api/v1/projects/${p.id}`, { instructions: area.value })); area.defaultValue = area.value; toast('Saved'); }
+        catch (e) { toast(e.message, 'error'); }
+      } })));
   }
 
   refresh() { if (this.pid) this.load(); }
 
   onEvent(e) {
+    if (e.type === 'chats.changed' && this.chatsEl && document.body.contains(this.chatsEl)) setTimeout(() => this.renderChats(), 300);
     if (e.type === 'library.changed' && (!e.project || e.project === this.pid) && document.body.contains(this.page)) this.load();
   }
 

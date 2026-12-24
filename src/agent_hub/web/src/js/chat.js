@@ -2,13 +2,13 @@
 // calendar / to-do changes, the outbox mail card, skills, worktree review, interrupted runs) and the composer.
 import { linkedApps } from './linked.js';
 import { api } from './api.js';
-import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, promptDialog, put, statusMark } from './ui.js';
+import { h, icon, button, clear, toast, menu, markdown, dialog, confirmDialog, promptDialog, put, statusMark, popover } from './ui.js';
 import { ModelPicker, EffortPicker, AgentsPicker, mentionMenu, setCommands, commandList, setAgentMentions } from './picker.js';
 import { bridge, call } from './bridge.js';
 import { Recorder } from './voice.js';
 import { providerColor, providerIcon } from './usage.js';
 import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './files.js';
-import { producedFiles, renderPreview, download, kindIcon } from './preview.js';
+import { producedFiles, renderPreview, download, kindIcon, chatSource } from './preview.js';
 import { Desk, MODEL_FILES } from './desk.js';
 import { LiveSteps, stepsOf } from './steps.js';
 
@@ -31,12 +31,14 @@ export class ChatView {
     this.container = container;
     this.chatId = chatId;
     this.chat = null;
+    this.shownMessages = null;
     this.titleEl = h('h1', {}, '');
     this.subEl = h('div', { class: 'sub' });
     this.actionsEl = h('div', { class: 'row' });
     this.messagesEl = h('div', { class: 'messages', 'aria-live': 'polite' });
     this.liveEl = h('div');
     this.cardsEl = h('div');
+    this.watchScroll();
     this.composer = this.buildComposer();
     const top = h('div', { class: 'topbar' }, this.hooks.menuButton(), h('div', { class: 'titles' }, this.titleEl, this.subEl),
       this.actionsEl);
@@ -48,6 +50,7 @@ export class ChatView {
     this.deskBelow = h('aside', { class: 'desk-below', hidden: true, 'aria-label': 'Terminals' });
     container.append(h('div', { class: 'chat-split' }, h('div', { class: 'chat-column' }, this.chatEl, this.deskBelow), this.deskSide, this.previewEl));
     if (this.hooks.desk) this.desk = new Desk(this.state, this, this.deskSide, this.deskBelow, { changed: () => this.renderHeader() });
+    this.restoreDraft();                   // 0.27: what was typed here comes back after another page
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
     let chat;
     let seen;
@@ -61,6 +64,7 @@ export class ChatView {
     this.chat = chat;
     keepRun(this.state, chatId, this.chat.run, seen);
     if (this.desk) this.desk.set(chat.desk);
+    this.restoreDraft();                   // a draft saved while this chat was loading
     this.renderAll();
     if (!this.hooks.noAutoFocus) this.input.focus();     // 0.13: on the Code page the editor keeps the focus
     if (this.state.pendingAsk && this.state.pendingAsk.chat === chatId) {     // asked by the host application
@@ -79,7 +83,10 @@ export class ChatView {
   }
 
   // 0.26: another page or another chat opens: nothing beside this one keeps running
-  away() { if (this.desk) { this.desk.destroy(); this.desk = null; } if (this.live) { this.live.stop(); this.live = null; } }
+  away() {
+    if (this.input && this.input.isConnected) this.saveDraft();          // 0.27: what was typed, whatever typed it
+    if (this.desk) { this.desk.destroy(); this.desk = null; } if (this.live) { this.live.stop(); this.live = null; }
+  }
 
   // a chat to work in: this one, or a new one when none is open yet
   async ensureChat() {
@@ -123,6 +130,7 @@ export class ChatView {
   get run() { return this.state.runs[this.chatId] || { state: 'idle', approvals: [], tool_approvals: [], cards: [] }; }
 
   renderEmpty(error = '') {
+    this.shownMessages = null;
     this.titleEl.textContent = 'Mona';
     put(this.messagesEl, h('div', { class: 'empty' }, h('img', { class: 'mona-mascot', src: 'img/mona-mascot.svg', alt: '', width: 72, height: 72 }),
       h('h2', {}, error ? 'Chat not found' : 'What are we working on?'),
@@ -197,8 +205,24 @@ export class ChatView {
 
   // ------------------------------------------------------------ messages
   renderMessages() {
-    const box = clear(this.messagesEl);
     const msgs = this.chat.messages || [];
+    // 0.27: only the new messages are added, so the page never jumps back to the top while a reply ends
+    const shown = this.shownMessages;
+    if (shown && shown.chat === this.chat.id && shown.list.length && shown.list.length <= msgs.length &&
+        shown.list.every((m, i) => sameMessage(m, msgs[i])) && this.liveEl.parentElement === this.messagesEl) {
+      for (const m of msgs.slice(shown.list.length)) {
+        const el = this.messageEl(m);
+        this.messagesEl.insertBefore(el, this.liveEl);
+        this.observeHeight(el);
+      }
+      this.shownMessages = { chat: this.chat.id, list: msgs.slice() };
+      this.scrollDown();
+      return;
+    }
+    const keep = this.stick === false && shown && shown.chat === this.chat.id ? this.messagesEl.scrollTop : null;
+    this.rendering = true;
+    const box = clear(this.messagesEl);
+    this.shownMessages = { chat: this.chat.id, list: msgs.slice() };
     if (!msgs.length) {
       box.append(h('div', { class: 'empty' }, h('h2', {}, this.chat.mode === 'brainstorm' ? 'Brainstorming' : 'New chat'),
         h('p', {}, this.chat.mode === 'brainstorm' ? 'Plan the work together; nothing is executed until you start it.'
@@ -208,9 +232,11 @@ export class ChatView {
           h('button', { type: 'button', onclick: () => { this.input.value = t; this.input.focus(); this.autosize(); } }, t))),
         this.desk ? h('div', { class: 'desk-quick' }, button('Board', { icon: 'board', kind: 'ghost', onclick: () => this.desk.pickBoard() }), button('Terminal', { icon: 'prompt', kind: 'ghost', onclick: () => this.desk.terminal() }), button('3D file', { icon: 'cube', kind: 'ghost', onclick: () => this.desk.addModelFile() }), button('Printers', { icon: 'printer3d', kind: 'ghost', onclick: () => this.desk.open('printers', '', '3D printers') })) : null));
     }
-    for (const m of msgs) box.append(this.messageEl(m));
+    for (const m of msgs) { const el = this.messageEl(m); box.append(el); this.observeHeight(el); }
     box.append(this.liveEl, this.cardsEl);
-    this.scrollDown(true);
+    this.rendering = false;
+    if (keep !== null) box.scrollTop = keep;
+    else this.scrollDown(true);
   }
 
   messageEl(m) {
@@ -227,6 +253,15 @@ export class ChatView {
       return h('div', { class: 'msg user' }, files.length ? h('div', { class: 'msg-files' }, files) : null,
         shown ? h('div', { class: 'bubble' }, shown) : null,
         m.kind === 'resume' ? h('div', { class: 'meta' }, 'sent again after the interruption') : null);
+    }
+    if (m.role === 'assistant' && m.kind === 'compact_summary') {          // 0.27: the chat was compacted here
+      return h('div', { class: 'msg note compacted' }, h('details', {}, h('summary', {}, icon('layers'),
+        h('span', {}, 'Conversation compacted — Mona continues from this summary with a fresh context'),
+        h('span', { class: 'muted small-text' }, m.ts ? ' · ' + new Date(m.ts * 1000).toLocaleString() : '')),
+      h('div', { class: 'body', html: markdown(m.content) })));
+    }
+    if (m.role === 'user' && m.kind === 'compact_request') {
+      return h('div', { class: 'msg note compacted' }, h('div', { class: 'body' }, icon('layers'), ' ', m.display || '/compact'));
     }
     if (m.role === 'assistant') {
       const body = h('div', { class: 'body', html: markdown(requestNotes(m.content)) });
@@ -253,42 +288,102 @@ export class ChatView {
       const extra = m.kind === 'final_prompt' ? h('div', { class: 'card-actions', style: { marginTop: '6px' } },
         button('Start execution…', { kind: 'primary', icon: 'run', onclick: () => this.startExecution(m.content) })) : null;
       // 0.13: the files the agent made or changed in this turn: cards, the first ones readable right here
+      // 0.27: as cards only — a card opens the file in the panel on the right, where several files are tabs
       const made = (m.files || []).length ? producedFiles(this.chatId, m.files, {
-        inline: this.hooks.openFile ? 0 : 2, onOpen: (f, src) => this.openPreview(f, src) }) : null;
+        inline: 0, onOpen: (f, src) => this.openPreview(f, src) }) : null;
       return h('div', { class: 'msg assistant' }, stepsOf(m), body, made, meta, extra);        // 0.26: what was done, folded, above the reply
     }
     return h('div', { class: 'msg note' }, h('div', { class: 'body' }, m.content));
   }
 
   // 0.13: a file listed under a reply, read beside the chat (or in the editor, on the Code page)
-  async openPreview(f, src) {
+  // 0.27: the panel on the right keeps every file you opened as a tab, like Claude: switch between them, close one
+  // or all. The files a reply makes open there by themselves.
+  async openPreview(f, src, front = true) {
     if (this.hooks.openFile) { this.hooks.openFile(f); return; }
-    if (this.freePreview) this.freePreview();
+    this.previews ||= [];
+    const key = f.path || f.rel || f.name;
+    let tab = this.previews.find((t) => t.key === key);
+    if (!tab) { tab = { key, f, src }; this.previews.push(tab); if (this.previews.length > 12) this.previews.shift(); }
+    else { tab.f = f; tab.src = src; }
+    if (front || !this.activePreview) this.activePreview = key;
+    await this.renderPreviewPane();
+  }
+
+  async renderPreviewPane() {
+    if (this.freePreview) { this.freePreview(); this.freePreview = null; }
+    const tabs = this.previews || [];
+    if (!tabs.length) { this.closePreview(); return; }
+    const cur = tabs.find((t) => t.key === this.activePreview) || tabs[tabs.length - 1];
+    this.activePreview = cur.key;
     const body = h('div', { class: 'preview-body' });
+    const tabEls = tabs.map((t) => h('div', { class: 'preview-tab' + (t === cur ? ' on' : ''), role: 'tab', 'aria-selected': String(t === cur), title: t.f.path || t.f.name },
+      h('button', { type: 'button', class: 'preview-tab-name', onclick: () => { this.activePreview = t.key; this.renderPreviewPane(); } }, icon(kindIcon(t.f.name)), h('span', {}, t.f.name)),
+      h('button', { type: 'button', class: 'preview-tab-close', 'aria-label': 'Close ' + t.f.name, title: 'Close', onclick: () => this.closeTab(t.key) }, icon('close'))));
     put(this.previewEl,
-      h('div', { class: 'preview-head' }, icon(kindIcon(f.name)), h('div', { class: 'grow' },
-        h('div', { class: 'preview-title', title: f.path }, f.name),
-        h('div', { class: 'muted small-text preview-path', title: f.path }, f.rel || f.path)),
-      button('Download', { icon: 'download', iconOnly: true, kind: 'ghost', onclick: () => download(src) }),
-      button('Close the preview', { icon: 'close', iconOnly: true, kind: 'ghost', onclick: () => this.closePreview() })),
+      h('div', { class: 'preview-bar' }, h('div', { class: 'preview-tabs', role: 'tablist', 'aria-label': 'Open files' }, tabEls),
+        button('Download ' + cur.f.name, { icon: 'download', iconOnly: true, kind: 'ghost', onclick: () => download(cur.src) }),
+        button('Close the preview', { icon: 'close', iconOnly: true, kind: 'ghost', onclick: () => this.closePreview() })),
       body);
     this.previewEl.hidden = false;
     this.chatEl.parentElement.classList.add('with-preview');
-    this.freePreview = await renderPreview(body, src);
+    const on = this.previewEl.querySelector('.preview-tab.on');
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.freePreview = await renderPreview(body, cur.src);
+  }
+
+  closeTab(key) {
+    this.previews = (this.previews || []).filter((t) => t.key !== key);
+    if (this.activePreview === key) this.activePreview = (this.previews[this.previews.length - 1] || {}).key;
+    this.renderPreviewPane();
   }
 
   closePreview() {
     if (this.freePreview) this.freePreview();
     this.freePreview = null;
+    this.previews = [];
+    this.activePreview = null;
     this.previewEl.hidden = true;
     clear(this.previewEl);
     this.chatEl.parentElement.classList.remove('with-preview');
   }
 
-  scrollDown(force = false) {
+  // the files of a reply that just arrived open in the panel (the first one in front)
+  openMade(files) {
+    if (this.hooks.openFile || !(files || []).length || window.matchMedia('(max-width: 760px)').matches) return;
+    files.slice(0, 6).reverse().forEach((f, i, all) => this.openPreview(f, chatSource(this.chatId, f), i === all.length - 1));
+  }
+
+  // 0.27: the chat follows the newest text while you are at the bottom (also when pictures, previews or formulas grow
+  // after they were drawn), and stays where you are once you scroll up to read. Opening a chat starts at its end.
+  watchScroll() {
     const box = this.messagesEl;
-    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
-    if (force || near) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+    this.stick = true;
+    const nearEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.addEventListener('scroll', () => { if (!this.rendering && !this.autoScrolling) this.stick = nearEnd(); }, { passive: true });
+    // a wheel or a finger that moves up means: I am reading, do not pull me down
+    box.addEventListener('wheel', (e) => { if (e.deltaY < 0) this.stick = false; }, { passive: true });
+    box.addEventListener('touchmove', () => { requestAnimationFrame(() => { this.stick = nearEnd(); }); }, { passive: true });
+    if (window.ResizeObserver) {
+      this.heights = new ResizeObserver(() => { if (this.stick) this.toEnd(); });
+      this.heights.observe(box);
+      this.heights.observe(this.liveEl);
+      this.heights.observe(this.cardsEl);
+    }
+  }
+
+  observeHeight(el) { if (this.heights && el) this.heights.observe(el); }
+
+  toEnd() {
+    const box = this.messagesEl;
+    this.autoScrolling = true;
+    box.scrollTop = box.scrollHeight;
+    requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; this.autoScrolling = false; });
+  }
+
+  scrollDown(force = false) {
+    if (force) this.stick = true;
+    if (this.stick) this.toEnd();
   }
 
   // ------------------------------------------------------------ live part and cards
@@ -556,7 +651,9 @@ export class ChatView {
           (this.chat.messages ||= []).push(e.message);
           if (e.message.role === 'assistant') run.partial = '';
           this.renderMessages();
+          if (e.message.role === 'assistant' && (e.message.files || []).length) this.openMade(e.message.files);
           this.renderLive();
+          this.syncContext();
         }
         break;
       case 'approval.asked': run.approvals = [e.card]; this.renderCards(); if (document.hidden) notifyLocal(e.card.title); break;
@@ -593,7 +690,7 @@ export class ChatView {
   // ------------------------------------------------------------ composer
   buildComposer() {
     this.input = h('textarea', { rows: 1, placeholder: 'Message Mona', 'aria-label': 'Message' });
-    this.input.addEventListener('input', () => this.autosize());
+    this.input.addEventListener('input', () => { this.autosize(); this.saveDraft(); });
     this.input.addEventListener('keydown', (e) => this.composerKeys(e));
     this.input.addEventListener('paste', (e) => this.pasteFiles(e));
     this.attachEl = h('div', { class: 'attachments' });
@@ -623,11 +720,24 @@ export class ChatView {
     this.micBtn = button('Voice (hold F11, or Ctrl+Space)', { icon: 'mic', iconOnly: true, kind: 'ghost mic', onclick: () => this.toggleVoice() });
     this.fullBtn = button('Full access', { icon: 'full', iconOnly: true, kind: 'ghost full-access', onclick: () => this.toggleFull() });
     this.sendBtn = button('Send', { icon: 'send', iconOnly: true, kind: 'primary send-btn', onclick: () => this.sendOrStop() });
-    const ctx = bridge() ? button('Attach the active scan', { icon: 'scan', iconOnly: true, kind: 'ghost', onclick: () => this.attachScan() }) : null;
+    // 0.27: the message box reads like Claude's: the text, then one quiet row below it — on the left "+" (files and
+    // the rarer options), brainstorming and the agents; on the right the model (with its effort), the voice and Send.
+    this.plusBtn = button('Add files and more', { icon: 'plus', iconOnly: true, kind: 'ghost composer-plus', onclick: (e) => this.plusMenu(e.currentTarget) });
+    this.brainBtn = button('Brainstorming: plan together, nothing is run (Ctrl+Shift+N for a new one)', { icon: 'brainstorm', kind: 'ghost composer-toggle brainstorm-toggle', onclick: () => this.toggleBrainstorm() });
+    this.contextEl = h('button', { type: 'button', class: 'context-meter', hidden: true, onclick: () => this.showContext() });
+    // Chat · Code: in a chat with a folder (its project's, or its worktree), the same chat beside the folder's editor
+    this.modeEl = this.hooks.modeSwitch ? h('div', { class: 'mode-mini', role: 'tablist', 'aria-label': 'Chat or Code', hidden: true },
+      h('button', { type: 'button', role: 'tab', class: this.hooks.inCode ? '' : 'on', 'aria-selected': String(!this.hooks.inCode), title: 'Chat: the conversation, full width',
+        onclick: () => { if (this.hooks.inCode && this.chatId) location.hash = '#/chat/' + this.chatId; } }, icon('chat'), h('span', {}, 'Chat')),
+      h('button', { type: 'button', role: 'tab', class: this.hooks.inCode ? 'on' : '', 'aria-selected': String(!!this.hooks.inCode), title: 'Code: the folder in the editor, with this chat beside it',
+        onclick: () => { if (!this.hooks.inCode) this.toCode(); } }, icon('code'), h('span', {}, 'Code'))) : null;
+    this.agentSel.el.classList.remove('model-pill');           // the model stays the message box's one pill
+    this.agentSel.el.classList.add('composer-agents');
     const wrap = h('div', { class: 'composer-wrap' }, h('div', { class: 'composer' }, this.attachEl, this.input,
       h('div', { class: 'composer-bar' },
-        button('Attach files of any type (or drop them, or paste a file path)', { icon: 'attach', iconOnly: true, kind: 'ghost', onclick: () => this.pickFiles() }), ctx, this.micBtn, this.fullBtn,
-        h('span', { class: 'spacer' }), h('div', { class: 'choice-pills' }, this.modelSel.el, this.effortSel.el, this.agentSel.el), this.fileInput, this.sendBtn)));
+        h('div', { class: 'composer-left' }, this.plusBtn, this.brainBtn, this.agentSel.el, this.fullBtn, this.modeEl),
+        h('span', { class: 'spacer' }),
+        h('div', { class: 'composer-right' }, this.contextEl, h('div', { class: 'choice-pills' }, this.modelSel.el, this.effortSel.el), this.micBtn, this.fileInput, this.sendBtn))));
     wrap.addEventListener('dragover', (e) => { e.preventDefault(); wrap.classList.add('drop-hint'); });
     wrap.addEventListener('dragleave', () => wrap.classList.remove('drop-hint'));
     wrap.addEventListener('drop', (e) => { e.preventDefault(); wrap.classList.remove('drop-hint'); this.addFiles(e.dataTransfer.files); });
@@ -635,11 +745,140 @@ export class ChatView {
     return wrap;
   }
 
-  // the octopus: full access on / off (0.12.1: in the message box, right of the microphone)
+  // 0.27: how full the chat's context is (the last reply's own count when the agent reports it, else an estimate)
+  contextInfo() {
+    const c = this.chat;
+    if (!c) return null;
+    const msgs = c.messages || [];
+    const at = c.compact && Number.isInteger(c.compact.at) ? c.compact.at : -1;
+    const since = msgs.slice(at + 1);
+    const last = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const b = (this.state.backends || []).find((x) => x.key === (c.backend || (last && last.backend) || this.modelSel.value)) || {};
+    const kind = b.kind || (last && last.connection) || '';
+    const u = (last && last.usage) || {};
+    const estimate = (list) => Math.round(list.reduce((n, m) => n + String(m.prompt || m.content || '').length, 0) / 3.6);
+    let used = 0, how = 'reported';
+    if (last && last.kind === 'compact_summary') { used = estimate([last]) + 12000; how = 'estimated'; }
+    else if (u.context_tokens) used = u.context_tokens;
+    else if (last && ['api', 'ollama'].includes(last.connection || '') && (u.input_tokens || u.output_tokens)) used = (u.input_tokens || 0) + (u.output_tokens || 0);
+    else { used = since.length ? estimate(since) + 12000 : 0; how = 'estimated'; }
+    const model = String(c.model || '').toLowerCase();
+    const window = u.context_window || b.context_window ||
+      (kind === 'claude-code' ? (model.includes('[1m]') ? 1000000 : 200000) : kind === 'codex' ? 272000 : 0);
+    return { used, window, how, kind, last, since: since.filter((m) => ['user', 'assistant'].includes(m.role)).length,
+      compacted: c.compact && c.compact.ts ? c.compact.ts : 0, output: u.output_tokens || 0, cached: u.cached_tokens || 0 };
+  }
+
+  syncContext() {
+    if (!this.contextEl) return;
+    const info = this.contextInfo();
+    if (!info || !info.used || !info.last) { this.contextEl.hidden = true; return; }
+    this.contextEl.hidden = false;
+    const pct = info.window ? Math.min(100, Math.round(100 * info.used / info.window)) : null;
+    const r = 7, len = 2 * Math.PI * r, done = pct === null ? 0 : len * pct / 100;
+    this.contextEl.classList.toggle('high', pct !== null && pct >= 75);
+    this.contextEl.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/>` +
+      `<circle cx="10" cy="10" r="${r}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${done} ${len}" transform="rotate(-90 10 10)"/></svg>`;
+    this.contextEl.append(h('span', { class: 'context-pct' }, pct === null ? shortTokens(info.used) : pct + '%'));
+    this.contextEl.title = pct === null ? `Context: about ${info.used.toLocaleString()} tokens (click for details)`
+      : `Context: ${pct}% used — ${info.used.toLocaleString()} of ${info.window.toLocaleString()} tokens (click for details and to compact)`;
+    this.contextEl.setAttribute('aria-label', this.contextEl.title);
+  }
+
+  showContext() {
+    const info = this.contextInfo();
+    const anchor = this.contextEl && !this.contextEl.hidden ? this.contextEl : this.sendBtn;
+    if (!info || !info.last) { toast('No context yet: the first reply starts it.', 'info'); return; }
+    const pct = info.window ? Math.min(100, Math.round(100 * info.used / info.window)) : null;
+    const project = this.state.projects.find((p) => p.id === (this.chat || {}).project);
+    const folder = (project && project.folder) || (this.chat || {}).code_folder || '';
+    const notes = h('input', { type: 'checkbox', checked: !!folder, disabled: !folder });
+    const row = (k, v) => h('div', { class: 'context-row' }, h('span', { class: 'muted' }, k), h('span', {}, v));
+    const box = h('div', { class: 'context-pop' },
+      h('div', { class: 'context-head' }, h('strong', {}, 'Context'), h('span', { class: 'muted small-text' }, info.how === 'estimated' ? 'estimated' : 'reported by the agent')),
+      pct !== null ? h('div', { class: 'context-bar' + (pct >= 75 ? ' high' : '') }, h('div', { style: { width: pct + '%' } })) : null,
+      row('Used', pct !== null ? `${info.used.toLocaleString()} of ${info.window.toLocaleString()} tokens (${pct}%)` : `about ${info.used.toLocaleString()} tokens`),
+      row('Free', info.window ? `${Math.max(0, info.window - info.used).toLocaleString()} tokens` : 'unknown for this model'),
+      row('Messages', `${info.since} since ${info.compacted ? 'the last compacting' : 'the start'}`),
+      info.output ? row('Last reply', `${info.output.toLocaleString()} tokens written`) : null,
+      info.cached ? row('Read from cache', `${info.cached.toLocaleString()} tokens (cheaper and faster)`) : null,
+      info.compacted ? row('Compacted', new Date(info.compacted * 1000).toLocaleString()) : null,
+      h('p', { class: 'muted small-text context-note' }, 'Compacting asks Mona for a complete summary of this chat; she then continues from it with a fresh context. ' +
+        'Nothing in the chat is deleted.'),
+      h('label', { class: 'check' }, notes, h('span', {}, folder ? 'Also update the project notes (.md) without contradicting them' : 'Project notes: this chat has no project folder')),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+        button('Compact now', { kind: 'primary small', icon: 'layers', onclick: () => { pop.close(); this.compact(notes.checked); } })));
+    const pop = popover(anchor, box, { label: 'Context', above: true });
+    pop.place();
+  }
+
+  async compact(notes = true) {
+    if (!this.chatId) { toast('Nothing to compact yet.', 'info'); return; }
+    try { await api.post(`/api/v1/chats/${this.chatId}/compact`, { notes }); }
+    catch (e) { toast(e.message, 'error'); }
+  }
+
+  // 0.27: "+" in the message box: files, the active scan, full access (the octopus) and the agents
+  plusMenu(anchor) {
+    const on = !!(this.state.settings || {}).full_access;
+    menu(anchor, [
+      { label: 'Attach files', icon: 'attach', hint: 'or drop, or paste', onclick: () => this.pickFiles() },
+      bridge() ? { label: 'Attach the active scan', icon: 'scan', onclick: () => this.attachScan() } : null,
+      '-',
+      { label: this.isBrainstorm() ? 'Brainstorming: on' : 'Brainstorming', icon: 'brainstorm', onclick: () => this.toggleBrainstorm() },
+      { label: 'Agents…', icon: 'users', onclick: () => this.agentSel.open() },
+      { label: on ? 'Full access: on' : 'Full access', icon: 'full', onclick: () => this.toggleFull() },
+      '-',
+      { label: 'Context and compacting', icon: 'layers', hint: '/context', onclick: () => this.showContext() },
+    ]);
+  }
+
+  // the folder this chat works in (its worktree, its Code folder, or its project's folder)
+  folderOf() {
+    const c = this.chat || {};
+    const wt = c.worktree || {};
+    const project = this.state.projects.find((p) => p.id === c.project);
+    const real = (f) => (/^(\/|~|[A-Za-z]:[\\/])/.test(f || '') ? f : '');       // a project's own folder (not a name)
+    return { folder: real(c.code_folder) || real(project && project.folder), worktree: wt.path || '' };
+  }
+
+  toCode() {
+    const { folder, worktree } = this.folderOf();
+    if (!folder && !worktree) return;
+    if (this.hooks.openInCode) this.hooks.openInCode(worktree || folder, this.chatId);
+  }
+
+  syncMode() {
+    if (!this.modeEl) return;
+    const f = this.folderOf();
+    this.modeEl.hidden = !(this.hooks.inCode || f.folder || f.worktree);
+  }
+
+  isBrainstorm() { return this.chat ? this.chat.mode === 'brainstorm' : !!(this.draft && this.draft.mode === 'brainstorm'); }
+
+  async toggleBrainstorm() {
+    const on = this.isBrainstorm();
+    if (!this.chatId) { this.draft = { ...this.choices(), ...(this.draft || {}), mode: on ? '' : 'brainstorm' }; this.syncBrainstorm(); return; }
+    try { await api.patch(`/api/v1/chats/${this.chatId}`, { mode: on ? '' : 'brainstorm' }); await this.reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  }
+
+  syncBrainstorm() {
+    if (!this.brainBtn) return;
+    const on = this.isBrainstorm();
+    this.brainBtn.classList.toggle('on', on);
+    this.brainBtn.setAttribute('aria-pressed', String(on));
+    put(this.brainBtn, icon('brainstorm'), h('span', { class: 'toggle-text' }, 'Brainstorm'));
+    this.brainBtn.title = on ? 'Brainstorming is on: Mona plans with you and runs nothing (click to turn off)'
+      : 'Brainstorming: plan together, nothing is run';
+  }
+
+  // the octopus: full access on / off (0.12.1: in the message box · 0.27: in its "+" menu, lit up in the bar while on)
   syncFull() {
     if (!this.fullBtn) return;
     const on = !!(this.state.settings || {}).full_access;
     this.fullBtn.classList.toggle('on', on);
+    this.fullBtn.hidden = !on;                         // 0.27: shown in the bar only while it is on
     this.fullBtn.title = on ? 'Full access is on (click to turn off)'
       : 'Full access: like an octopus, agents can reach anything without asking; sending anything still asks';
     this.fullBtn.setAttribute('aria-label', on ? 'Full access is on' : 'Full access');
@@ -669,7 +908,9 @@ export class ChatView {
   }
 
   choices() {
-    return { backend: this.modelSel.value, model: this.modelSel.model || '', effort: this.effortSel.value, agents: this.agentSel.value };
+    const out = { backend: this.modelSel.value, model: this.modelSel.model || '', effort: this.effortSel.value, agents: this.agentSel.value };
+    if (!this.chat && this.draft && this.draft.mode) out.mode = this.draft.mode;
+    return out;
   }
 
   async saveChoice(part) {
@@ -683,6 +924,10 @@ export class ChatView {
 
   syncComposer() {
     this.syncChoices();
+    this.syncBrainstorm();
+    this.syncFull();
+    this.syncContext();
+    this.syncMode();
     const working = ['running', 'approval', 'queued'].includes(this.run.state);
     const busy = working && !this.input.value.trim() && !this.attachments.length;    // 0.20: with text, it sends
     put(this.sendBtn, icon(busy ? 'stop' : 'send'));
@@ -708,7 +953,32 @@ export class ChatView {
     if (e.key === 'ArrowUp' && !this.input.value) { e.preventDefault(); this.editLast(); }
   }
 
-  prefill(text, send) { this.input.value = text; this.autosize(); if (send) this.send(); else this.input.focus(); }
+  prefill(text, send) { this.input.value = text; this.autosize(); this.saveDraft(); if (send) this.send(); else this.input.focus(); }
+
+  // 0.27: the text typed in a message box stays when you go to another page or chat and come back (on this device)
+  draftKey() { return 'mona-draft:' + (this.hooks.draftKey ? this.hooks.draftKey() : '') + (this.chatId || 'new'); }
+
+  saveDraft() {
+    try {
+      const v = this.input.value;
+      if (v.trim()) localStorage.setItem(this.draftKey(), v); else localStorage.removeItem(this.draftKey());
+    } catch {}
+    const kept = this.attachments.filter((a) => a.status === 'ready' && (a.id || a.text !== undefined));
+    (ChatView.files ||= {})[this.draftKey()] = kept.length ? kept : undefined;
+  }
+
+  restoreDraft() {
+    let v = '';
+    try { v = localStorage.getItem(this.draftKey()) || ''; } catch {}
+    if (v && !this.input.value) { this.input.value = v; this.autosize(); }
+    const files = (ChatView.files || {})[this.draftKey()];
+    if (files && !this.attachments.length) { this.attachments = files.slice(); this.renderAttachments(); }
+  }
+
+  clearDraft() {
+    try { localStorage.removeItem(this.draftKey()); } catch {}
+    if (ChatView.files) delete ChatView.files[this.draftKey()];
+  }
 
   sendOrStop(fromKey = false) {
     const busy = ['running', 'approval', 'queued'].includes(this.run.state);
@@ -729,6 +999,7 @@ export class ChatView {
     }
     const failed = this.attachments.filter((a) => a.status === 'error');
     if (failed.length) { toast(`${failed[0].name}: ${failed[0].error || 'could not be attached'} — remove it or attach it again.`, 'error'); return; }
+    if (!this.chatId) this.clearDraft();                    // the text typed before the chat existed
     await this.ensureChat();
     if (this.desk) await this.desk.flush();                 // 0.26: Mona sees the board and the sliders as they are now
     const attachments = this.attachments.map((a) => (a.id ? { id: a.id, name: a.name } : a.text !== undefined ? { name: a.name, text: a.text } : null)).filter(Boolean);
@@ -736,22 +1007,25 @@ export class ChatView {
     const context = this.hooks.context ? this.hooks.context() : '';      // 0.13: the Code page's open file
     if (context) body.context = context;
     const kept = this.attachments;
+    this.clearDraft();
     this.input.value = '';
     this.attachments = [];
     this.renderAttachments();
     this.autosize();
     try { await api.post(`/api/v1/chats/${this.chatId}/send`, body); }
-    catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); }
+    catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); this.saveDraft(); }
   }
 
   // 0.12: the commands the page handles itself (/new, /brainstorm, /help); the others go to the engine
   async pageCommand(text) {
-    const m = text.match(/^\/(new|brainstorm|help)\b\s*(.*)$/i);
+    const m = text.match(/^\/(new|brainstorm|help|context|compact)\b\s*(.*)$/i);
     if (!m) return false;
     const [, name, rest] = [m[0], m[1].toLowerCase(), m[2].trim().toLowerCase()];
     const done = () => { this.input.value = ''; this.autosize(); };
     if (name === 'new') { done(); this.hooks.newChat(); return true; }
     if (name === 'help') { done(); location.hash = '#/settings/commands'; return true; }
+    if (name === 'context') { done(); this.showContext(); return true; }                 // 0.27
+    if (name === 'compact') { done(); this.compact(); return true; }
     if (!this.chatId) { done(); this.hooks.newChat('', 'brainstorm'); return true; }
     const on = (this.chat && this.chat.mode) === 'brainstorm';
     try { await api.patch(`/api/v1/chats/${this.chatId}`, { mode: on ? '' : 'brainstorm' }); await this.reload(); done();
@@ -863,6 +1137,7 @@ export class ChatView {
       meta: a.status === 'error' ? a.error : undefined,
       onOpen: a.id ? () => openFile(a) : null,
       onRemove: () => { this.attachments.splice(i, 1); this.renderAttachments(); } })));
+    this.saveDraft();
   }
 
   // voice: browser microphone → 16 kHz PCM → the engine transcribes
@@ -1009,3 +1284,5 @@ export function requestNotes(text) {
     return `\n*${app}: ${what}${detail ? ' ' + String(detail).replace(/[*_`]/g, '') : ''}*\n`;
   });
 }
+
+function shortTokens(n) { return n >= 1000000 ? (n / 1000000).toFixed(1) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n); }

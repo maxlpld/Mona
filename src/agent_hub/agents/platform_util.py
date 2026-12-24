@@ -205,6 +205,9 @@ def command_env(extra: dict | None = None, node: str | None = None) -> dict:
     if node and Path(node).is_absolute():
         env['PATH'] = str(Path(node).parent) + os.pathsep + env.get('PATH', '')
     env.setdefault('PI_SKIP_VERSION_CHECK', '1')
+    local_bin = Path.home() / '.local' / 'bin'            # 0.27: gh installed by Settings › GitHub (no root needed)
+    if local_bin.is_dir() and str(local_bin) not in env.get('PATH', '').split(os.pathsep):
+        env['PATH'] = env.get('PATH', '') + os.pathsep + str(local_bin)
     for key, value in (extra or {}).items():
         if value is None:
             env.pop(key, None)

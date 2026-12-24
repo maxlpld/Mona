@@ -123,7 +123,7 @@ export class CadView {
           { label: 'Rename…', icon: 'rename', onclick: async () => { const t = await promptDialog('Rename', 'Name', p.title); if (t) { await api.post(`${B}/rename`, { project: p.project, title: t }); this.home(); } } },
           { label: 'Download (.zip)…', icon: 'download', onclick: () => this.downloadZip(p.project) },
           '-',
-          { label: 'Delete', icon: 'trash', danger: true, onclick: async () => { if (await confirmDialog('Delete this part?', `${p.title} goes to the trash of the CAD folder.`, 'Delete', 'danger')) { await api.call('DELETE', `${B}/project${qs({ project: p.project })}`); this.home(); } } },
+          { label: 'Delete', icon: 'trash', danger: true, onclick: async () => { if (await confirmDialog('Delete this part?', `${p.title} goes to the trash of the CAD folder.`, 'Delete', 'danger')) { try { await api.del(`${B}/project${qs({ project: p.project })}`); } catch (e) { toast(e.message, 'error'); } if (this.onStart()) this.home(); } } },
         ]),
       }),
       footer: h('span', {}, 'Your parts are in ', h('code', {}, ov.root || ''), ' (Settings › General › Default folder).'),
@@ -307,6 +307,14 @@ export class CadView {
       '-',
       { label: 'Duplicate', icon: 'copy', onclick: async () => { await this.save(true); const r = await api.post(`${B}/copy`, { project: this.project }); location.hash = '#/cad/' + encodeURIComponent(r.project); } },
       { label: 'Rename…', icon: 'rename', onclick: () => this.rename() },
+      '-',
+      { label: 'Delete this part…', icon: 'trash', danger: true, onclick: async () => {         // 0.27
+        if (!(await confirmDialog('Delete this part?', `${(this.model && this.model.title) || this.project} goes to the trash of the CAD folder.`, 'Delete', 'danger'))) return;
+        clearTimeout(this.saveTimer);
+        this.saved = JSON.stringify(this.model);         // nothing is saved into the part being deleted
+        this.dirty = false;
+        try { await api.del(`${B}/project${qs({ project: this.project })}`); location.hash = '#/cad'; } catch (e) { toast(e.message, 'error'); }
+      } },
     ]);
   }
 

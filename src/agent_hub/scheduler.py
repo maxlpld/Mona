@@ -240,3 +240,77 @@ def plan(requested: str, backends: list[dict], running: dict, conf: dict, busy_n
     if mode == 'queue':
         return {'action': 'queue', 'backend': chosen['key'], 'alternative': alt['key'], 'reason': reason}
     return {'action': 'ask', 'backend': chosen['key'], 'alternative': alt['key'], 'reason': reason}
+
+
+# ------------------------------------------------------------------ 0.27: more than one account per agent
+def account_home(root, account_id: str):
+    from pathlib import Path
+    return Path(root) / 'accounts' / account_id
+
+
+def account_env(kind: str, home) -> dict:
+    """The agent reads its sign-in and settings from this folder instead of the user's own."""
+    return {'CLAUDE_CONFIG_DIR': str(home)} if kind == 'claude-code' else {'CODEX_HOME': str(home)}
+
+
+def signed_in_at(kind: str, home) -> tuple[bool, str]:
+    """Is this extra account signed in? Its own folder only (never the default account's)."""
+    import json
+    from pathlib import Path
+    home = Path(home)
+
+    def has(name):
+        p = home / name
+        return p.is_file() and p.stat().st_size > 2
+    if kind == 'claude-code':
+        if has('.credentials.json'):
+            return True, ''
+        try:
+            data = json.loads((home / '.claude.json').read_text(encoding='utf8'))
+            if data.get('oauthAccount') or data.get('primaryApiKey'):
+                return True, ''
+        except (OSError, ValueError):
+            pass
+        return False, 'Not signed in yet: Settings › AI accounts › More accounts shows how'
+    if has('auth.json'):
+        return True, ''
+    return False, 'Not signed in yet: Settings › AI accounts › More accounts shows how'
+
+
+def account_backends(conf: dict, root, backends: list[dict]) -> list[dict]:
+    """One more model choice for every extra Claude Code or Codex account (Settings › AI accounts › More accounts):
+    the same agent, its own sign-in folder, its own account group — so its usage, its rings and its "one at a time"
+    are its own, and it can work while the other account is busy."""
+    import re
+    from .textsafe import plain
+    out = []
+    for a in (conf or {}).get('agent_accounts') or []:
+        if not isinstance(a, dict):
+            continue
+        kind, aid = a.get('kind'), str(a.get('id') or '')
+        base = find(backends, kind) if kind in ('claude-code', 'codex') else None
+        if base is None or not re.fullmatch(r'[a-z0-9]{4,16}', aid):
+            continue
+        home = account_home(root, aid)
+        try:
+            home.mkdir(parents=True, exist_ok=True)
+            home.chmod(0o700)
+        except OSError:
+            pass
+        name = plain(str(a.get('name') or 'Second account'), 40) or 'Second account'
+        agent = 'Claude Code' if kind == 'claude-code' else 'Codex'
+        ready, why = signed_in_at(kind, home)
+        b = dict(base, key=f'{kind}@{aid}', label=f'{agent} · {name}', short=f'{agent} · {name}',
+                 group=f"{base['group']}@{aid}", account=name, account_id=aid, account_home=str(home),
+                 env=account_env(kind, home), ready=ready,
+                 description=f'Agent; your {name} account ({"Claude" if kind == "claude-code" else "ChatGPT"} sign-in)')
+        b.pop('ready_note', None)
+        if not ready:
+            b['ready_note'] = why
+        out.append(b)
+    return out
+
+
+def base_group(group: str) -> str:
+    """'anthropic@k3f9' → 'anthropic' (the provider of an extra account)."""
+    return str(group or '').split('@')[0]
