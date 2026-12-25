@@ -281,7 +281,7 @@ def test_a_draft_stays_when_you_go_elsewhere_and_come_back(page, served):  # noq
     page.goto(handle.url + '/#/chat/' + chat)
     page.wait_for_selector('.composer textarea')
     wait(lambda: page.input_value('.composer textarea') == 'half written thought')
-    page.keyboard.press('Enter')
+    page.press('.composer textarea', 'Enter')
     wait(lambda: any(m['content'] == 'half written thought' for m in api.get(f'{B}/chats/{chat}')['messages']))
     page.reload()
     page.wait_for_selector('.composer textarea')
@@ -363,10 +363,19 @@ def test_projects_first_then_chats_and_a_project_page(page, served, tmp_path):  
     assert project['folder'] == str(folder)
     heads = page.locator('.sidebar .side-section').all_inner_texts()
     assert heads.index('Projects') < heads.index('Chats')
+    # 0.27.1: the project's message box is the chat's own: "+", brainstorming, agents, Chat · Code, the model, effort, Send
+    bar = '.project-composer .composer-bar'
+    for part in ('.composer-plus', '.brainstorm-toggle', '.composer-agents', '.mode-mini:not([hidden])',
+                 '.model-pill:not(.effort-pill)', '.effort-pill', '.mic', '.send-btn'):
+        assert page.locator(f'{bar} {part}').count() == 1, part
+    page.click(f'{bar} .model-pill:not(.effort-pill)')
+    page.wait_for_selector('.popover .picker-row[data-key="fake"]')
+    page.click('.popover .picker-row[data-key="fake"]')
     page.fill('.project-composer textarea', 'hello project')
     page.keyboard.press('Enter')
     page.wait_for_selector('.msg.assistant .meta')
     chat = next(c for c in api.get(B + '/chats')['chats'] if c.get('project') == project['id'])
+    assert chat['backend'] == 'fake' and page.evaluate('location.hash') == '#/chat/' + chat['id']
     page.wait_for_selector('.mode-mini:not([hidden])')                         # Chat · Code: the project has a folder
     page.click('.mode-mini button >> nth=1')
     page.wait_for_selector('.code-page .code-chat .composer textarea')

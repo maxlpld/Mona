@@ -89,11 +89,36 @@ export class ChatView {
   }
 
   // a chat to work in: this one, or a new one when none is open yet
+  // 0.27.1: a project's page starts its chats with the very same message box as a chat (model, effort, agents, "+",
+  // brainstorming, Chat · Code, voice); once sent, the new chat opens
+  mountStarter(container, project) {
+    this.away();
+    this.container = container;
+    this.chatId = '';
+    this.chat = null;
+    this.draft = null;
+    this.shownMessages = null;
+    this.attachments = [];
+    this.starter = project || '';
+    this.composer = this.buildComposer();
+    this.composer.classList.add('project-composer');
+    container.append(this.composer);
+    this.restoreDraft();
+    this.syncComposer();
+    return this.composer;
+  }
+
   async ensureChat() {
     if (this.chatId) return this.chatId;
-    const chat = await api.post('/api/v1/chats', this.choices());
+    const chat = await api.post('/api/v1/chats', { ...this.choices(), ...(this.starter !== undefined ? { project: this.starter } : {}) });
     this.draft = null;
     this.state.chats.unshift(chat);
+    if (this.starter !== undefined) {                     // started from a project's page: the chat opens after Send
+      this.chatId = chat.id;
+      this.chat = await api.get(`/api/v1/chats/${chat.id}`);
+      if (this.hooks.refreshList) this.hooks.refreshList();
+      return chat.id;
+    }
     this.chatId = this.state.chatId = chat.id;
     history.replaceState(null, '', '#/chat/' + chat.id);
     this.chat = await api.get(`/api/v1/chats/${chat.id}`);
@@ -837,7 +862,7 @@ export class ChatView {
   folderOf() {
     const c = this.chat || {};
     const wt = c.worktree || {};
-    const project = this.state.projects.find((p) => p.id === c.project);
+    const project = this.state.projects.find((p) => p.id === (c.project || this.starter));
     const real = (f) => (/^(\/|~|[A-Za-z]:[\\/])/.test(f || '') ? f : '');       // a project's own folder (not a name)
     return { folder: real(c.code_folder) || real(project && project.folder), worktree: wt.path || '' };
   }
@@ -956,7 +981,7 @@ export class ChatView {
   prefill(text, send) { this.input.value = text; this.autosize(); this.saveDraft(); if (send) this.send(); else this.input.focus(); }
 
   // 0.27: the text typed in a message box stays when you go to another page or chat and come back (on this device)
-  draftKey() { return 'mona-draft:' + (this.hooks.draftKey ? this.hooks.draftKey() : '') + (this.chatId || 'new'); }
+  draftKey() { return 'mona-draft:' + (this.starter !== undefined ? 'project:' + this.starter + ':' : '') + (this.chatId || 'new'); }
 
   saveDraft() {
     try {
@@ -1012,7 +1037,10 @@ export class ChatView {
     this.attachments = [];
     this.renderAttachments();
     this.autosize();
-    try { await api.post(`/api/v1/chats/${this.chatId}/send`, body); }
+    try {
+      await api.post(`/api/v1/chats/${this.chatId}/send`, body);
+      if (this.starter !== undefined) location.hash = '#/chat/' + this.chatId;
+    }
     catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); this.saveDraft(); }
   }
 

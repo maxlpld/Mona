@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.1 — A project's message box is the chat's own
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **The message box on a project's page is the same as in a chat** (asked for): **+** (files, agents, full access,
+  context), **Brainstorm**, the agents, **Chat · Code**, the **model with its effort**, the voice and Send. You choose
+  the model before the first message; the chat starts in the project with it and opens once sent. Files attached
+  there go with the first message, and what you type stays when you leave the page.
+- Tests: `tests/test_mona_027.py` checks the project's message box part by part.
+
 ## 0.27.0 — Calmer chats: projects first, a message box like Claude's, files beside the chat, context and compacting, GitHub from Settings
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

@@ -2,6 +2,7 @@
 // templates, and the private values (your details and this project's values). "Share" exports everything except
 // the private values, outputs and the inbox; whoever imports it is asked for their own values.
 import { api } from './api.js';
+import { ChatView } from './chat.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, promptDialog, put } from './ui.js';
 import { fileCard, upload, openUrl, humanSize } from './files.js';
 
@@ -29,18 +30,14 @@ export class ProjectView {
         real ? button('Edit the project', { icon: 'edit', iconOnly: true, kind: 'ghost', onclick: async () => { await this.hooks.editProject(this.project); } }) : null,
         button('Share project (.zip)', { icon: 'share', iconOnly: true, kind: 'ghost', onclick: () => this.share() }),
         real ? button('More', { icon: 'more', iconOnly: true, kind: 'ghost', onclick: (e) => this.hooks.projectMenu(e.currentTarget, this.project) }) : null));
-    this.input = h('textarea', { rows: 2, placeholder: `Start a chat in ${this.project.name}`, 'aria-label': 'Message' });
-    this.brain = false;
-    const brainBtn = button('Brainstorming: plan together, nothing is run', { icon: 'brainstorm', iconOnly: true, kind: 'ghost composer-toggle brainstorm-toggle', onclick: () => {
-      this.brain = !this.brain; brainBtn.classList.toggle('on', this.brain); brainBtn.setAttribute('aria-pressed', String(this.brain)); } });
-    brainBtn.append(h('span', { class: 'toggle-text' }, 'Brainstorm'));
-    const send = button('Send', { icon: 'send', iconOnly: true, kind: 'primary send-btn', onclick: () => this.start() });
-    this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && this.state.settings.send_with_enter !== false) { e.preventDefault(); this.start(); }
-    });
-    this.input.addEventListener('input', () => { this.input.style.height = 'auto'; this.input.style.height = Math.min(this.input.scrollHeight, 300) + 'px'; });
-    const composer = h('div', { class: 'composer project-composer' }, this.input,
-      h('div', { class: 'composer-bar' }, h('div', { class: 'composer-left' }, brainBtn), h('span', { class: 'spacer' }), h('div', { class: 'composer-right' }, send)));
+    // 0.27.1: the same message box as in a chat (model, effort, agents, "+", brainstorming, Chat · Code, voice)
+    if (this.starterView) this.starterView.away();
+    this.starterView = new ChatView(this.state, { menuButton: () => h('span'), newChat: this.hooks.newChat, openChat: this.hooks.openChat,
+      refreshList: this.hooks.refreshList || (() => {}), modeSwitch: true, openInCode: this.hooks.openInCode });
+    const composer = h('div', { class: 'project-composer-slot' });
+    this.starterView.mountStarter(composer, real ? this.pid : '');
+    this.input = this.starterView.input;
+    this.input.placeholder = `Start a chat in ${this.project.name}`;
     const main = h('div', { class: 'project-main' }, h('div', { class: 'project-head' }, h('h2', {}, this.project.name),
       this.project.instructions ? h('p', { class: 'muted project-intro' }, this.project.instructions.split('\n')[0].slice(0, 200)) : null),
     composer, this.chatsEl);
@@ -50,13 +47,6 @@ export class ProjectView {
     this.renderChats();
     if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) this.input.focus();
     await this.load();
-  }
-
-  start() {
-    const text = this.input.value.trim();
-    if (!text) return;
-    this.input.value = '';
-    this.hooks.newChat(this.pid === 'general' ? '' : this.pid, this.brain ? 'brainstorm' : '', { text, send: true });
   }
 
   renderChats() {
@@ -101,6 +91,8 @@ export class ProjectView {
   }
 
   refresh() { if (this.pid) this.load(); }
+
+  away() { if (this.starterView) this.starterView.away(); }         // 0.27.1: the draft of its message box stays
 
   onEvent(e) {
     if (e.type === 'chats.changed' && this.chatsEl && document.body.contains(this.chatsEl)) setTimeout(() => this.renderChats(), 300);

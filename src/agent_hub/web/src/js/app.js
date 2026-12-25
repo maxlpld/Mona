@@ -308,7 +308,8 @@ function layout() {
   views.boards = new BoardsView(state, { menuButton, deskChat });           // 0.26
   views.agents = new AgentsView(state, { menuButton, reload: async () => { const r = await api.get('/api/v1/agents').catch(() => null); if (r) state.agents = r.agents; } });
   refreshApps();
-  views.project = new ProjectView(state, { menuButton, newChat, openChat, chatMenu, editProject, projectMenu, shortAgo });
+  views.project = new ProjectView(state, { menuButton, newChat, openChat, chatMenu, editProject, projectMenu, shortAgo,
+    openInCode, refreshList: renderChatList });
   views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
   views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); },
     close: () => { location.hash = beforeSettings && !beforeSettings.startsWith('#/settings') ? beforeSettings : '#/chat'; } });
