@@ -42,7 +42,10 @@ services:
               libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libmanette-0.2-0 libdbus-1-3 libfontconfig1; do \
               apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
             && rm -rf /var/lib/apt/lists/*
-        RUN useradd --create-home --shell /bin/bash agenthub && python3 -m venv /opt/agent-hub
+        # 0.27.3: the user is called max (same number and same home folder as before, so your data on the volume stays
+        # as it is): a terminal in Mona shows max@mona
+        RUN useradd --create-home --shell /bin/bash agenthub && usermod -l max agenthub && groupmod -n max agenthub \
+            && python3 -m venv /opt/agent-hub
         # The doubled dollar signs hand the variable to Docker's build (a single one would be filled in by Compose
         # from the host's shell); pip needs the wheel's real file name.
         RUN curl -fsSL -o /tmp/agent_hub-$${AGENT_HUB_VERSION}-py3-none-any.whl \
@@ -57,10 +60,11 @@ services:
         RUN (/opt/agent-hub/bin/agent-hub slicer install --to /opt/mona-slicer && chmod -R a+rX /opt/mona-slicer) \
             || echo "note: the slicer was not installed; Workshop > Printers installs it later"
         ENV PATH=/opt/agent-hub/bin:$$PATH AGENT_HUB_CONTAINER=1
-        USER agenthub
+        USER max
         WORKDIR /home/agenthub
         CMD ["agent-hub", "serve", "--container", "--port", "8765"]
     image: agent-hub:@VERSION@
+    hostname: mona                         # 0.27.3: the computer's name in Mona's terminals (max@mona)
     restart: unless-stopped
     environment:
       AGENT_HUB_SERVE_HOSTS: ""            # your tailnet name, comma separated

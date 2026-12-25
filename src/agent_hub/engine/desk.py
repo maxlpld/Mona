@@ -46,7 +46,8 @@ def clock(seconds) -> str:
 class Desk:
     def __init__(self, engine):
         self.engine = engine
-        self.terminals = Terminals(engine.events.publish)
+        self.terminals = Terminals(engine.events.publish, spaces=Path(engine.root) / 'workspaces',
+                                   rcdir=Path(engine.root) / 'engine')
         self.file = Path(engine.root) / 'engine' / 'desk.json'
         self.lock = threading.RLock()
         self.apps: dict[str, dict] = {}                    # token → {folder, entry, title, state}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.3 — Terminals show max@mona
+
+- In Docker, Mona's terminals now show `max@mona` instead of `agenthub@<random letters>`: the user inside the
+  container is called max (same number and same home folder, so the data on the volume stays as it is) and the
+  container is called mona.
+- A chat's folder shows as `mona/<chat>` in the prompt instead of the long path of Mona's data folder (your own
+  ~/.bashrc is still read first).
+- Needs one rebuild of the image (`install.sh --docker`); the Update button alone keeps the old names.
+
 ## 0.27.2 — Several terminals side by side, each computer in its own colour; project chats on their project's page
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
