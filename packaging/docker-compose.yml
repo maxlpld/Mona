@@ -19,8 +19,9 @@ services:
         # 0.26.2: Debian 13; the slicer for 3D prints needs a system of this age
         FROM node:22-trixie-slim
         ARG AGENT_HUB_VERSION
+        # 0.27.2: openssh-client, so the terminals beside a chat can reach your other computers (ssh, scp)
         RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv git ca-certificates curl \
-              cups-client libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+              cups-client libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core openssh-client \
             && rm -rf /var/lib/apt/lists/*
         # 0.18: the LaTeX and Presentations pages compile on the server (from the phone too): TeX Live, latexmk,
         # and poppler (LaTeX boxes of slides as SVG, PDF pictures)

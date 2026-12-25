@@ -159,7 +159,8 @@ class Desk:
                '`app_show`. It runs in a closed frame: no access to Mona or to files, `localStorage` is not available. Keep what must survive or be shared in '
                '`mona.state` (`mona.state.get()`, `mona.state.set({...})`, `mona.state.onChange(fn)`): it is saved, the same on every device, and you can read and change it with `app_state` — for example '
                'to play a move. After each change call `app_check`: it says what went wrong in the page.',
-               '- **Terminal**: `terminal_read` shows what the user sees in the terminal beside the chat (use it when they ask about an error there); `terminal_run` types a command there.',
+               '- **Terminal**: `terminal_read` shows what the user sees in a terminal beside the chat (use it when they ask about an error there); `terminal_run` types a command there, after the user said yes. '
+               'Several terminals can be open, named user@computer (one may be connected with ssh to another computer): name the one you mean, and say on which computer a command will run.',
                '- **Board**: `board_read` gives the picture of the board the user drew on. When they ask to turn handwriting into notes or to-dos, read the board, write out exactly what is written '
                '(formulas as LaTeX), then create the note or the tasks with your notes and to-do tools; a sketch of an object becomes a 3D model. '
                '`board_draw` draws and writes on it, live: when the user asks for a drawing, a sketch, a diagram, an explanation or a correction on the board, draw it there (never as an SVG file or as text in '
@@ -588,9 +589,20 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         return [text({'state': self.app(token).get('state') or {}})]
 
     # ---- terminal
+    def _terminal_names(self, chat: dict) -> list[tuple[str, str]]:
+        """0.27.2: the terminals beside the chat, as (tab title — user@computer once known —, id)."""
+        fresh = self.engine.call(self.state, chat['id']) if chat.get('id') else {'tabs': []}
+        return [(t.get('title') or t['ref'], t['ref']) for t in fresh['tabs'] if t['kind'] == 'terminal']
+
     def do_terminal_read(self, chat, a):
-        t = self.terminals.get(self._tab(chat, 'terminal', str(a.get('terminal') or '')))
-        return [text(f'Folder: {t.cwd} · {"running " + t.running() if t.running() else "at the prompt"}\n\n' + (readable(t.buffer, max(1, min(2000, int(a.get('lines') or 200)))) or '(empty)'))]
+        ref = self._tab(chat, 'terminal', str(a.get('terminal') or ''))
+        t = self.terminals.get(ref)
+        names = self._terminal_names(chat)
+        title = next((n for n, r in names if r == ref), ref)
+        others = [f'“{n}”' for n, r in names if r != ref]
+        head = (f'Terminal “{title}” · folder where it started: {t.cwd} · {"running " + t.running() if t.running() else "at the prompt"}'
+                + (f'\nOther terminals beside the chat (read one with terminal: its name): {", ".join(others)}' if others else ''))
+        return [text(head + '\n\n' + (readable(t.buffer, max(1, min(2000, int(a.get('lines') or 200)))) or '(empty)'))]
 
     def do_terminal_run(self, chat, a):
         command = str(a.get('command') or '').strip()
@@ -603,7 +615,9 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
             t = self.terminals.open(cwd)
             self._show(chat, 'terminal', t.id, 'Terminal')
             time.sleep(0.6)
-        self._ask(chat, 'bash', '', '', tool_input={'command': command, 'description': 'in the terminal beside the chat'})
+        title = next((n for n, r in self._terminal_names(chat) if r == t.id), 'Terminal')
+        self._ask(chat, 'bash', '', '', tool_input={'command': command, 'description': f'in the terminal “{title}” beside the chat'
+                                                     + (' (it is connected to another computer)' if '@' in title else '')})
         start = t.total
         t.write(command + '\n')
         end = time.time() + max(1, min(110, float(a.get('wait') or 20)))

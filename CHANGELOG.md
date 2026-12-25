@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.27.2 — Several terminals side by side, each computer in its own colour; project chats on their project's page
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **A project's chats are on its page only** (asked for): the sidebar's *Chats* lists the chats that belong to no
+  project. A search still finds every chat.
+- **Several terminals, up to three side by side** (asked for): the terminal button in the terminals' tab bar opens
+  another one; *Side by side* shows one, two or three next to each other (never more, so they stay readable). The one
+  you click is in front. On a phone they are one at a time, as tabs, with the extra keys (Esc, Tab, Ctrl C …) below.
+- **Each computer in its own colour** (asked for): Mona reads the prompt (`user@computer`) of every terminal. The
+  computer where Mona runs keeps the normal colours; every other one you reach with ssh gets its own colour — a band at
+  the top, a light tint, a badge with `user@computer`, and its tab underlined — the same colour in every terminal and
+  every time. Tabs are named after the computer they are on.
+- **Mona and the terminals:** she reads any of them (`terminal_read`, by its name such as `max@selene`), is told
+  which ones are open, and types a command in one (`terminal_run`) only after you allow it on a card that names the
+  terminal and says when it is connected to another computer.
+- **ssh in the Docker image:** the image now has the ssh client (`openssh-client`), so the terminals of Mona on a
+  server can reach your other computers. This needs the image to be built again once: `install.sh --docker` (the
+  *Update* button alone keeps the old image). Your ssh keys and `~/.ssh/config` live in Mona's home on the volume
+  (`ssh-keygen` in a Mona terminal makes one; add its `.pub` to the other computer's `~/.ssh/authorized_keys`).
+- Tests: `tests/test_terminals_0272.py`.
+
 ## 0.27.1 — A project's message box is the chat's own
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

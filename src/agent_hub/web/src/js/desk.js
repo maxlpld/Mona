@@ -65,6 +65,23 @@ export class Desk {
 
   front(t) { if (this.place(t) === 'below') this.belowActive = t.id; else this.data.active = t.id; this.data.open = true; }
 
+  // 0.27.2: up to three terminals side by side below the chat (one on a phone); the one you click is in front
+  columns(n) { this.sizes.split = Math.max(1, Math.min(3, n)); store(this.sizes); this.render(); }
+  shownBelow(tabs, active) {
+    const n = Math.min(narrow() ? 1 : (this.sizes.split || 1), tabs.length);
+    let list = (this.shownIds || []).filter((id) => tabs.some((t) => t.id === id));
+    if (!list.includes(active)) {
+      const slot = list.indexOf(this.lastBelow);
+      if (slot >= 0 && list.length >= n) list[slot] = active; else list.push(active);
+    }
+    for (const t of tabs) if (list.length < n && !list.includes(t.id)) list.push(t.id);
+    while (list.length > n) list.splice(list.findIndex((id) => id !== active), 1);
+    list.sort((a, b) => tabs.findIndex((t) => t.id === a) - tabs.findIndex((t) => t.id === b));     // in the order of the tabs
+    this.shownIds = list;
+    this.lastBelow = active;
+    return list;
+  }
+
   close(t) {
     this.data.tabs = this.data.tabs.filter((x) => x !== t);
     const p = this.panes.get(t.id);
@@ -93,6 +110,7 @@ export class Desk {
         ask: (text, send = false, files = []) => { if (narrow()) this.toggle(false); this.chat.askFrom(text, send, files); },
         open: (kind, ref, title) => this.open(kind, ref, title), close: () => this.close(t),
         retitle: (title, ref) => { t.title = title; if (ref) t.ref = ref; this.renderTabs(); this.save(); },
+        recolor: () => this.renderTabs(),
       });
       p.host = host;
       this.panes.set(t.id, p);
@@ -115,13 +133,20 @@ export class Desk {
         el.append(this.grip(where), h('div', { class: 'desk-box' }, strip, stage));
         el._strip = strip; el._stage = stage;
       }
-      const t = tabs.find((x) => x.id === active);
-      const p = this.pane(t);
-      if (p.host.parentElement !== el._stage) el._stage.append(p.host);
-      for (const x of tabs) { const q = this.panes.get(x.id); if (q && q !== p) { q.host.hidden = true; if (q.hide) q.hide(); } }
-      const was = p.host.hidden;
-      p.host.hidden = false;
-      if (p.show) requestAnimationFrame(() => p.show(was));
+      const shown = where === 'below' ? this.shownBelow(tabs, active) : [active];
+      el._stage.classList.toggle('split', shown.length > 1);
+      el._stage.style.setProperty('--cols', String(shown.length));
+      for (const id of shown) {
+        const t = tabs.find((x) => x.id === id);
+        const p = this.pane(t);
+        el._stage.append(p.host);                                   // in the order they are shown
+        p.host.classList.toggle('focused', shown.length > 1 && id === active);
+        if (!p.host._focus) { p.host._focus = true; p.host.addEventListener('pointerdown', () => { if (this.belowActive !== t.id && this.place(t) === 'below') { this.belowActive = t.id; this.lastBelow = t.id; this.renderTabs(); for (const q of this.panes.values()) q.host.classList.toggle('focused', q === p && (this.shownIds || []).length > 1); } }); }
+        const was = p.host.hidden;
+        p.host.hidden = false;
+        if (p.show) requestAnimationFrame(() => p.show(was));
+      }
+      for (const x of tabs) { const q = this.panes.get(x.id); if (q && !shown.includes(x.id)) { q.host.hidden = true; if (q.hide) q.hide(); } }
     }
     this.side.style.setProperty('--desk-side', Math.round(this.sizes.side * 100) + '%');
     this.below.style.setProperty('--desk-below', this.sizes.below + 'px');
@@ -135,10 +160,14 @@ export class Desk {
       const tabs = this.tabs(where);
       put(el._strip,
         narrow() ? button('Back to the chat', { icon: 'chat', iconOnly: true, kind: 'ghost small', onclick: () => this.toggle(false) }) : null,
-        tabs.map((t) => h('div', { class: 'desk-tab' + (t.id === active ? ' on' : ''), role: 'tab', 'aria-selected': String(t.id === active), title: t.title || t.ref },
+        tabs.map((t) => { const p = this.panes.get(t.id); const color = p && p.hostColor; const seen = where === 'below' && (this.shownIds || []).includes(t.id);
+          return h('div', { class: 'desk-tab' + (t.id === active ? ' on' : '') + (seen ? ' shown' : '') + (color ? ' remote' : ''), role: 'tab', 'aria-selected': String(t.id === active), title: t.title || t.ref, style: color ? { '--term-host': color } : {} },
           h('button', { type: 'button', class: 'desk-tab-name', onclick: () => { this.front(t); this.render(); this.save(); } }, icon(ICONS[t.kind]), h('span', {}, t.title || t.ref)),
-          button('Close ' + (t.title || 'the tab'), { icon: 'close', iconOnly: true, kind: 'ghost desk-x', onclick: () => this.close(t) }))),
+          button('Close ' + (t.title || 'the tab'), { icon: 'close', iconOnly: true, kind: 'ghost desk-x', onclick: () => this.close(t) })); }),
+        where === 'below' || tabs.some((t) => t.kind === 'terminal') ? button('New terminal', { icon: 'prompt', iconOnly: true, kind: 'ghost small desk-new-term', onclick: () => this.terminal() }) : null,
         button('Open something beside the chat', { icon: 'plus', iconOnly: true, kind: 'ghost small desk-plus', onclick: (e) => this.addMenu(e.currentTarget) }),
+        where === 'below' && !narrow() && tabs.length > 1 ? button('Side by side', { icon: 'layout-columns', iconOnly: true, kind: 'ghost small desk-split', onclick: (e) => menu(e.currentTarget, [1, 2, 3].filter((n) => n <= tabs.length).map((n) => ({
+          label: n === 1 ? 'One terminal at a time' : `${n} side by side`, icon: (this.sizes.split || 1) === n ? 'check' : 'layout-columns', onclick: () => this.columns(n) }))) }) : null,
         h('span', { class: 'spacer' }),
         where === 'side' && !narrow() ? button(this.full ? 'Show the chat again' : 'Use the whole width', { icon: this.full ? 'layout-columns' : 'layout-single', iconOnly: true, kind: 'ghost small', onclick: () => { this.full = !this.full; this.render(); } }) : null,
         where === 'below' ? button('Move the terminals to the right', { icon: 'desk-panel', iconOnly: true, kind: 'ghost small', onclick: () => this.moveTerminals('side') }) : null,

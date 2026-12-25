@@ -2384,3 +2384,17 @@ html.frameless body { border-radius: 0; }
 .composer-agents.picked { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .composer-agents .agent-mark { width: 20px; height: 20px; border: 0; background: transparent; }
 .composer-agents .agent-mark .icon svg { width: 17px; height: 17px; }
+
+/* ==== 0.27.2: terminals side by side, coloured by the computer they are on ==================================== */
+.desk-stage.split { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 1px; background: var(--border); }
+.desk-stage.split > .desk-pane { position: relative; inset: auto; background: var(--window); }
+.desk-stage.split > .desk-pane.focused::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.term-pane { background: var(--window); }
+.term-pane.remote, .desk-stage.split > .desk-pane.term-pane.remote { background: color-mix(in srgb, var(--term-host) 15%, var(--window)); box-shadow: inset 0 3px 0 var(--term-host); }
+.term-pane .xterm-viewport, .term-pane .xterm-screen { background: transparent !important; }
+.term-host { position: absolute; top: 7px; right: 14px; z-index: 5; font: 600 11.5px var(--mono); padding: 2px 8px; border-radius: 6px;
+  color: var(--window); background: var(--term-host); pointer-events: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-host[hidden] { display: none; }
+.desk-tab.remote { box-shadow: inset 0 -2px 0 var(--term-host); }
+.desk-tab.remote .desk-tab-name .icon { color: var(--term-host); }
+.desk-tab.shown:not(.on) { color: var(--text); }

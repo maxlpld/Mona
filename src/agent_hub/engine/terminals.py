@@ -141,7 +141,9 @@ class Terminal:
             return ''
 
     def public(self, full=False) -> dict:
-        out = {'id': self.id, 'cwd': self.cwd, 'shell': self.shell, 'alive': self.fd >= 0, 'code': self.code, 'running': self.running() if self.fd >= 0 else ''}
+        import socket
+        out = {'id': self.id, 'cwd': self.cwd, 'shell': self.shell, 'alive': self.fd >= 0, 'code': self.code, 'running': self.running() if self.fd >= 0 else '',
+               'home': socket.gethostname().split('.')[0]}            # 0.27.2: the computer the shell starts on
         if full:
             with self._lock:
                 out.update(buffer=self.buffer, end=self.total)

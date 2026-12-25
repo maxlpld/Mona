@@ -31,9 +31,10 @@ TOOLS = [
     _tool('app_check', 'Reload the app beside the chat and return its errors and its saved state.', {'app': {'type': 'string'}}),
     _tool('app_state', 'Read the saved state (mona.state) of the app beside the chat, or replace it with "set": the page changes at once, for example to play a move.',
           {'app': {'type': 'string'}, 'set': {'type': 'object'}}),
-    _tool('terminal_read', 'What the terminal beside the chat shows: the commands the user ran and their output.', {'lines': {'type': 'integer', 'default': 200}, 'terminal': {'type': 'string'}}),
-    _tool('terminal_run', 'Type a command in the terminal beside the chat and return its output (opens one when there is none). The user may be asked first.',
-          {'command': {'type': 'string'}, 'wait': {'type': 'number', 'description': 'seconds to wait for the output (default 20, at most 110)'}, 'terminal': {'type': 'string'}}, ['command']),
+    _tool('terminal_read', 'What a terminal beside the chat shows: the commands the user ran and their output. Several can be open (e.g. one on this computer, one connected with ssh to another): '
+          'their names are user@computer; give terminal to read one (default: the one in front).', {'lines': {'type': 'integer', 'default': 200}, 'terminal': {'type': 'string', 'description': 'its name (user@computer) or id'}}),
+    _tool('terminal_run', 'Type a command in a terminal beside the chat and return its output (opens one when there is none). It runs on the computer that terminal is on — over ssh, the other computer. The user is asked first.',
+          {'command': {'type': 'string'}, 'wait': {'type': 'number', 'description': 'seconds to wait for the output (default 20, at most 110)'}, 'terminal': {'type': 'string', 'description': 'its name (user@computer) or id; default: the one in front'}}, ['command']),
     _tool('board_read', 'The picture of the board the user drew or wrote on, beside the chat.', {'board': {'type': 'string'}}),
     _tool('board_draw', 'Draw or write on the board beside the chat (opens a new one when none is open). It appears live, as strokes the user can move, recolour and erase. Give "svg": path, line, polyline, polygon, '
           'rect, circle, ellipse, text and g with transforms; marker-end makes an arrow; colours auto (ink), red, orange, green, blue, violet, paper or any #rrggbb; fill="none" for line drawings, fill="paper" hides '

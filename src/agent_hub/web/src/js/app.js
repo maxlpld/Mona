@@ -502,15 +502,17 @@ export function renderChatList() {
     list.append(row);
   }
   if (!projects.length && !q) list.append(h('button', { type: 'button', class: 'chat-item side-empty-action', onclick: newProject }, icon('plus'), h('span', { class: 'title' }, 'New project')));
-  const pinned = chats.filter((c) => c.pinned);
-  const rest = chats.filter((c) => !c.pinned);
+  // 0.27.2 (asked for): a project's chats are on its page only; here the chats that belong to no project
+  const loose = q ? chats : chats.filter((c) => !c.project || !state.projects.some((p) => p.id === c.project && !p.archived));   // a search finds all
+  const pinned = loose.filter((c) => c.pinned);
+  const rest = loose.filter((c) => !c.pinned);
   list.append(h('div', { class: 'side-section chats-head' }, 'Chats'));
   if (pinned.length) list.append(...pinned.map(chatItem));
   const more = state.moreChats ? rest : rest.slice(0, SHOWN_CHATS);
   list.append(...more.map(chatItem));
   if (rest.length > more.length) list.append(h('button', { type: 'button', class: 'chat-item more-chats', onclick: () => { state.moreChats = true; renderChatList(); } },
     h('span', { class: 'title muted' }, `Show ${rest.length - more.length} more`)));
-  if (!chats.length) list.append(h('p', { class: 'muted small-text side-empty' }, q ? 'No chat matches.' : 'No chat yet.'));
+  if (!loose.length) list.append(h('p', { class: 'muted small-text side-empty' }, q ? 'No chat matches.' : 'No chat outside the projects.'));
   if (scroller) scroller.scrollTop = keepTop;
 }
 
