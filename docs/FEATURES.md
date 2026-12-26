@@ -344,7 +344,7 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Lesson map (dependency tree) beside the lesson; mastered / now / ready / later worked out from the transcript | ✓ | ✓ | — | |
 | Quizzes graded on the page (answer kept with the message), open questions and predictions answered in a box, the smallest hint on request | ✓ | ✓ | — | |
 | Curves with a slider per parameter, several formulas on one plot, a play button that sweeps a parameter, values under the pointer, “Ask Mona about this” | n/a | ✓ | — | formulas read by `mathexpr.js` (never run as JavaScript) |
-| Manim animations rendered by the engine (checked first: only a scene; time limit; cached), shown as a video on every device; a failed scene goes back to the tutor to be fixed (twice at most) | ✓ | ✓ | — | Docker image: `/opt/mona-manim`; elsewhere Settings › General › Purrsuit › Install Manim |
+| Manim animations rendered by the engine (checked first: only a scene; time limit; cached), shown as a video on every device; a failed scene goes back to the tutor to be fixed (twice at most) | ✓ | ✓ | — | installed by itself after an Update from the release's ready-made parts (`<data>/learn/manim`) |
 | Knowledge record: ideas and the reasoning that joins them, plain JSONL files in `<data>/learn/`, given to later lessons; graph and list; correct or forget an idea | ✓ | ✓ | — | |
 | “Learn this” in any chat (top bar, chat menu, and under each reply): Purrsuit opens on that subject with the chat's context | ✓ | ✓ | — | |
 | Practise a lesson: a new session of problems on what you established | ✓ | ✓ | — | |

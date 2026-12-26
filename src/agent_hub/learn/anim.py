@@ -1,7 +1,7 @@
 """Manim animations of Purrsuit (0.28): a scene the tutor writes is rendered by the engine, by itself, into a video
 shown in the lesson on every device.
 
-* **Where Manim comes from**: Mona's own copy (``<data>/learn/manim``, made by Settings › Purrsuit › Install), the
+* **Where Manim comes from**: Mona's own copy (``<data>/learn/manim``, installed by itself after an update), the
   Docker image's (``/opt/mona-manim``), or the Python environment Mona runs in. Formulas (``MathTex``) need LaTeX and
   ``dvisvgm`` too; without them the tutor is told to write ``Text``.
 * **What may run**: only a scene. The code is read first (``check``): imports of ``manim``, ``numpy``, ``math`` and
@@ -253,41 +253,102 @@ class Animator:
             shutil.rmtree(media, ignore_errors=True)
             self._finish(aid, 'failed', error=explain(r.stderr + '\n' + r.stdout))
 
-    # ---------------------------------------------------------------- installing Manim (Settings › Purrsuit)
-    def install(self) -> dict:
+    # ---------------------------------------------------------------- installing Manim, by itself
+    # 0.28: Manim's two compiled parts are published with every release, built with their libraries inside, so Mona
+    # installs it in her own folder (<data>/learn/manim) with nothing to compile and nothing for you to run. Where no
+    # ready-made part fits (another processor, a Python without one), it is compiled, which needs the Pango headers.
+    def marker(self) -> Path:
+        return self.root / 'manim-install.json'
+
+    def auto_install(self, delay: float = 20.0):
+        """Install Manim once per Mona version when it is missing (started when the engine starts)."""
+        if os.environ.get('MONA_NO_MANIM_INSTALL') == '1' or not sys.platform.startswith('linux'):
+            return
+        from .. import __version__
+
+        def later():
+            time.sleep(delay)
+            if self.python(fresh=True):
+                return
+            try:
+                done = json.loads(self.marker().read_text(encoding='utf8'))
+            except (OSError, ValueError):
+                done = {}
+            if done.get('version') == __version__:
+                return                                     # tried for this version already (Settings can retry)
+            self.install(auto=True)
+        threading.Thread(target=later, name='mona-manim-auto', daemon=True).start()
+
+    def install(self, auto: bool = False) -> dict:
         with self.lock:
             if self.install_state['running']:
                 return dict(self.install_state)
-            missing = self.system_libs()
-            if missing:
-                self.install_state = {'running': False, 'log': '', 'error': 'The computer needs these first: ' +
-                                      ' '.join(missing) + '. On Ubuntu or Debian: sudo apt install ' + ' '.join(missing) +
-                                      ' python3-dev ffmpeg'}
-                return dict(self.install_state)
             self.install_state = {'running': True, 'log': 'Making Mona’s own Python environment…', 'error': ''}
-        threading.Thread(target=self._install, name='mona-manim-install', daemon=True).start()
+        threading.Thread(target=self._install, args=(auto,), name='mona-manim-install', daemon=True).start()
         return dict(self.install_state)
 
-    def _install(self):
+    def ready_made(self, folder: Path, base: str = '') -> list[Path]:
+        """The release's ready-made parts for this Python and processor, checked against its SHA256SUMS.txt."""
+        import platform
+        from .. import __version__, updates
+        base = base or os.environ.get('MONA_RELEASE_FILES') or f'https://github.com/{updates.REPO}/releases/download/v{__version__}/'
+        tag = f'cp{sys.version_info.major}{sys.version_info.minor}'
+        machine = platform.machine()
+        sums = updates._get(base + 'SHA256SUMS.txt').decode('utf8')
+        names = [ln.split()[-1] for ln in sums.splitlines() if len(ln.split()) == 2]
+        want = [n for n in names if n.endswith('.whl') and re.match(r'^(pycairo|manimpango)-', n) and f'-{tag}-' in n and machine in n]
+        folder.mkdir(parents=True, exist_ok=True)
+        got = []
+        for name in want:
+            path = folder / name
+            path.write_bytes(updates._get(base + name, timeout=300))
+            if updates.sha256(path) != updates.expected_hash(sums, name):
+                path.unlink()
+                raise RuntimeError(f'{name} does not match the release checksum')
+            got.append(path)
+        return got
+
+    def _install(self, auto: bool = False):
+        from .. import __version__
         venv = self.own_venv()
-        log = []
 
         def step(text):
-            log.append(text)
             self.install_state['log'] = text
             self.publish('learn.install', running=True, log=text)
         try:
             if not (venv / 'bin' / 'python').exists():
                 subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True, capture_output=True, timeout=300)
+            step('Getting Manim’s ready-made parts…')
+            wheels = self.root / 'manim-wheels'
+            shutil.rmtree(wheels, ignore_errors=True)
+            try:
+                parts = self.ready_made(wheels)
+            except Exception:
+                parts = []
+            missing = [] if len(parts) >= 2 else self.system_libs()
+            if missing:
+                raise RuntimeError('No ready-made Manim fits this computer, and compiling it needs: ' + ' '.join(missing) +
+                                   '. On Ubuntu or Debian: sudo apt install ' + ' '.join(missing) + ' python3-dev')
             step('Installing Manim (a few minutes)…')
-            r = subprocess.run([str(venv / 'bin' / 'python'), '-m', 'pip', 'install', '--upgrade', 'pip', 'manim'],
-                               capture_output=True, text=True, timeout=1800)
+            py = str(venv / 'bin' / 'python')
+            subprocess.run([py, '-m', 'pip', 'install', '-q', '--upgrade', 'pip'], capture_output=True, timeout=600)
+            cmd = [py, '-m', 'pip', 'install', '--upgrade']
+            if len(parts) >= 2:
+                cmd += ['--only-binary', 'pycairo,manimpango', '--find-links', str(wheels)]
+            r = subprocess.run(cmd + ['manim'], capture_output=True, text=True, timeout=1800)
             if r.returncode:
                 raise RuntimeError(explain(r.stderr or r.stdout, 900))
-            self.python(fresh=True)
+            if not self.python(fresh=True):
+                raise RuntimeError('Manim was installed but does not start.')
             self.install_state = {'running': False, 'log': 'Manim is installed.', 'error': ''}
         except Exception as exc:
             self.install_state = {'running': False, 'log': '', 'error': str(exc)}
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self.marker().write_text(json.dumps({'version': __version__, 'ok': not self.install_state['error'],
+                                                 'error': self.install_state['error'], 'auto': auto, 'at': time.time()}), encoding='utf8')
+        except OSError:
+            pass
         self.publish('learn.install', **self.install_state)
 
 

@@ -18,8 +18,12 @@ supported by this release (README).
 - **Animations** (Manim): Mona writes a scene and the engine renders it by itself, then it plays in the lesson on the
   PC, the iPhone or the iPad. A scene is checked before it runs (only a scene: manim, numpy, math and random; no files,
   no processes, no network) and has a time limit. A scene that fails goes back to Mona with the error, and she sends
-  the corrected one (twice at most). Settings › General › Purrsuit: whether Manim is ready, *Install Manim* (in Mona's
-  own folder; it first says which system packages are missing, such as the Pango headers), the quality.
+  the corrected one (twice at most).
+- **Nothing to install by hand**: after the Update, Mona installs Manim by herself in her own folder (a few minutes,
+  once). Its two compiled parts are now built by the release itself with their libraries inside and published with
+  it, checked against the release's checksums, so nothing is compiled on your computer and no command is needed — on
+  the server in Docker as on the desktop. Settings › General › Purrsuit shows whether it is ready, the quality, and a
+  button to try again.
 - **Your knowledge**: what you established in a lesson is kept — short statements and the reasoning that joins them —
   as plain files (`learn/ideas.jsonl`, `learn/links.jsonl` in Mona's data folder). Later lessons are told what you
   already know and build on it. The *Your knowledge* page shows them as a graph and a list; correct or forget one.
@@ -28,8 +32,10 @@ supported by this release (README).
 - **Practise**: a session of problems on what a lesson established, a little harder after each success.
 - Lessons are chats in learn mode, so they sync, run on the server, use your agents and research sources, and are found
   by the chat search; they are listed on Purrsuit's page rather than among the sidebar's chats.
-- Docker: the image now has Manim (`/opt/mona-manim`) and `dvisvgm` for formulas in animations. This needs the image to
-  be built once more: `install.sh --docker` (the *Update* button alone keeps the old image; curves work either way).
+- Docker: the *Update* button is enough. A later image rebuild also adds `dvisvgm`, which typesets formulas inside
+  animation videos with LaTeX; until then those formulas are drawn as text (formulas in the lesson and on the curves
+  are typeset either way).
+- Release: a new job builds pycairo and manimpango for Python 3.10 to 3.14 (Linux, x86-64) and ships them.
 - Engine: `agent_hub/learn/` (blocks, tutor, record, anim, service); routes under `/api/v1/learn` (docs/API.md).
 - Tests: `tests/test_purrsuit_028.py`.
 

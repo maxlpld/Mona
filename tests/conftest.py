@@ -11,6 +11,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 os.environ['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
 # tests never send the automatic usage refresh request with a real Claude Code (tests call it explicitly)
 os.environ['AGENT_HUB_NO_AUTO_REFRESH'] = '1'
+# 0.28: tests never install Manim by themselves (a test calls the install explicitly)
+os.environ['MONA_NO_MANIM_INSTALL'] = '1'
 
 
 @pytest.fixture(autouse=True)

@@ -366,8 +366,8 @@ export class SettingsView {
       const inst = st.install || {};
       put(status, h('div', { class: 'grow' }, st.available ? 'Manim is ready' : 'Manim is not installed',
         h('small', {}, st.available ? (st.latex ? 'Formulas in animations: LaTeX is installed.' : 'Formulas in animations are written as text: LaTeX (with dvisvgm) is not installed.')
-          : inst.error || inst.log || 'Curves with sliders work without it; animations need it.')),
-      st.available ? null : button(inst.running ? 'Installing…' : 'Install Manim', { icon: 'download', kind: 'small', disabled: !!inst.running, onclick: async () => {
+          : inst.error || inst.log || 'Mona installs it by herself in her own folder after an update (nothing to run). Curves with sliders work without it.')),
+      st.available ? null : button(inst.running ? 'Installing…' : inst.error ? 'Try again' : 'Install Manim now', { icon: 'download', kind: 'small', disabled: !!inst.running, onclick: async () => {
         try { await api.post('/api/v1/learn/manim/install'); } catch (e) { toast(e.message, 'error'); } show(); } }));
       if (inst.running) setTimeout(() => { if (status.isConnected) show(); }, 4000);
     };

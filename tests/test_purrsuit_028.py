@@ -333,3 +333,47 @@ def test_the_lesson_fits_a_phone(page, tutor_api):  # noqa: F811
     assert width <= 390
     assert page.evaluate('document.scrollingElement.scrollWidth') <= 391
     assert not page.errors, page.errors
+
+
+def test_manim_is_installed_by_itself_from_the_release_parts(tmp_path, monkeypatch):
+    """After an Update, Mona gets the release's ready-made pycairo and manimpango for her Python (checked against
+    SHA256SUMS.txt) so that nothing is compiled and nothing has to be run by hand."""
+    import hashlib
+    import platform
+    tag = f'cp{sys.version_info.major}{sys.version_info.minor}'
+    m = platform.machine()
+    files = {f'pycairo-1.29.2-{tag}-{tag}-manylinux_2_35_{m}.whl': b'cairo', f'manimpango-0.7.1-{tag}-{tag}-manylinux_2_35_{m}.whl': b'pango',
+             f'pycairo-1.29.2-cp39-cp39-manylinux_2_35_{m}.whl': b'other', 'agent_hub-0.28.0-py3-none-any.whl': b'mona'}
+    sums = ''.join(f'{hashlib.sha256(v).hexdigest()}  {k}\n' for k, v in files.items())
+    served = dict(files, **{'SHA256SUMS.txt': sums.encode()})
+    from agent_hub import updates
+    monkeypatch.setattr(updates, '_get', lambda url, timeout=20.0: served[url.rsplit('/', 1)[-1]])
+    a = anim.Animator(tmp_path, lambda *a, **k: None)
+    got = sorted(p.name for p in a.ready_made(tmp_path / 'w', 'https://example.invalid/'))
+    assert got == sorted(n for n in files if f'-{tag}-' in n and n[:3] in ('pyc', 'man'))
+    served[got[0]] = b'tampered'
+    with pytest.raises(RuntimeError, match='checksum'):
+        a.ready_made(tmp_path / 'w2', 'https://example.invalid/')
+    # once per version: an engine start does not try again after a failed try (Settings can)
+    from agent_hub import __version__
+    monkeypatch.delenv('MONA_NO_MANIM_INSTALL', raising=False)
+    (tmp_path / 'learn').mkdir(exist_ok=True)
+    (tmp_path / 'learn' / 'manim-install.json').write_text(json.dumps({'version': __version__, 'ok': False}))
+    monkeypatch.setattr(anim.Animator, 'python', lambda self, fresh=False: '')
+    tried = []
+    monkeypatch.setattr(anim.Animator, 'install', lambda self, auto=False: tried.append(auto))
+    a.auto_install(delay=0)
+    time.sleep(0.3)
+    assert tried == []
+    (tmp_path / 'learn' / 'manim-install.json').unlink()
+    a.auto_install(delay=0)
+    end = time.time() + 5
+    while not tried and time.time() < end:
+        time.sleep(0.05)
+    assert tried == [True]
+
+
+def test_the_release_builds_manims_parts_and_ships_them():
+    text = (ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf8')
+    assert 'manim-wheels:' in text and 'auditwheel repair' in text and "needs: [decide, manim-wheels]" in text
+    assert 'cp manim-wheels/*.whl dist/' in text and 'privacy_scan.py dist/agent_hub-*.whl' in text

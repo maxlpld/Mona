@@ -24,6 +24,7 @@ class Purrsuit:
         self.record = Record(Path(engine.root))
         self.anim = Animator(Path(engine.root), engine.events.publish, lambda: engine.conf)
         self.fixes: dict[str, int] = {}               # chat → corrections asked since the learner's last message
+        self.anim.auto_install()                      # Manim, by itself, once per version when it is missing
 
     # ---------------------------------------------------------------- sessions
     @staticmethod

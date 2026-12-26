@@ -56,9 +56,40 @@ jobs:
             else go=true; fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "ref=$ref" >> "$GITHUB_OUTPUT"; echo "go=$go" >> "$GITHUB_OUTPUT"
-  release:
+  # 0.28: Purrsuit's animations need Manim, whose two compiled parts (pycairo, manimpango) have no ready-made Linux
+  # wheels on PyPI. They are built here, their libraries bundled in (auditwheel), and published with the release, so
+  # Mona installs Manim by herself after an Update: no compiler, no system package, no command. A Python version that
+  # fails to build is left out (that Python then falls back to compiling, which says what is missing).
+  manim-wheels:
     needs: decide
     if: needs.decide.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - name: Build pycairo and manimpango with their libraries inside
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpango1.0-dev libcairo2-dev pkg-config patchelf
+          python -m pip install --upgrade pip auditwheel
+          python -m pip wheel --no-deps --no-binary pycairo,manimpango -w raw "pycairo==1.29.2" "manimpango==0.7.1"
+          for w in raw/*.whl; do auditwheel repair -w wheels "$w"; done
+          python -m pip install --only-binary pycairo,manimpango --find-links wheels manim
+          python -c "import manim, manimpango, cairo; print('manim', manim.__version__)"
+          ls -l wheels
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manim-wheels-${{ matrix.python }}
+          path: wheels/*.whl
+  release:
+    needs: [decide, manim-wheels]
+    if: always() && needs.decide.outputs.go == 'true'
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.decide.outputs.tag }}
@@ -84,14 +115,21 @@ jobs:
           python tools/fetch_fonts.py           # 0.23.2: the document fonts that come with Mona (in the wheel)
           python tools/privacy_scan.py
           python -m pytest -q -rfEs
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: manim-wheels-*
+          merge-multiple: true
+          path: manim-wheels
       - name: Build
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           rm -rf dist
+          mkdir -p dist && cp manim-wheels/*.whl dist/ 2>/dev/null || echo "note: no Manim wheels (Mona will compile Manim where she can)"
           python tools/build_web.py
           python tools/build_dist.py
-          python tools/privacy_scan.py dist/*.whl
+          python tools/privacy_scan.py dist/agent_hub-*.whl
       - name: Notes from the changelog
         env:
           GH_TOKEN: ${{ github.token }}
