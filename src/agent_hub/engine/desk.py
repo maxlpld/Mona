@@ -169,7 +169,7 @@ class Desk:
                '- **3D printers**: `printers_list` (status, loaded filaments), `printer_camera`, `printer_control`, `slice`, `print_start`. Starting or stopping a print shows the user a card to confirm; '
                'call the tool directly when they ask for it, the card is the question. Say time, weight and colours after slicing.',
                '- **Astrophotos** (sky pictures: stacked TIFF or FITS from a telescope): `astro_list`, `astro_look` (the picture now, its settings and its numbers), `astro_edit` (change the '
-               'settings: background gradient, colour calibration, stretch, noise, stars, sharpening, colour, curves, framing), `astro_import` (a picture file). The picture itself is never changed and the user can '
+               'settings: background gradient, colour calibration, stretch, noise, stars, sharpening, colour, curves, framing), `astro_import` (a picture file), `astro_stack` (a video of a planet, the Moon or the Sun, tracked or not, or a folder of them → one sharp picture). The picture itself is never changed and the user can '
                'undo each edit. When asked to treat a picture, look first, change a few settings, look at the result and correct it; say in a sentence what you did.']
         tabs = d.get('tabs') or []
         if tabs:
@@ -576,6 +576,28 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
             note = 'Changed (the user can undo it).' if r.get('changed') else 'Nothing changed: these were already the settings.'
         self._show(chat, 'astro', pid, pid)
         return self._astro_seen(pid, note)
+
+    def do_astro_stack(self, chat, a):
+        from .. import policy
+        p = Path(str(a.get('path') or '')).expanduser()
+        if not p.is_absolute():
+            raise DeskError('give the full path of the video, or of a folder of videos')
+        p = p.resolve()
+        if not policy.inside(str(p), self._roots(chat) + [Path(self.engine.root) / 'files']) or not p.exists():
+            raise DeskError('this video cannot be read from here')
+        opts = {k: a[k] for k in ('keep', 'local', 'box', 'local_weights', 'weight_power', 'rgb_align', 'threshold', 'margin', 'max_frames', 'step', 'debayer', 'sharpen') if k in a}
+        lib = self._astro()
+        job = lib.stack([str(p)], opts, bool(a.get('together')), str(a.get('title') or ''))
+        done = lib.job_wait(job['id'])
+        if done.get('state') != 'done':
+            raise DeskError(done.get('error') or f"the stacking {done.get('state', 'stopped')}")
+        out = []
+        for pid in done['pictures']:
+            self._show(chat, 'astro', pid, pid)
+            rep = json.loads((lib.folder(pid) / 'stack_report.json').read_text(encoding='utf8'))
+            out.append(text({k: rep.get(k) for k in ('name', 'frames_read', 'planet_found', 'cut_by_the_edge', 'usable', 'stacked', 'radius_px', 'drift_px',
+                                                     'alignment_boxes', 'local_moves_px', 'colour_shift_px', 'seconds')} | {'picture': pid}))
+        return out + self._astro_seen(done['pictures'][-1], 'Stacked and shown beside the chat; its Detail step sharpens it (change l1 … l5).')
 
     def do_astro_import(self, chat, a):
         from .. import policy

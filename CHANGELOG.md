@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.30.0 — Planetary stacking: from a video of a planet to one sharp picture
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **Stack a planet video** (asked for), on the Astrophoto page: a video of a planet, the Moon or the Sun becomes one
+  sharp picture, **whether the telescope tracked or not**. The planet may wander, jump or cross the whole frame.
+- How it works:
+  1. Mona finds the planet in every frame: the largest bright object, not a moon or a hot pixel. Frames where the
+     edge cuts it are left out.
+  2. She ranks the frames by sharpness and keeps the best ones (you choose how many).
+  3. She makes a reference from the very best frames, then aligns every frame on it, first as a whole and then
+     **piece by piece** on a grid of small boxes, which undoes the wobble of the air.
+  4. Each part of the picture takes most from the frames that were sharpest **there**.
+  5. Red and blue are aligned on green, which fixes the colour fringes of a planet low in the sky.
+- **Settings you can play with**: share of sharpest frames kept, alignment box size, how much the sharpest frames
+  win, multi-point alignment on or off, local weighting, colour alignment. Under *More settings*: the edge of the
+  planet, the space around it, how many frames to read, one frame out of N, and a colour sensor's raw pattern.
+- **Videos**: SER (8- or 16-bit, colour, raw colour sensor), AVI, MP4, MOV, MKV and more, or a folder of pictures.
+  Send videos from this device (in parts, so big files work from the phone too) or pick **a folder on the server**:
+  each video gives its own picture, or all of them one picture together.
+- It runs in the background, one stacking at a time, with its progress and a Stop button. When it is done, a notice
+  opens the picture. It joins Astrophoto with a note (frames kept, frames cut by the edge, planet size) and its full
+  report (`stack_report.json`).
+- **Detail** (new step in the editor, for planets, the Moon and the Sun): sharpening by size, from the finest detail
+  (1 px) to the coarsest (16 px), and the noise of the finest layer. A new stack starts with Detail already on, so you
+  only adjust the sliders. Like every step, it never changes the stack itself.
+- **On the command line**: `mona-stack jupiter.ser`, or a folder, with the same settings (`--keep`, `--box`,
+  `--no-local`, `--together`, `--sharpen` …). It writes the 16-bit stack, a sharpened PNG and the report.
+- **Mona's tool** `astro_stack`: "stack the videos of last night in ~/Videos/Jupiter". She stacks them, shows the
+  picture beside the chat and says what she found.
+- In normal view a small picture (a planet) now fills the stage.
+- Fix: a message already sent could come back in the message box when the page was reloaded right after sending.
+  An open chat's draft now comes back once the chat is loaded, and never when it is the message sent last.
+- Engine: `agent_hub/astro/planetary.py` (numpy; ffmpeg reads videos other than SER), routes `/api/v1/astro/stack`,
+  `/jobs`, `/videos` (docs/API.md).
+- Tests: `tests/test_planetary_030.py` (a made-up planet crossing an untracked field, with seeing),
+  `tests/test_planetary_ui_030.py`.
+
 ## 0.29.0 — Astrophoto: your sky pictures, from the telescope to the finished image
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

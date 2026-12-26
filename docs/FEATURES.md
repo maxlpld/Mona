@@ -364,3 +364,16 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Beside a chat (+ › Sky picture, or Ask Mona on the page): the editor follows what Mona changes, with Undo in the notice | ✓ | ✓ | — | desk tab kind `astro` |
 | Mona's tools: `astro_list`, `astro_look` (settings, numbers, picture, or a 1:1 part), `astro_edit` (partial changes, automatic start, undo), `astro_import` | ✓ | n/a | — | `mona-desk` tool server |
 | Rename, note (telescope, date, sky …), duplicate, delete (to the folder's trash) | ✓ | ✓ | — | |
+
+## 0.30: planetary stacking
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Stack a planet video (Astrophoto): a video of a planet, the Moon or the Sun → one sharp picture, tracked or not (the planet may cross the whole frame) | ✓ | ✓ | — | `agent_hub/astro/planetary.py` (numpy; videos through ffmpeg) |
+| The planet found in every frame (not a moon, not a hot pixel); frames where the edge cuts it are left out | ✓ | n/a | — | |
+| Frames ranked by sharpness; the sharpest kept (%); reference from the very best; whole-frame then multi-point alignment (boxes on the planet); each part weighted by its local sharpness; red and blue aligned on green | ✓ | ✓ | — | every setting in the dialog |
+| Sources: SER (8/16-bit, colour, raw colour sensor), AVI, MP4, MOV, MKV …, a folder of pictures; videos from the device (sent in parts) or a folder on the server (each video on its own, or all together) | ✓ | ✓ | — | |
+| Background jobs, one at a time, with progress and Stop; the result joins Astrophoto with its report and a note | ✓ | ✓ | — | |
+| Detail step in the editor: sharpening by size (wavelet layers of 1–16 px) and noise in the finest layer, set on a new stack | ✓ | ✓ | — | |
+| `mona-stack` on the command line (same options, sharpened PNG, report) | ✓ | n/a | — | |
+| Mona's tool `astro_stack` | ✓ | n/a | — | |

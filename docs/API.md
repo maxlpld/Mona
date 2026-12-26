@@ -543,7 +543,9 @@ A picture is a folder in `<default folder>/Astrophoto/<id>/`: the file as it was
 `astro.json` (`title`, `recipe`, `history`, `redo`, `rev`, `note`). The recipe has one entry per step, applied in this
 order: `frame`, `background`, `calibrate`, `stretch`, `noise`, `stars`, `sharpen`, `colour`, `curves`
 (`agent_hub/astro/process.py`: `DEFAULTS`, `LIMITS`). Previews and the working copy are in `<data>/cache/astro`.
-Events: `astro.list` (added, renamed, deleted), `astro.changed` (`image`, `rev`, `by`: you | mona, `client`).
+Events: `astro.list` (added, renamed, deleted), `astro.changed` (`image`, `rev`, `by`: you | mona, `client`), `astro.job` (`job`:
+a stacking's progress, 0.30). Stacking options: `agent_hub/astro/planetary.py` (`Options`); also on the command line,
+`mona-stack --help`.
 
 | Method | Path | |
 |---|---|---|
@@ -557,6 +559,10 @@ Events: `astro.list` (added, renamed, deleted), `astro.changed` (`image`, `rev`,
 | DELETE | `/api/v1/astro/{id}` | to `.trash` in the Astrophoto folder |
 | GET | `/api/v1/astro/{id}/preview` · `/thumb` · `/before` (`?crop=0`: not cropped) | JPEG |
 | GET | `/api/v1/astro/{id}/region` | `?box=x0,y0,x1,y1`: a part at full size (fractions of the framed picture), JPEG |
+| GET | `/api/v1/astro/videos` | `?path=` a folder on the engine computer → `{path, videos: [{name, path, size}], pictures}` (devices that may use the Code page) |
+| POST | `/api/v1/astro/stack` | `{paths?: [video, SER or folder on the engine computer], uploads?: [{upload, name}], options?, together?, title?}` → the job; one runs at a time |
+| GET | `/api/v1/astro/jobs` | `{jobs: [{id, state: queued, running, done, failed, cancelled, stage, done, total, names, current, pictures, error, options}]}` |
+| DELETE | `/api/v1/astro/jobs/{id}` | stop a stacking |
 | GET | `/api/v1/astro/{id}/export` | `?format=` `tif16`, `tif32`, `png16`, `png`, `jpg`, `fits`: the full picture with its settings |
 
 ## Purrview (0.9)

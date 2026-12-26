@@ -2542,6 +2542,7 @@ html.frameless body { border-radius: 0; }
 .astro-view { position: relative; flex: 1 1 55%; min-height: 220px; display: flex; flex-direction: column; background: #0b0b0c; color: #ddd; }
 .astro-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; touch-action: none; }
 .astro-img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.astro-canvas:not(.zoomed) .astro-img { width: 100%; height: 100%; }      /* 0.30: a small planet fills the stage too */
 .astro-canvas.zoomed { cursor: grab; display: block; }
 .astro-canvas.zoomed:active { cursor: grabbing; }
 .astro-canvas.zoomed .astro-img, .astro-loupe { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; image-rendering: auto; }
@@ -2595,3 +2596,18 @@ html.frameless body { border-radius: 0; }
 @container (max-width: 430px) { .astro-hist { width: 110px; } }
 @media (pointer: coarse) { .astro-handle { width: 26px; height: 26px; } .astro-handle.nw, .astro-handle.sw { left: -13px; } .astro-handle.ne, .astro-handle.se { right: -13px; }
   .astro-handle.nw, .astro-handle.ne { top: -13px; } .astro-handle.sw, .astro-handle.se { bottom: -13px; } }
+
+/* 0.30: stacking a planet video */
+.astro-stack { display: flex; flex-direction: column; gap: 10px; min-width: min(520px, 86vw); }
+.astro-stack-list { display: flex; flex-direction: column; gap: 4px; }
+.astro-stack-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; }
+.astro-stack-item .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.astro-stack-opts .param { padding-left: 0; }
+.astro-stack-opts .param-group .param { padding-left: 19px; }
+.astro-stack-pick { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
+.astro-stack-pick label { cursor: pointer; }
+.astro-jobs { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; } .astro-jobs:empty { display: none; }
+.astro-job { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--surface); }
+.astro-job.failed { border-color: var(--error); }
+.astro-job-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.astro-job-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

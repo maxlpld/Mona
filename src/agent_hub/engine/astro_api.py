@@ -55,6 +55,11 @@ class AstroRoutes:
         r = lambda m, path, fn: r_(m, '/api/v1/astro' + path, _plain(fn))      # noqa: E731
         pid = lambda q: self._astro_id(q)                 # noqa: E731
         r('GET', '', lambda q: {'pictures': L().list(), 'root': str(L().root())})
+        # 0.30: planet videos stacked into a picture (paths on this computer: devices that may use the Code page)
+        r('GET', '/videos', lambda q: self._c(q) or L().videos(q.q('path')))
+        r('POST', '/stack', self.astro_stack)
+        r('GET', '/jobs', lambda q: {'jobs': L().job_list()})
+        r('DELETE', '/jobs/{id}', lambda q: L().job_cancel(q.params['id']))
         r('POST', '/upload', lambda q: L().upload(q.q('upload'), int(q.q('offset') or 0), _raw(q)))
         r('POST', '/import', lambda q: L().finish(str(q.get('upload') or ''), str(q.get('name') or ''), str(q.get('title') or '')))
         r('GET', '/{id}', lambda q: L().state(pid(q)))
@@ -86,6 +91,13 @@ class AstroRoutes:
         if q.get('title'):
             return lib.rename(p, str(q.get('title')))
         return lib.public(p)
+
+    def astro_stack(self, q):
+        paths = [str(p) for p in (q.get('paths') or []) if str(p).strip()]
+        if paths:
+            self._c(q)
+        return library(self.engine).stack(paths, q.get('options') or {}, bool(q.get('together')), str(q.get('title') or ''),
+                                          q.get('uploads') or [])
 
     def astro_export(self, q):
         data, _name, mime = library(self.engine).export(self._astro_id(q), q.q('format') or 'tif16')

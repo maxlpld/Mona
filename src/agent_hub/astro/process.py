@@ -9,6 +9,7 @@ A picture's settings are a *recipe*: one entry per step, always applied in this 
     noise      reduce noise in brightness and in colour
     stars      make the stars smaller
     sharpen    bring out fine detail in the bright parts
+    detail     detail by size (wavelet layers of 1, 2, 4, 8, 16 pixels): planets, the Moon, the Sun (0.30)
     colour     saturation, vibrance, hue, temperature, tint, green removal
     curves     black and white points, brightness, contrast, shadows, highlights, a curve per channel
 
@@ -24,7 +25,7 @@ import math
 import numpy as np
 
 F32 = np.float32
-ORDER = ('frame', 'background', 'calibrate', 'stretch', 'noise', 'stars', 'sharpen', 'colour', 'curves')
+ORDER = ('frame', 'background', 'calibrate', 'stretch', 'noise', 'stars', 'sharpen', 'detail', 'colour', 'curves')
 
 DEFAULTS = {
     'frame': {'on': True, 'rotate': 0, 'flip_h': False, 'flip_v': False, 'crop': [0.0, 0.0, 1.0, 1.0]},
@@ -34,6 +35,7 @@ DEFAULTS = {
     'noise': {'on': False, 'strength': 0.5, 'colour': 0.5},
     'stars': {'on': False, 'amount': 0.5, 'size': 2},
     'sharpen': {'on': False, 'amount': 0.6, 'radius': 2.0},
+    'detail': {'on': False, 'l1': 1.0, 'l2': 1.0, 'l3': 1.0, 'l4': 1.0, 'l5': 1.0, 'noise': 0.0},
     'colour': {'on': False, 'saturation': 1.0, 'vibrance': 0.0, 'hue': 0.0, 'temperature': 0.0, 'tint': 0.0, 'green': 0.0},
     'curves': {'on': False, 'black': 0.0, 'white': 1.0, 'brightness': 0.0, 'contrast': 0.0, 'shadows': 0.0, 'highlights': 0.0,
                'points': {'all': [[0, 0], [1, 1]], 'r': [[0, 0], [1, 1]], 'g': [[0, 0], [1, 1]], 'b': [[0, 0], [1, 1]]}},
@@ -45,6 +47,8 @@ LIMITS = {                                   # number → (low, high)
     ('noise', 'strength'): (0.0, 1.0), ('noise', 'colour'): (0.0, 1.0),
     ('stars', 'amount'): (0.0, 1.0), ('stars', 'size'): (1, 6),
     ('sharpen', 'amount'): (0.0, 3.0), ('sharpen', 'radius'): (0.5, 12.0),
+    ('detail', 'l1'): (0.0, 5.0), ('detail', 'l2'): (0.0, 5.0), ('detail', 'l3'): (0.0, 5.0), ('detail', 'l4'): (0.0, 5.0), ('detail', 'l5'): (0.0, 5.0),
+    ('detail', 'noise'): (0.0, 1.0),
     ('colour', 'saturation'): (0.0, 3.0), ('colour', 'vibrance'): (-1.0, 1.0), ('colour', 'hue'): (-180.0, 180.0), ('colour', 'temperature'): (-1.0, 1.0),
     ('colour', 'tint'): (-1.0, 1.0), ('colour', 'green'): (0.0, 1.0),
     ('curves', 'black'): (0.0, 0.6), ('curves', 'white'): (0.4, 1.0), ('curves', 'brightness'): (-1.0, 1.0), ('curves', 'contrast'): (-1.0, 1.0),
@@ -434,6 +438,22 @@ def sharpen(a, p, ctx, st):
     return np.clip(a + d, 0, 1).astype(F32)
 
 
+def detail(a, p, ctx, st):
+    """Each layer's detail times its gain (1 = unchanged); the finest layer's noise taken out first."""
+    gains = [float(p[f'l{j}']) for j in range(1, 6)]
+    if all(abs(g - 1) < 1e-6 for g in gains) and not p['noise']:
+        return a
+    layers, rest = wavelets(a, 5)
+    out = rest
+    for j, (g, w) in enumerate(zip(gains, layers)):
+        if j == 0 and p['noise'] > 0:
+            sigma = mad(_sample(w, 300_000), 0.0) / 0.6745
+            t = F32(3.0 * float(p['noise']) * sigma)
+            w = np.sign(w) * np.maximum(np.abs(w) - t, 0)
+        out = out + F32(g) * w
+    return np.clip(out, 0, 1).astype(F32)
+
+
 def colour(a, p, ctx, st):
     x = a.copy()
     t, tint = float(p['temperature']), float(p['tint'])
@@ -524,7 +544,7 @@ def fit_sky(a, p, ctx):
 
 
 FIT = {'background': fit_background, 'calibrate': fit_calibrate, 'stretch': fit_stretch, 'sharpen': fit_sky, 'colour': fit_sky}
-STEP = {'background': background, 'calibrate': calibrate, 'stretch': stretch, 'noise': noise, 'stars': stars, 'sharpen': sharpen,
+STEP = {'background': background, 'calibrate': calibrate, 'stretch': stretch, 'noise': noise, 'stars': stars, 'sharpen': sharpen, 'detail': detail,
         'colour': colour, 'curves': curves}
 
 

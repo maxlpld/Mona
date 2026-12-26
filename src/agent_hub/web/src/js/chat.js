@@ -51,20 +51,24 @@ export class ChatView {
     this.deskBelow = h('aside', { class: 'desk-below', hidden: true, 'aria-label': 'Terminals' });
     container.append(h('div', { class: 'chat-split' }, h('div', { class: 'chat-column' }, this.chatEl, this.deskBelow), this.deskSide, this.previewEl));
     if (this.hooks.desk) this.desk = new Desk(this.state, this, this.deskSide, this.deskBelow, { changed: () => this.renderHeader() });
-    this.restoreDraft();                   // 0.27: what was typed here comes back after another page
+    // 0.30: an open chat's draft comes back once the chat is loaded (below), so a text already sent is never shown again;
+    // until then the box is empty — whatever the browser put back in it
+    if (chatId) { if (!this.typed) { this.input.value = ''; this.autosize(); } } else { this.ownDraft(); this.restoreDraft(); }
     if (!chatId) { this.renderEmpty(); this.syncComposer(); return; }
     let chat;
     let seen;
     try {
       [chat, seen] = await steadyChat(this.state, chatId);
     } catch (err) {
-      if (this.chatId === chatId) this.renderEmpty(err.message);
+      if (this.chatId === chatId) { this.renderEmpty(err.message); this.ownDraft(); this.restoreDraft(); }
       return;
     }
     if (this.chatId !== chatId || this.container !== container) return;      // another chat was opened meanwhile
     this.chat = chat;
     keepRun(this.state, chatId, this.chat.run, seen);
     if (this.desk) this.desk.set(chat.desk);
+    this.dropSentDraft();                  // 0.30: the draft is the message sent last: it was sent
+    this.ownDraft();
     this.restoreDraft();                   // a draft saved while this chat was loading
     this.renderAll();
     if (!this.hooks.noAutoFocus) this.input.focus();     // 0.13: on the Code page the editor keeps the focus
@@ -742,9 +746,12 @@ export class ChatView {
 
   // ------------------------------------------------------------ composer
   buildComposer() {
-    this.input = h('textarea', { rows: 1, placeholder: 'Message Mona', 'aria-label': 'Message' });
-    this.input.addEventListener('input', () => { this.autosize(); this.saveDraft(); });
+    // 0.30: autocomplete off — the browser must not put a message already sent back in the box after a reload (its own
+    // form restoring, which depended on how fast the page loaded); the drafts are Mona's (saveDraft)
+    this.input = h('textarea', { rows: 1, placeholder: 'Message Mona', 'aria-label': 'Message', autocomplete: 'off' });
+    this.input.addEventListener('input', () => { this.typed = true; this.autosize(); this.saveDraft(); });
     this.input.addEventListener('keydown', (e) => this.composerKeys(e));
+    this.typed = false;                    // 0.30: until something is typed here, the box shows the saved draft (ownDraft)
     this.input.addEventListener('paste', (e) => this.pasteFiles(e));
     this.attachEl = h('div', { class: 'attachments' });
     // 0.24: the model (and its version), the effort and the agents — chosen by the user, never by Mona
@@ -1006,7 +1013,7 @@ export class ChatView {
     if (e.key === 'ArrowUp' && !this.input.value) { e.preventDefault(); this.editLast(); }
   }
 
-  prefill(text, send) { this.input.value = text; this.autosize(); this.saveDraft(); if (send) this.send(); else this.input.focus(); }
+  prefill(text, send) { this.typed = true; this.input.value = text; this.autosize(); this.saveDraft(); if (send) this.send(); else this.input.focus(); }
 
   // 0.27: the text typed in a message box stays when you go to another page or chat and come back (on this device)
   draftKey() { return 'mona-draft:' + (this.starter !== undefined ? 'project:' + this.starter + ':' : '') + (this.chatId || 'new'); }
@@ -1026,6 +1033,21 @@ export class ChatView {
     if (v && !this.input.value) { this.input.value = v; this.autosize(); }
     const files = (ChatView.files || {})[this.draftKey()];
     if (files && !this.attachments.length) { this.attachments = files.slice(); this.renderAttachments(); }
+  }
+
+  dropSentDraft() {
+    let v = '';
+    try { v = localStorage.getItem(this.draftKey()) || ''; } catch {}
+    const mine = ((this.chat && this.chat.messages) || []).filter((m) => m.role === 'user');
+    const last = mine.length ? String(mine[mine.length - 1].content || '').trim() : '';
+    if (v && last && v.trim() === last) { this.clearDraft(); if (!this.typed) { this.input.value = ''; this.autosize(); } }
+  }
+
+  ownDraft() {
+    if (this.typed || !this.input || !this.input.isConnected) return;
+    let v = '';
+    try { v = localStorage.getItem(this.draftKey()) || ''; } catch {}
+    if (this.input.value !== v) { this.input.value = v; this.autosize(); }
   }
 
   clearDraft() {

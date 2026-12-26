@@ -4,7 +4,7 @@
 // do it too (Ask Mona): she looks at the picture, changes the settings, looks again. Used on its page and beside a chat.
 import { api } from './api.js';
 import { h, icon, button, toast, notice, menu, put, confirmDialog, promptDialog, dialog } from './ui.js';
-import { Home, byChanged, byName, imageThumb } from './home.js';
+import { Home, byChanged, byName, imageThumb, chooseFolder } from './home.js';
 import { pickFiles } from './latex.js';
 import { saveAs } from './save.js';
 
@@ -32,6 +32,9 @@ const STEPS = [
     params: [['amount', 'Reduction', 0, 1, 0.01, 'pct'], ['size', 'Size (px)', 1, 6, 1, 'int']] },
   { key: 'sharpen', title: 'Sharpen', icon: 'zoom-in', tip: 'Brings out fine detail in the bright parts only',
     params: [['amount', 'Amount', 0, 3, 0.01], ['radius', 'Radius (px)', 0.5, 12, 0.1]] },
+  { key: 'detail', title: 'Detail', icon: 'zoom-in', tip: 'Sharpens by size, like for planets: 1 px is the finest, 16 px the coarsest',
+    params: [['l1', 'Finest (1 px)', 0, 5, 0.01], ['l2', '2 px', 0, 5, 0.01], ['l3', '4 px', 0, 5, 0.01], ['l4', '8 px', 0, 5, 0.01], ['l5', '16 px', 0, 5, 0.01],
+      ['noise', 'Noise in the finest', 0, 1, 0.01, 'pct']] },
   { key: 'colour', title: 'Colour', icon: 'image', tip: 'The sky stays grey: only the object gets more colour',
     params: [['saturation', 'Saturation', 0, 3, 0.01], ['vibrance', 'Vibrance', -1, 1, 0.01], ['hue', 'Hue', -180, 180, 1, 'deg'], ['temperature', 'Temperature', -1, 1, 0.01],
       ['tint', 'Tint', -1, 1, 0.01], ['green', 'Remove green', 0, 1, 0.01, 'pct']] },
@@ -43,24 +46,116 @@ const fmt = (v, kind) => (kind === 'pct' ? Math.round(v * 100) + ' %' : kind ===
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------------------------------------------------------------- importing (big files in parts: phones too)
+// ---------------------------------------------------------------- sending files (big files in parts: phones too)
+async function sendFile(f, verb = 'Importing') {
+  const t = notice(`${verb} ${f.name}…`, { iconName: 'upload', seconds: 3600 });
+  try {
+    let token = '';
+    for (let off = 0; off < f.size; off += CHUNK) {
+      const r = await api.request('POST', `${B}/upload?` + new URLSearchParams({ upload: token, offset: String(off) }), f.slice(off, off + CHUNK));
+      token = r.upload;
+      if (t && t.querySelector) { const s = t.querySelector('.notice-text'); if (s) s.textContent = `${verb} ${f.name}… ${Math.round(100 * Math.min(f.size, off + CHUNK) / f.size)} %`; }
+    }
+    return token;
+  } finally { if (t && t.remove) t.remove(); }
+}
+
 export async function importPictures(files) {
   const done = [];
   for (const f of files) {
-    if (!/\.(tiff?|fits?|fts|png|jpe?g)$/i.test(f.name)) { toast(`${f.name}: a TIFF, FITS, PNG or JPEG picture`, 'error'); continue; }
-    const t = notice(`Importing ${f.name}…`, { iconName: 'upload', seconds: 600 });
-    try {
-      let token = '';
-      for (let off = 0; off < f.size; off += CHUNK) {
-        const r = await api.request('POST', `${B}/upload?` + new URLSearchParams({ upload: token, offset: String(off) }), f.slice(off, off + CHUNK));
-        token = r.upload;
-        if (t && t.querySelector) { const s = t.querySelector('.notice-text'); if (s) s.textContent = `Importing ${f.name}… ${Math.round(100 * Math.min(f.size, off + CHUNK) / f.size)} %`; }
-      }
-      done.push(await api.post(`${B}/import`, { upload: token, name: f.name }));
-    } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
-    if (t && t.remove) t.remove();
+    if (!/\.(tiff?|fits?|fts|png|jpe?g)$/i.test(f.name)) { toast(`${f.name}: a TIFF, FITS, PNG or JPEG picture (a video: Stack a planet video)`, 'error'); continue; }
+    try { done.push(await api.post(`${B}/import`, { upload: await sendFile(f), name: f.name })); } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
   }
   return done;
+}
+
+// ---------------------------------------------------------------- 0.30: stacking a planet video
+const VIDEO = '.ser,.avi,.mp4,.mov,.mkv,.m4v,.webm,.mpg,.mpeg,.wmv';
+const STACK_OPTS = [   // [key, label, min, max, step, kind, hint]
+  ['keep', 'Sharpest frames kept', 1, 100, 1, 'pctint', 'Fewer is sharper but noisier: 10–30 % is usual, 5 % for long videos in good seeing'],
+  ['box', 'Alignment box (px, 0 = automatic)', 0, 128, 2, 'int', 'Smaller boxes follow the wobble of the air more closely, larger ones are steadier'],
+  ['weight_power', 'How much the sharpest win', 0, 4, 0.1, '', 'Each part of the picture takes more from the frames that are sharp there'],
+];
+const ADVANCED = [
+  ['threshold', 'Edge of the planet', 0.05, 0.9, 0.01, 'pct', 'Raise it if a bright sky or a moon is taken for the planet'],
+  ['margin', 'Space around the planet', 1.1, 3, 0.05, '', 'Times its diameter'],
+  ['max_frames', 'Read at most (frames, 0 = all)', 0, 20000, 100, 'int', ''],
+  ['step', 'Read one frame out of', 1, 10, 1, 'int', ''],
+];
+const STACK_DEFAULTS = { keep: 25, box: 0, weight_power: 1.5, threshold: 0.35, margin: 1.45, max_frames: 0, step: 1, local: true, local_weights: true, rgb_align: true, debayer: 'auto' };
+
+function slider(spec, values) {
+  const [key, label, min, max, step, kind, hint] = spec;
+  const show = (v) => (kind === 'pct' ? Math.round(v * 100) + ' %' : kind === 'pctint' ? v + ' %' : kind === 'int' ? String(Math.round(v)) : Number(v).toFixed(2));
+  const val = h('span', { class: 'astro-value' }, show(values[key]));
+  const r = h('input', { type: 'range', min, max, step, value: values[key], 'aria-label': label });
+  const at = () => r.style.setProperty('--at', `${(100 * (r.value - min)) / (max - min)}%`);
+  at();
+  r.addEventListener('input', () => { values[key] = Number(r.value); val.textContent = show(values[key]); at(); });
+  return h('div', { class: 'param', title: hint || '' }, h('span', { class: 'param-label' }, label), h('span'), val, r);
+}
+
+function switchRow(key, label, values, hint = '') {
+  return h('label', { class: 'param astro-bool', title: hint }, h('span', { class: 'param-label' }, label), h('span'),
+    h('span', { class: 'astro-switch' }, h('input', { type: 'checkbox', checked: !!values[key], onchange: (e) => { values[key] = e.target.checked; } }), h('span', { class: 'switch' })));
+}
+
+async function stackDialog() {
+  const values = Object.assign({}, STACK_DEFAULTS, JSON.parse(localStorage.getItem('mona-stack-options') || '{}'));
+  const chosen = { files: [], paths: [] };
+  const list = h('div', { class: 'astro-stack-list' });
+  const together = { together: false };
+  const togetherRow = h('div');
+  const showList = () => {
+    const items = [...chosen.files.map((f) => ({ name: f.name, size: f.size, drop: () => { chosen.files = chosen.files.filter((x) => x !== f); showList(); } })),
+      ...chosen.paths.map((p) => ({ name: p.name, size: p.size, note: 'on the server', drop: () => { chosen.paths = chosen.paths.filter((x) => x !== p); showList(); } }))];
+    put(list, items.length ? items.map((x) => h('div', { class: 'astro-stack-item' }, icon('file-image'), h('span', { class: 'title' }, x.name),
+      h('span', { class: 'muted small-text' }, (x.size ? (x.size / 1e6).toFixed(0) + ' MB' : '') + (x.note ? ' · ' + x.note : '')),
+      button('Remove', { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: x.drop }))) : h('p', { class: 'muted small-text' }, 'No video chosen yet.'));
+    put(togetherRow, items.length > 1 ? switchRow('together', 'Stack them all into one picture', together, 'Only if the planet barely turned between the videos; otherwise each video gives its own picture') : null);
+  };
+  showList();
+  const fromDevice = button('Videos from this device…', { icon: 'upload', kind: 'small', onclick: async () => { chosen.files.push(...(await pickFiles(VIDEO, true))); showList(); } });
+  const fromServer = button('A folder on the server…', { icon: 'folder-open', kind: 'small', onclick: async () => {
+    const folder = await chooseFolder('The folder with the videos');
+    if (!folder) return;
+    let r;
+    try { r = await api.get(`${B}/videos?path=` + encodeURIComponent(folder)); } catch (e) {
+      if (/\.(ser|avi|mp4|mov|mkv|m4v|webm|mpe?g|wmv)$/i.test(folder)) { chosen.paths.push({ name: folder.split('/').pop(), path: folder }); showList(); return; }
+      toast(e.message, 'error'); return;
+    }
+    if (!r.videos.length && r.pictures) { chosen.paths.push({ name: folder.split('/').pop() + ` (${r.pictures} pictures)`, path: r.path }); showList(); return; }
+    if (!r.videos.length) { toast('No video in this folder', 'error'); return; }
+    const picks = r.videos.map((v) => ({ v, on: true }));
+    const body = h('div', { class: 'astro-stack-pick' }, picks.map((p) => h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { p.on = e.target.checked; } }),
+      h('span', {}, p.v.name), h('span', { class: 'muted small-text' }, (p.v.size / 1e6).toFixed(0) + ' MB'))));
+    const ok = await dialog('Which videos?', body, [{ label: 'Cancel' }, { label: 'Add', kind: 'primary', value: () => 'ok' }]);
+    if (ok === 'ok') { chosen.paths.push(...picks.filter((p) => p.on).map((p) => p.v)); showList(); }
+  } });
+  const adv = h('details', { class: 'param-group' }, h('summary', {}, icon('chevron-down'), h('span', {}, 'More settings')),
+    ADVANCED.map((s) => slider(s, values)),
+    h('div', { class: 'param astro-choice' }, h('span', { class: 'param-label' }, 'Colour sensor saving raw frames'), h('span'),
+      h('select', { onchange: (e) => { values.debayer = e.target.value; } }, [['auto', 'From the file'], ['none', 'No (colour or grey video)'], ['RGGB', 'RGGB'], ['BGGR', 'BGGR'], ['GRBG', 'GRBG'], ['GBRG', 'GBRG']]
+        .map(([v, l]) => h('option', { value: v, selected: values.debayer === v }, l)))));
+  const body = h('div', { class: 'astro-stack' },
+    h('p', { class: 'muted small-text' }, 'A video of a planet, the Moon or the Sun — tracked or not: Mona finds it in every frame, even when it crosses the picture, keeps the sharpest moments and stacks them.'),
+    h('div', { class: 'row' }, fromDevice, fromServer), list, togetherRow,
+    h('div', { class: 'astro-stack-opts' }, STACK_OPTS.map((s) => slider(s, values)),
+      switchRow('local', 'Multi-point alignment', values, 'Aligns each part of the planet on its own: undoes the wobble of the air'),
+      switchRow('local_weights', 'Each part from its sharpest frames', values),
+      switchRow('rgb_align', 'Align red and blue on green', values, 'Fixes the colour fringes of a planet low in the sky'),
+      adv));
+  const r = await dialog('Stack a planet video', body, [{ label: 'Cancel' }, { label: 'Stack', kind: 'primary', icon: 'saturn', value: () => 'go' }]);
+  if (r !== 'go') return null;
+  if (!chosen.files.length && !chosen.paths.length) { toast('Choose a video first', 'error'); return null; }
+  try { localStorage.setItem('mona-stack-options', JSON.stringify(values)); } catch {}
+  const uploads = [];
+  for (const f of chosen.files) {
+    try { uploads.push({ upload: await sendFile(f, 'Sending'), name: f.name }); } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); return null; }
+  }
+  try {
+    return await api.post(`${B}/stack`, { paths: chosen.paths.map((p) => p.path), uploads, options: values, together: together.together });
+  } catch (e) { toast(e.message, 'error'); return null; }
 }
 
 // ---------------------------------------------------------------- the page
@@ -84,8 +179,10 @@ export class AstroView {
       title: 'Astrophoto', sub: 'Your sky pictures, from the telescope to the finished image.', menuButton: this.hooks.menuButton,
       choices: [
         { title: 'Import a picture', text: 'A stacked TIFF or FITS from your telescope, or a PNG or JPEG.', icon: 'import', onclick: () => this.importFiles() },
+        { title: 'Stack a planet video', text: 'From a video of a planet, the Moon or the Sun to one sharp picture — tracked or not.', icon: 'saturn', onclick: () => this.stackVideo() },
         { title: 'Ask Mona', text: 'Tell her what you want to see or to do with a picture.', icon: 'ai', onclick: () => this.hooks.newChat('About my astrophotos: ') },
       ],
+      afterChoices: this.jobsEl = h('div', { class: 'astro-jobs' }),
       heading: 'Your pictures', items: r.pictures || [], sortKey: 'mona-astro-sort',
       sorts: [['recent', 'Last changed', byChanged()], ['name', 'Name', byName('title')]], search: (p) => `${p.title} ${p.object || ''} ${p.note || ''}`,
       empty: { icon: 'saturn', title: r.error || 'No picture yet.', text: 'Import the stacked TIFF your telescope saved at the end of the night, or drop it here.' },
@@ -99,8 +196,28 @@ export class AstroView {
       footer: h('span', {}, 'Your pictures are in ', h('code', {}, r.root || ''), '. The originals are never changed.'),
     });
     this.homeEl = home.render(this.container);
+    api.get(`${B}/jobs`).then((j) => { this.jobs = j.jobs || []; this.renderJobs(); }).catch(() => {});
     this.homeEl.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     this.homeEl.addEventListener('drop', (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); this.upload([...e.dataTransfer.files]); });
+  }
+
+  async stackVideo() {
+    const job = await stackDialog();
+    if (job) { this.jobs = [job, ...(this.jobs || []).filter((j) => j.id !== job.id)]; this.renderJobs(); }
+  }
+
+  renderJobs() {
+    if (!this.jobsEl) return;
+    const shown = (this.jobs || []).filter((j) => ['queued', 'running'].includes(j.state) || (j.state === 'failed' && Date.now() / 1000 - j.made < 3600));
+    put(this.jobsEl, shown.map((j) => {
+      const pct = j.total ? Math.round((100 * j.done) / j.total) : 0;
+      return h('div', { class: 'astro-job' + (j.state === 'failed' ? ' failed' : '') }, icon(j.state === 'failed' ? 'warning' : 'saturn', j.state === 'running' ? '' : ''),
+        h('div', { class: 'astro-job-text' },
+          h('strong', {}, j.current || j.names.join(', ')),
+          h('span', { class: 'muted small-text' }, j.state === 'failed' ? j.error : j.state === 'queued' ? 'Waiting for the stacking before it' : `${j.stage}${j.total ? ' · ' + pct + ' %' : ''}${j.names.length > 1 ? ` · ${j.names.indexOf(j.current) + 1} of ${j.names.length}` : ''}`),
+          j.state === 'running' ? h('div', { class: 'sync-progress' }, h('div', { style: { width: pct + '%' } })) : null),
+        ['queued', 'running'].includes(j.state) ? button('Stop', { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: () => api.del(`${B}/jobs/${j.id}`).catch((e) => toast(e.message, 'error')) }) : null);
+    }));
   }
 
   pictureMenu(anchor, p, after) {
@@ -147,6 +264,16 @@ export class AstroView {
   }
 
   onEvent(e) {
+    if (e.type === 'astro.job' && e.job) {
+      const j = e.job;
+      this.jobs = [j, ...(this.jobs || []).filter((x) => x.id !== j.id)];
+      this.renderJobs();
+      if (j.state === 'done' && j.pictures.length && !(this.announced || (this.announced = new Set())).has(j.id)) {
+        this.announced.add(j.id);
+        notice(`Stacked: ${j.pictures.join(', ')}`, { iconName: 'saturn', seconds: 12, label: 'Open', onclick: () => { location.hash = '#/astro/' + encodeURIComponent(j.pictures[j.pictures.length - 1]); } });
+      }
+      if (j.state === 'failed' && !(this.announced || (this.announced = new Set())).has(j.id)) { this.announced.add(j.id); toast(`Stacking failed: ${j.error}`, 'error'); }
+    }
     if (this.editor) { this.editor.onEvent(e); return; }
     if (this.homeEl && this.homeEl.isConnected && (e.type === 'astro.list' || e.type === 'astro.changed')) {
       clearTimeout(this.timer); this.timer = setTimeout(() => { if (this.homeEl && this.homeEl.isConnected) this.home(); }, 400);

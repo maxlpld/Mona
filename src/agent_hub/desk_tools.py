@@ -65,12 +65,21 @@ TOOLS = [
           'calibrate {on, neutral, white "stars"|"average"|"none", strength} (grey sky, white balance); '
           'stretch {on, mode "auto"|"asinh", target 0.05-0.5 (sky brightness after the stretch), shadows -6..0, linked, factor 1-1000 (asinh), black 0-0.5}; '
           'noise {on, strength 0-1, colour 0-1}; stars {on, amount 0-1, size 1-6 px}; sharpen {on, amount 0-3, radius 0.5-12 px}; '
+          'detail {on, l1 … l5 0-5 (gain of the detail of 1, 2, 4, 8, 16 px; 1 = unchanged; planets: about 1.8, 1.5, 1.2, 1, 1), noise 0-1 (in the finest layer)}; '
           'colour {on, saturation 0-3 (1 = unchanged), vibrance -1..1, hue -180..180, temperature -1..1, tint -1..1, green 0-1 (green cast removal)}; '
           'curves {on, black 0-0.6, white 0.4-1, brightness -1..1, contrast -1..1, shadows -1..1, highlights -1..1, points {all|r|g|b: [[x,y],…]}}. '
           '"start": "auto" first sets a good starting point (gradient, calibration, stretch, noise, colour), "none" turns every step off. "undo": true undoes the last change.',
           {'picture': _A, 'change': {'type': 'object'}, 'start': {'type': 'string', 'enum': ['auto', 'none']}, 'undo': {'type': 'boolean'}}),
     _tool('astro_import', 'Bring a picture file (TIFF, FITS, PNG, JPEG) into Astrophoto and show it beside the chat.',
           {'file': {'type': 'string', 'description': 'full path of the file'}, 'title': {'type': 'string'}}, ['file']),
+    _tool('astro_stack', 'Stack a video of a planet, the Moon or the Sun (SER, AVI, MP4 …, tracked or not: the planet may cross the frame) into one sharp picture, '
+          'added to Astrophoto and shown beside the chat. A folder: each video on its own (or "together"). Takes a few minutes; returns what was found and the picture.',
+          {'path': {'type': 'string', 'description': 'full path of the video or folder'}, 'keep': {'type': 'number', 'description': '% of the sharpest frames stacked (default 25; 5-15 for long videos in good seeing)'},
+           'local': {'type': 'boolean', 'description': 'multi-point alignment (default true)'}, 'box': {'type': 'integer', 'description': 'alignment box in px (0: from the planet)'},
+           'local_weights': {'type': 'boolean'}, 'rgb_align': {'type': 'boolean'}, 'threshold': {'type': 'number', 'description': 'planet edge 0.05-0.9 (default 0.35)'},
+           'max_frames': {'type': 'integer'}, 'debayer': {'type': 'string', 'enum': ['auto', 'none', 'RGGB', 'BGGR', 'GRBG', 'GBRG']},
+           'sharpen': {'type': 'array', 'items': {'type': 'number'}, 'description': 'starting Detail gains, finest first (default 1.8, 1.45, 1.15, 1)'},
+           'together': {'type': 'boolean'}, 'title': {'type': 'string'}}, ['path']),
     _tool('print_start', 'Start a sliced model on a printer. The user confirms on a card first: call it as soon as they ask for the print.', {'slice': {'type': 'string', 'description': 'id from slice (default: the last one)'}, 'printer': _P}),
 ]
 

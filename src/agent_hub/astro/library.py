@@ -23,7 +23,7 @@ META = 'astro.json'
 WORK = 1600                       # longest side of the working copy (the preview)
 THUMB = 480
 HISTORY = 60
-MAX_UPLOAD = 1_500_000_000
+MAX_UPLOAD = 20_000_000_000       # 0.30: planet videos (SER files of several GB)
 CHUNK = 32_000_000
 
 
@@ -47,6 +47,9 @@ class Library:
         self.fits: dict[str, dict] = {}           # picture → {rev, fitted}
         self.full: tuple[str, float, np.ndarray, dict] | None = None   # the last full-size picture read
         self.last = ''                            # the picture changed last (Mona's default)
+        self.jobs: list[dict] = []                # 0.30: stacking planet videos, one at a time
+        self.queue: list = []
+        self.job_lock = threading.Lock()
 
     # ------------------------------------------------------------ places
     def root(self) -> Path:
@@ -129,7 +132,7 @@ class Library:
         finally:
             f.unlink(missing_ok=True)
 
-    def add(self, path: Path, name: str = '', title: str = '', move: bool = False) -> dict:
+    def add(self, path: Path, name: str = '', title: str = '', move: bool = False, recipe: dict | None = None, note: str = '') -> dict:
         """A picture file (TIFF, FITS, PNG, JPEG) becomes a new picture of the library."""
         path = Path(path)
         name = Path(name or path.name).name
@@ -153,11 +156,12 @@ class Library:
             shutil.move(str(path), str(target))
         else:
             shutil.copyfile(path, target)
-        start = process.default_recipe()
-        start['stretch']['on'] = True                     # telescope data is dark: a new picture starts visible
+        start = process.clean(recipe) if recipe else process.default_recipe()
+        if not recipe:
+            start['stretch']['on'] = True                 # telescope data is dark: a new picture starts visible
         m = {'title': pid, 'source': target.name, 'made': time.time(), 'width': info['width'], 'height': info['height'],
              'format': info.get('format'), 'bits': info.get('bits'), 'object': info.get('object', ''),
-             'recipe': start, 'history': [], 'redo': [], 'rev': 1}
+             'recipe': start, 'history': [], 'redo': [], 'rev': 1, 'note': note}
         (folder / META).write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding='utf8')
         self._work(pid, arr)
         self.render(pid)
@@ -375,6 +379,136 @@ class Library:
             self._write(pid, m)
         self.publish('astro.list')
         return self.public(pid)
+
+    # ------------------------------------------------------------ planet videos (0.30)
+    def videos(self, path: str) -> dict:
+        """What can be stacked in a folder: its videos (each one on its own), or the folder itself if it holds pictures."""
+        from . import planetary
+        p = Path(path).expanduser()
+        if not p.is_dir():
+            raise KeyError('there is no such folder')
+        vids = [{'name': f.name, 'path': str(f), 'size': f.stat().st_size} for f in sorted(p.iterdir())
+                if f.is_file() and f.suffix.lower() in planetary.VIDEOS and not f.name.startswith('.')]
+        pics = sum(1 for f in p.iterdir() if f.is_file() and f.suffix.lower() in planetary.PICTURES)
+        return {'path': str(p), 'videos': vids, 'pictures': pics}
+
+    def stack(self, sources: list, options: dict | None = None, together: bool = False, title: str = '', uploads: list | None = None) -> dict:
+        """Start stacking (one job at a time, in the background): ``sources`` paths on this computer, ``uploads``
+        [{upload, name}] files sent in parts. → the job; ``astro.job`` events say how it goes."""
+        from . import planetary
+        opts = planetary.Options.make(options or {})
+        jid = secrets.token_urlsafe(6)
+        files = [Path(s) for s in sources or []]
+        temp = []
+        for u in uploads or []:
+            token = str(u.get('upload') or '')
+            f = self.cache_root / '.uploads' / (token if re.fullmatch(r'[A-Za-z0-9_-]{8,40}', token) else '-')
+            if not f.is_file():
+                raise AstroError('nothing was sent for ' + str(u.get('name') or 'a video'))
+            dst = self.cache_root / '.stack' / jid / safe(Path(str(u.get('name') or 'video.ser')).name)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(f), str(dst))
+            files.append(dst)
+            temp.append(dst)
+        items = []
+        for f in files:
+            if not f.exists():
+                raise KeyError(f'there is no {f}')
+            items += planetary.sources_in(f)
+        if not items:
+            raise AstroError('nothing to stack')
+        job = {'id': jid, 'state': 'queued', 'stage': 'Waiting', 'done': 0, 'total': 0, 'names': [i.name for i in items],
+               'current': '', 'pictures': [], 'error': '', 'made': time.time(), 'together': bool(together and len(items) > 1),
+               'options': {k: v for k, v in vars(opts).items()}, 'title': title.strip()}
+        with self.job_lock:
+            self.jobs = [j for j in self.jobs if j['state'] in ('queued', 'running') or time.time() - j['made'] < 86400][-30:] + [job]
+            self.queue.append((job, items, opts, temp))
+            start = not any(j['state'] == 'running' for j in self.jobs)
+        self.publish('astro.job', job=self._job_public(job))
+        if start:
+            threading.Thread(target=self._worker, daemon=True, name='astro-stack').start()
+        return self._job_public(job)
+
+    def _job_public(self, j: dict) -> dict:
+        return {k: v for k, v in j.items() if k != 'cancel'}
+
+    def job_list(self) -> list:
+        return [self._job_public(j) for j in self.jobs][::-1]
+
+    def job_cancel(self, jid: str) -> dict:
+        for j in self.jobs:
+            if j['id'] == jid:
+                j['cancel'] = True
+                if j['state'] == 'queued':
+                    j['state'] = 'cancelled'
+                    self.publish('astro.job', job=self._job_public(j))
+                return self._job_public(j)
+        raise KeyError('no such stacking')
+
+    def job_wait(self, jid: str, timeout: float = 6 * 3600) -> dict:
+        end = time.time() + timeout
+        while time.time() < end:
+            j = next((x for x in self.jobs if x['id'] == jid), None)
+            if j is None or j['state'] in ('done', 'failed', 'cancelled'):
+                return self._job_public(j) if j else {}
+            time.sleep(0.5)
+        return self._job_public(j)
+
+    def _worker(self):
+        from . import planetary
+        while True:
+            with self.job_lock:
+                if not self.queue:
+                    return
+                job, items, opts, temp = self.queue.pop(0)
+            if job.get('cancel'):
+                continue
+            job['state'] = 'running'
+            last = [0.0]
+
+            def progress(stage, done, total):
+                job.update(stage=stage, done=int(done), total=int(total))
+                if time.time() - last[0] > 0.5 or stage == 'Done':
+                    last[0] = time.time()
+                    self.publish('astro.job', job=self._job_public(job))
+            try:
+                results = []
+                for item in items:
+                    job['current'] = item.name
+                    out, rep = planetary.stack(item, opts, progress, lambda: job.get('cancel', False), work_dir=self.cache_root)
+                    results.append((out, rep, item))
+                    if not job['together']:
+                        job['pictures'].append(self._add_stack(out, rep, item, opts, job['title'] if len(items) == 1 else ''))
+                if job['together']:
+                    out, rep = planetary.combine([(o, r) for o, r, _ in results])
+                    job['pictures'].append(self._add_stack(out, rep, items[0], opts, job['title'] or items[0].stem + ' together'))
+                job['state'] = 'done'
+                job['stage'] = 'Done'
+            except planetary.Cancelled:
+                job['state'] = 'cancelled'
+            except Exception as exc:                    # said on the page and to Mona, plainly
+                job['state'] = 'failed'
+                job['error'] = str(exc) or exc.__class__.__name__
+            finally:
+                for t in temp:
+                    shutil.rmtree(t.parent, ignore_errors=True)
+            self.publish('astro.job', job=self._job_public(job))
+
+    def _add_stack(self, out, rep, item: Path, opts, title: str) -> str:
+        from . import imageio
+        r = process.default_recipe()
+        gains = list(opts.sharpen) + [1.0] * 5
+        r['detail'].update(on=True, **{f'l{j + 1}': gains[j] for j in range(5)})   # sharpening as settings: change it later
+        note = (f"Stacked {rep.get('stacked')} of {rep.get('frames_read')} frames"
+                + (f", {rep.get('cut_by_the_edge')} cut by the edge" if rep.get('cut_by_the_edge') else '')
+                + (f", planet {2 * rep['radius_px']:.0f} px wide" if rep.get('radius_px') else '') + f" — {item.name}")
+        tmp = self.cache_root / '.stack' / (secrets.token_urlsafe(6) + '.tif')
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(imageio.write(out, 'tif16'))
+        stem = title or (item.stem if item.is_file() else item.name)
+        info = self.add(tmp, safe(stem) + ' stack.tif', stem, move=True, recipe=r, note=note)
+        (self.folder(info['id']) / 'stack_report.json').write_text(json.dumps(rep, indent=1, default=str), encoding='utf8')
+        return info['id']
 
     # ------------------------------------------------------------ for Mona
     def summary(self, pid: str) -> dict:
