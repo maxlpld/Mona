@@ -42,6 +42,14 @@ services:
               libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libmanette-0.2-0 libdbus-1-3 libfontconfig1; do \
               apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
             && rm -rf /var/lib/apt/lists/*
+        # 0.28: Purrsuit — Manim renders the animations of a lesson (its text library is compiled, so it needs the Pango
+        # headers and a compiler), and dvisvgm draws the formulas in them with the TeX Live above. Optional: without it
+        # the curves with sliders still work and Settings › General › Purrsuit says what is missing.
+        RUN apt-get update && for pkg in dvisvgm libpango1.0-dev libcairo2-dev pkg-config python3-dev build-essential; do \
+              apt-get install -y --no-install-recommends "$$pkg" || echo "note: $$pkg is not available"; done \
+            && rm -rf /var/lib/apt/lists/* \
+            && (python3 -m venv /opt/mona-manim && /opt/mona-manim/bin/pip install --no-cache-dir manim \
+                && chmod -R a+rX /opt/mona-manim) || echo "note: Manim was not installed; lesson animations will say so"
         # 0.27.3: the user is called max (same number and same home folder as before, so your data on the volume stays
         # as it is): a terminal in Mona shows max@mona
         RUN useradd --create-home --shell /bin/bash agenthub && usermod -l max agenthub && groupmod -n max agenthub \

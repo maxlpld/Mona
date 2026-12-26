@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.28.0 — Purrsuit: learn a subject with Mona as a tutor
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **Purrsuit** (asked for), in the sidebar under Purrview: type what you want to understand, with the same message box
+  as a chat (you choose the model, its version and effort). Mona first finds what you already know with a few quick
+  questions, then draws the **lesson map** from there to your goal (each idea after the ones it needs), then teaches
+  **one step of reasoning at a time**: you predict the next move, she explains it, then checks it. When you are stuck
+  you get the smallest hint, never the whole answer; a wrong answer sends her back to the idea that was missing.
+- **In a lesson**: the map beside it (mastered, now, ready, later), quizzes graded at once, predictions and open
+  answers in a box, and the progress in the top bar. Answered quizzes stay answered on every device.
+- **Curves you move**: several formulas on the same axes, a slider for each important parameter, a play button that
+  sweeps one so you see every curve change together, the values under the pointer, and *Ask Mona about this* with the
+  values you set. Formulas are read by Mona's own small parser — nothing from a reply ever runs as code in the page.
+- **Animations** (Manim): Mona writes a scene and the engine renders it by itself, then it plays in the lesson on the
+  PC, the iPhone or the iPad. A scene is checked before it runs (only a scene: manim, numpy, math and random; no files,
+  no processes, no network) and has a time limit. A scene that fails goes back to Mona with the error, and she sends
+  the corrected one (twice at most). Settings › General › Purrsuit: whether Manim is ready, *Install Manim* (in Mona's
+  own folder; it first says which system packages are missing, such as the Pango headers), the quality.
+- **Your knowledge**: what you established in a lesson is kept — short statements and the reasoning that joins them —
+  as plain files (`learn/ideas.jsonl`, `learn/links.jsonl` in Mona's data folder). Later lessons are told what you
+  already know and build on it. The *Your knowledge* page shows them as a graph and a list; correct or forget one.
+- **Learn this** (asked for): in any chat (top bar, the chat's menu, and under each reply), one click opens Purrsuit on
+  what you were working on, with that conversation as its starting point and the chat's model. The lesson links back.
+- **Practise**: a session of problems on what a lesson established, a little harder after each success.
+- Lessons are chats in learn mode, so they sync, run on the server, use your agents and research sources, and are found
+  by the chat search; they are listed on Purrsuit's page rather than among the sidebar's chats.
+- Docker: the image now has Manim (`/opt/mona-manim`) and `dvisvgm` for formulas in animations. This needs the image to
+  be built once more: `install.sh --docker` (the *Update* button alone keeps the old image; curves work either way).
+- Engine: `agent_hub/learn/` (blocks, tutor, record, anim, service); routes under `/api/v1/learn` (docs/API.md).
+- Tests: `tests/test_purrsuit_028.py`.
+
 ## 0.27.3 — Terminals show max@mona
 
 - In Docker, Mona's terminals now show `max@mona` instead of `agenthub@<random letters>`: the user inside the

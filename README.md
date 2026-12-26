@@ -9,7 +9,7 @@
 <img src="docs/mona-wordmark.svg" alt="Mona" height="56">
 
 Mona is your own AI assistant: one app for your AI agents and the work you do with them — chats and projects,
-code, LaTeX, presentations, a daily newspaper of the papers that matter to you, calendar, to-do list, notes and
+code, LaTeX, presentations, a daily newspaper of the papers that matter to you, lessons with a tutor, calendar, to-do list, notes and
 e-mail. It runs on your computer or on your own server, and you use it from the PC, a browser or the phone.
 Nothing leaves on your behalf without your click.
 
@@ -54,6 +54,7 @@ curl -fsSL https://github.com/maxlpld/Mona/releases/latest/download/install.sh |
 | **Notes** | Your notes, and files Mona can read and write with you. |
 | **Email** | IMAP / SMTP or OAuth. Mona reads and drafts; **every message waits in the outbox for your Send click**. |
 | **Purrview** | A short daily newspaper of newly *published* papers on your subject. Mona reads each paper in full, figures included, and explains it faithfully. See below. |
+| **Purrsuit** | Learn a subject properly. Mona finds what you already know, draws the lesson map to your goal, then teaches one step at a time — you predict, she explains, you check — with quizzes, curves whose parameters you move with sliders, and animations (Manim) rendered by the engine. What you establish is kept and later lessons build on it. **Learn this** in any chat opens a lesson on what you were working on. |
 | **Code** | The other side of the **Chat · Code** switch at the top left: your folders as cards, a light editor (files, tabs, Run in the folder's `.venv`, packages, a terminal) and Mona working in the folder, each change shown in green and red for you to accept or reject. |
 | **LaTeX** | Projects with a live PDF beside the source, completion, logs, packages found by name and installed for you, templates, sync with an online LaTeX service through Git. Where the computer has no LaTeX, one click installs Mona's own engine (no administrator). |
 | **PDF** | Merge, split, extract, reorder, rotate, compress, protect or unlock PDFs, pictures to PDF, pages to pictures — no note needed. |

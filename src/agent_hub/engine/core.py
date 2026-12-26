@@ -419,6 +419,8 @@ class Run(Owner):
             if not brainstorming:
                 extra += self.engine.linked_text()                # 0.18: SPM Studio and other linked apps
                 extra += self.engine.documents.instructions(chat)
+            if chat.get('mode') == 'learn':
+                extra += self.engine.learn.instructions(chat)      # 0.28: Purrsuit, the tutor's method and blocks
             if chat.get('code_folder') and not brainstorming:
                 extra += '\n\n' + CODE_INSTRUCTIONS.format(folder=workspace)
                 from ..host import folder_guide                   # 0.17: the folder's guide comes first
@@ -527,6 +529,8 @@ class Run(Owner):
                 agents_text = self.engine.agents_text(chat)
                 if agents_text:
                     preamble += '\n\n' + agents_text
+                if chat.get('mode') == 'learn':
+                    preamble += self.engine.learn.instructions(chat)     # 0.28: Purrsuit
             history = [{'role': 'user', 'content': '[Instructions for this conversation]\n' + preamble},
                        {'role': 'assistant', 'content': 'Understood.'}]
             if compact and 0 <= int(compact.get('at', -1)) < len(chat['messages']):     # 0.27: compacted
@@ -815,6 +819,11 @@ class Run(Owner):
             self.publish('run.final_prompt', text=ctx.strip_tags(brainstorm.strip_spec(text)))
         if moves:
             self.engine.agent_move(self, moves[0])
+        if text and not self.error_text and (chat or {}).get('mode') == 'learn':
+            try:
+                self.engine.learn.reply_done(self, text, key)      # 0.28: knowledge record, animations
+            except Exception:
+                pass
         if text and not self.error_text:
             self._after_reply(text, key)
 
@@ -1104,6 +1113,8 @@ class Engine:
             self.documents = Documents(self)         # 0.18: LaTeX and presentations
             from .desk import Desk
             self.desk = Desk(self)                   # 0.26: the tabs beside a chat, terminals, boards, printers
+            from ..learn.service import Purrsuit
+            self.learn = Purrsuit(self)              # 0.28: Purrsuit, learning sessions (chats in learn mode)
             self._restore_runs()
             if detect:
                 self.refresh_backends()

@@ -58,6 +58,9 @@ DEFAULTS = {
     'print_ask': True,                     # a print Mona starts, continues or stops waits for a tap on its card
     'slicer_path': '',                     # '' = found, or the one Mona installed
     'push_print': True,                    # web push: a print finished, stopped or paused
+    # ---- 0.28: Purrsuit
+    'manim_quality': 'medium',             # low (480p, fastest) · medium (720p) · high (1080p) for lesson animations
+    'manim_python': '',                    # '' = found by itself (Mona's own copy, the Docker image's, or Mona's Python)
     # ---- brainstorming
     'brainstorm_backend': '',              # '' = the chat's own model
     'brainstorm_research': False,          # bounded read-only research

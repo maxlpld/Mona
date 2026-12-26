@@ -44,6 +44,7 @@ CHANGED = {
     'meeting_reminder_sound': False, 'push_meeting': False, 'todo_panel_width': 420,
     'file_search_roots': ['/tmp/files'], 'attach_paths': False, 'mail_watches': False,
     'print_ask': False, 'slicer_path': '/opt/slicer.AppImage', 'push_print': False,           # 0.26
+    'manim_quality': 'high', 'manim_python': '/opt/manim/bin/python',                         # 0.28
     'show_confirmations': True, 'agent_accounts': [{'id': 'work01', 'kind': 'codex', 'name': 'Work'}],   # 0.27
 }
 

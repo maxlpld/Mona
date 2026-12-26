@@ -24,6 +24,7 @@ from .pdf_api import PdfRoutes
 from .cad_api import CadRoutes
 from .desk_api import DeskRoutes
 from .notes_api import NotesFileRoutes
+from .learn_api import LearnRoutes
 
 
 class Route:
@@ -35,7 +36,7 @@ class Route:
         self.local = local
 
 
-class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes):
+class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes, LearnRoutes):
     def __init__(self, server):
         self.server = server
         self.engine = server.engine
@@ -218,6 +219,7 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         self.pdf_routes(r)                      # 0.24: the PDF page
         self.cad_routes(r)                      # 0.25: the CAD page
         self.desk_routes(r)                     # 0.26: the desk beside a chat, the Workshop
+        self.learn_routes(r)                    # 0.28: Purrsuit
 
     def add(self, method, pattern, fn, public=False, local=False):
         self.routes.append(Route(method, pattern, fn, public, local))
@@ -363,8 +365,8 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
             chat = self.engine.store.new_chat(project=str(q.get('project', '')),
                                               backend=str(q.get('backend') or conf.get('default_backend') or ''),
                                               title=str(q.get('title', '')))
-            if q.get('mode') == 'brainstorm':
-                self.engine.store.set_meta(chat['id'], mode='brainstorm')
+            if q.get('mode') in ('brainstorm', 'learn'):                  # 0.28: learn (Purrsuit)
+                self.engine.store.set_meta(chat['id'], mode=q.get('mode'))
             # 0.24: the model version, effort and agents of the message box (else the defaults of Settings)
             self.engine.store.set_meta(chat['id'], **self._choices(q.body or {}, conf))
             self.engine.chats_changed(chat['id'])
@@ -438,6 +440,13 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         if not text:
             raise ValueError('empty message')
         meta = {'display': display, 'files': files} if files else None
+        learn = q.get('learn')                       # 0.28: a quiz answered in a Purrsuit session
+        if isinstance(learn, dict):
+            meta = dict(meta or {'display': display}, learn={'node': str(learn.get('node') or '')[:40],
+                                                             'correct': learn.get('correct') if isinstance(learn.get('correct'), bool) else None,
+                                                             'kind': str(learn.get('kind') or 'quiz')[:20],
+                                                             **{k: int(learn[k]) for k in ('block', 'choice', 'of')
+                                                                if isinstance(learn.get(k), int) and not isinstance(learn.get(k), bool)}})
         context = str(q.get('context', '') or '').strip()[:40000]
         if context:                                  # 0.13: the Code page adds the open file, selection or console
             meta = dict(meta or {'display': display}, prompt=context + '\n\n' + text)

@@ -115,6 +115,8 @@ SETTINGS = {
     'push_print': ('general', 'Notifications', '3D prints', 'A print finished, stopped or paused.'),
     'print_ask': ('general', '3D printing', 'Ask before Mona prints', 'A print Mona starts, continues or stops waits for your tap.'),
     'slicer_path': ('general', '3D printing', 'Slicer', 'Your own slicer on the computer where Mona runs. Empty: found by itself.'),
+    'manim_quality': ('general', 'Purrsuit', 'Animation quality', 'Lesson animations: low is fastest, high is sharpest.'),
+    'manim_python': ('general', 'Purrsuit', 'Manim Python', 'A Python that has Manim, on the computer where Mona runs. Empty: found by itself.'),
     'push_meeting': ('general', 'Notifications', 'Meetings', 'Phone notification before a meeting, with Join.'),
     # ---- Models & usage (0.24: no Auto; the user picks the model, its version and its effort)
     'default_backend': ('routing', 'New chats', 'Model', 'The model new chats start with; change it in the message '

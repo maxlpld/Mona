@@ -11,6 +11,7 @@ import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './fi
 import { producedFiles, renderPreview, download, kindIcon, chatSource } from './preview.js';
 import { Desk, MODEL_FILES } from './desk.js';
 import { LiveSteps, stepsOf } from './steps.js';
+import { renderLearn, hasBlocks, streamingText } from './learnblocks.js';
 
 export class ChatView {
   constructor(state, hooks) {
@@ -189,11 +190,13 @@ export class ChatView {
       run.model ? h('span', { class: 'model-line', title: run.model }, '· ' + run.model) : null,
       project ? h('a', { class: 'pill', href: '#/project/' + project.id, title: 'Project files: instructions, playbooks, templates' }, icon('folder'), project.name) : null,
       c.mode === 'brainstorm' ? h('span', { class: 'pill' }, icon('brainstorm'), 'Brainstorming') : null,
+      c.mode === 'learn' ? h('a', { class: 'pill', href: '#/learn/' + c.id, title: 'Open this lesson in Purrsuit' }, icon('agent-teacher'), 'Purrsuit') : null,
       wt.branch && wt.path ? h('span', { class: 'pill', title: wt.path }, icon('branch'), `${repoName(wt.repo)} · ${wt.branch}`) : null);
     const conf = this.state.settings || {};
     this.syncFull();                     // 0.12.1: the octopus (full access) sits in the message box, next to the microphone
     put(this.actionsEl,
       wt.branch && wt.path ? button('Review changes', { icon: 'merge', kind: 'small', onclick: () => this.review() }) : null,
+      c.mode !== 'learn' && (c.messages || []).some((m) => m.role === 'assistant') ? button('Learn this', { icon: 'agent-teacher', kind: 'ghost small learn-this', title: 'Learn the subject of this chat step by step in Purrsuit', onclick: () => this.learnThis() }) : null,
       this.desk ? button('Terminal', { icon: 'prompt', iconOnly: true, kind: 'ghost' + (this.desk.data.open && this.desk.data.tabs.some((t) => t.kind === 'terminal') ? ' active' : ''), title: 'Terminal', onclick: () => this.toggleTerminal() }) : null,
       this.desk ? button('Beside the chat', { icon: 'desk-panel', iconOnly: true, kind: 'ghost desk-toggle' + (this.desk.data.open ? ' active' : ''), title: '3D models, boards, live apps, printers',
         onclick: (e) => { if (this.desk.data.tabs.length) this.desk.toggle(); else this.desk.addMenu(e.currentTarget); } }) : null,
@@ -216,7 +219,8 @@ export class ChatView {
       { label: 'Regenerate last reply', icon: 'regenerate', onclick: () => api.post(`/api/v1/chats/${c.id}/regenerate`) },
       { label: 'Edit last message', icon: 'edit', hint: 'Up', onclick: () => this.editLast() },
       c.mode === 'brainstorm' ? { label: 'Generate final prompt', icon: 'prompt', onclick: () => api.post(`/api/v1/chats/${c.id}/final-prompt`) } : null,
-      { label: c.mode === 'brainstorm' ? 'Switch to normal mode' : 'Switch to brainstorming', icon: 'brainstorm',
+      c.mode !== 'learn' ? { label: 'Learn this in Purrsuit', icon: 'agent-teacher', onclick: () => this.learnThis() } : { label: 'Open in Purrsuit', icon: 'agent-teacher', onclick: () => { location.hash = '#/learn/' + c.id; } },
+      c.mode === 'learn' ? null : { label: c.mode === 'brainstorm' ? 'Switch to normal mode' : 'Switch to brainstorming', icon: 'brainstorm',
         onclick: () => api.patch(`/api/v1/chats/${c.id}`, { mode: c.mode === 'brainstorm' ? '' : 'brainstorm' }).then(() => this.reload()) },
       b ? '-' : null,
       b ? { label: 'Detach / dock the panel', icon: 'float', onclick: () => call('toggleDock') } : null,
@@ -267,6 +271,7 @@ export class ChatView {
   messageEl(m) {
     if (m.role === 'user') {
       if (['tool_result', 'host_result'].includes(m.kind)) return h('div', { class: 'msg note' }, h('div', { class: 'body' }, 'Results sent back to the assistant.'));
+      if (m.kind === 'learn_fix') return h('div', { class: 'msg note' }, h('div', { class: 'body' }, icon('refresh'), ' The animation could not be rendered: Mona is correcting it.'));
       if (m.kind === 'watch') {
         const subject = (String(m.content).match(/\nSubject: (.*)/) || [])[1] || '';
         const from = (String(m.content).match(/\nFrom: (.*)/) || [])[1] || '';
@@ -289,7 +294,8 @@ export class ChatView {
       return h('div', { class: 'msg note compacted' }, h('div', { class: 'body' }, icon('layers'), ' ', m.display || '/compact'));
     }
     if (m.role === 'assistant') {
-      const body = h('div', { class: 'body', html: markdown(requestNotes(m.content)) });
+      // 0.28: a Purrsuit reply holds widgets (quizzes, curves with sliders, animations, the lesson map)
+      const body = hasBlocks(m.content) ? renderLearn(m, this.learnCtx(m)) : h('div', { class: 'body', html: markdown(requestNotes(m.content)) });
       body.addEventListener('click', (e) => {
         const b = e.target.closest('.copy-code');
         if (b) { navigator.clipboard.writeText(b.closest('pre').querySelector('code').textContent); toast('Copied'); }
@@ -309,7 +315,8 @@ export class ChatView {
         (m.route || []).length ? h('span', { class: 'route', title: m.route.join(' · ') }, m.route[m.route.length - 1]) : null,
         m.duration_s ? h('span', {}, `${m.duration_s} s`) : null,
         h('span', { class: 'msg-actions' },
-          button('Copy', { icon: 'copy', iconOnly: true, kind: 'ghost small', onclick: () => { navigator.clipboard.writeText(m.content); toast('Copied'); } })));
+          button('Copy', { icon: 'copy', iconOnly: true, kind: 'ghost small', onclick: () => { navigator.clipboard.writeText(m.content); toast('Copied'); } }),
+          this.chat && this.chat.mode !== 'learn' ? button('Learn this', { icon: 'agent-teacher', iconOnly: true, kind: 'ghost small', title: 'Learn this in Purrsuit, from this reply', onclick: () => this.learnThis((this.chat.messages || []).indexOf(m)) }) : null));
       const extra = m.kind === 'final_prompt' ? h('div', { class: 'card-actions', style: { marginTop: '6px' } },
         button('Start execution…', { kind: 'primary', icon: 'run', onclick: () => this.startExecution(m.content) })) : null;
       // 0.13: the files the agent made or changed in this turn: cards, the first ones readable right here
@@ -412,13 +419,34 @@ export class ChatView {
   }
 
   // ------------------------------------------------------------ live part and cards
+  // 0.28: what the widgets of a Purrsuit reply need: the transcript, sending an answer, filling the message box
+  learnCtx(m) {
+    const msgs = (this.chat && this.chat.messages) || [];
+    const index = msgs.indexOf(m);
+    let last = -1;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) if (msgs[i].role === 'assistant') { last = i; break; }
+    return { chatId: this.chatId, messages: msgs, index, last: index === last,
+      send: (text, learn) => api.post(`/api/v1/chats/${this.chatId}/send`, { text, learn, ...this.choices() }),
+      prefill: (text) => { if (this.input) this.prefill(text, false); } };
+  }
+
+  // 0.28: Learn this — Purrsuit opens on the subject of this chat (up to a reply), with its context
+  async learnThis(upto) {
+    if (!this.chatId) return;
+    try {
+      const s = await api.post('/api/v1/learn/start', { from: this.chatId, ...(Number.isInteger(upto) && upto >= 0 ? { upto } : {}), ...this.choices() });
+      if (!this.state.chats.some((c) => c.id === s.id)) this.state.chats.unshift(s);
+      location.hash = '#/learn/' + s.id;
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   renderLive() {
     const run = this.run;
     clear(this.liveEl);
     if (this.live && !['running', 'approval'].includes(run.state)) { this.live.stop(); this.live = null; }
     if (run.state === 'running' || (run.state === 'approval' && run.partial)) {
       const body = h('div', { class: 'body streaming' });
-      body.innerHTML = markdown(requestNotes(run.partial || '')) || '';
+      body.innerHTML = markdown(requestNotes(this.chat && (this.chat.mode === 'learn' || hasBlocks(run.partial)) ? streamingText(run.partial || '') : run.partial || '')) || '';
       if (run.partial) body.append(h('span', { class: 'cursor' }));
       const act = (run.activity || []).slice(-1)[0];
       // 0.10: Mona thinks (the cat's loop, steps.js) while the reply is prepared and written · 0.26: with what she does right now, for how long, and every step behind the arrow
@@ -1039,7 +1067,7 @@ export class ChatView {
     this.autosize();
     try {
       await api.post(`/api/v1/chats/${this.chatId}/send`, body);
-      if (this.starter !== undefined) location.hash = '#/chat/' + this.chatId;
+      if (this.starter !== undefined) location.hash = (this.hooks.startedAt ? this.hooks.startedAt(this.chatId) : '#/chat/' + this.chatId);   // 0.28: a lesson opens in Purrsuit
     }
     catch (e) { toast(e.message, 'error'); this.input.value = text; this.attachments = kept; this.renderAttachments(); this.saveDraft(); }
   }

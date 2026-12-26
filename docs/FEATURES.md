@@ -334,3 +334,18 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
   `--no-github`.
 - More accounts: extra Claude Code / Codex accounts (`agent_accounts`), each with its own config folder
   (`CLAUDE_CONFIG_DIR` / `CODEX_HOME` under the data folder's `accounts/`), account group, usage ring and sessions.
+
+## 0.28: Purrsuit — learning with Mona
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Purrsuit page: “What do you want to understand?” with the chat's message box (model, version, effort, agents), lessons as cards with their progress | ✓ | ✓ | — | `#/learn` |
+| A lesson is a chat in `learn` mode: the tutor's method (find where you start → lesson map → one step of reasoning at a time: predict, explain, check → practice) for every model | ✓ | ✓ | — | `agent_hub/learn/tutor.py` |
+| Lesson map (dependency tree) beside the lesson; mastered / now / ready / later worked out from the transcript | ✓ | ✓ | — | |
+| Quizzes graded on the page (answer kept with the message), open questions and predictions answered in a box, the smallest hint on request | ✓ | ✓ | — | |
+| Curves with a slider per parameter, several formulas on one plot, a play button that sweeps a parameter, values under the pointer, “Ask Mona about this” | n/a | ✓ | — | formulas read by `mathexpr.js` (never run as JavaScript) |
+| Manim animations rendered by the engine (checked first: only a scene; time limit; cached), shown as a video on every device; a failed scene goes back to the tutor to be fixed (twice at most) | ✓ | ✓ | — | Docker image: `/opt/mona-manim`; elsewhere Settings › General › Purrsuit › Install Manim |
+| Knowledge record: ideas and the reasoning that joins them, plain JSONL files in `<data>/learn/`, given to later lessons; graph and list; correct or forget an idea | ✓ | ✓ | — | |
+| “Learn this” in any chat (top bar, chat menu, and under each reply): Purrsuit opens on that subject with the chat's context | ✓ | ✓ | — | |
+| Practise a lesson: a new session of problems on what you established | ✓ | ✓ | — | |
+| Lessons fit the phone: the map one tap away, sliders sized for a finger | n/a | ✓ | — | |

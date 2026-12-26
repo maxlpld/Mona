@@ -23,6 +23,7 @@ import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
 import { ProjectView, importProject } from './project.js';
 import { NewspaperView, startPrintAgent } from './newspaper.js';
+import { LearnView } from './learn.js';
 import { runWizard } from './onboarding.js';
 import { usageRings } from './usage.js';
 import { shortcutsHelp } from './keys.js';
@@ -138,7 +139,7 @@ async function boot() {
 // Mona (0.10): the sidebar uses the module icons of the brand board (in the text colour); the line icons elsewhere
 const NAV_ICONS = { chat: 'chat', calendar: 'calendar', todo: 'tasks', notes: 'docs', mail: 'mail', newspaper: 'research',
   settings: 'settings', code: 'tools', latex: 'files', pdf: 'data', slides: 'projects', poster: 'experiments', agents: 'team', cad: 'tools' };
-const NAV_LINE = { latex: 'tex', pdf: 'file-pdf', slides: 'slides', poster: 'poster', agents: 'users', code: 'code', cad: 'printer3d', boards: 'board' };
+const NAV_LINE = { learn: 'agent-teacher', latex: 'tex', pdf: 'file-pdf', slides: 'slides', poster: 'poster', agents: 'users', code: 'code', cad: 'printer3d', boards: 'board' };
 function navIcon(name) {
   if (NAV_LINE[name]) return icon(NAV_LINE[name]);     // the line icons say best what these pages make
   const mona = MODULE_ICONS[NAV_ICONS[name]];
@@ -311,6 +312,7 @@ function layout() {
   views.project = new ProjectView(state, { menuButton, newChat, openChat, chatMenu, editProject, projectMenu, shortAgo,
     openInCode, refreshList: renderChatList });
   views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
+  views.learn = new LearnView(state, { menuButton, refreshList: renderChatList });     // 0.28: Purrsuit
   views.settings = new SettingsView(state, { menuButton, reload: async () => { await loadAll(); renderNav(); renderChatList(); },
     close: () => { location.hash = beforeSettings && !beforeSettings.startsWith('#/settings') ? beforeSettings : '#/chat'; } });
   document.addEventListener('keydown', globalKeys);
@@ -458,7 +460,7 @@ function renderNav() {
   };
   put(els.nav,
     group('organise', 'Organise', [item('calendar', 'Calendar', 'Ctrl+2', counts.calendar || 0), item('todo', 'To-do', 'Ctrl+3', counts.todo || 0),
-      item('notes', 'Notes', 'Ctrl+6'), item('boards', 'Boards', ''), item('mail', 'Email', 'Ctrl+4', counts.mail || 0), item('paper', 'Purrview', 'Ctrl+5')]),
+      item('notes', 'Notes', 'Ctrl+6'), item('boards', 'Boards', ''), item('mail', 'Email', 'Ctrl+4', counts.mail || 0), item('paper', 'Purrview', 'Ctrl+5'), item('learn', 'Purrsuit', '')]),
     group('create', 'Create', [item('cad', 'Workshop', ''), item('latex', 'LaTeX', ''), item('pdf', 'PDF', ''), item('slides', 'Presentations', 'Ctrl+8'), item('poster', 'Posters', 'Ctrl+9'), item('agents', 'Agents', '')]));
 }
 
@@ -503,7 +505,7 @@ export function renderChatList() {
   }
   if (!projects.length && !q) list.append(h('button', { type: 'button', class: 'chat-item side-empty-action', onclick: newProject }, icon('plus'), h('span', { class: 'title' }, 'New project')));
   // 0.27.2 (asked for): a project's chats are on its page only; here the chats that belong to no project
-  const loose = q ? chats : chats.filter((c) => !c.project || !state.projects.some((p) => p.id === c.project && !p.archived));   // a search finds all
+  const loose = q ? chats : chats.filter((c) => c.mode !== 'learn' && (!c.project || !state.projects.some((p) => p.id === c.project && !p.archived)));   // a search finds all · 0.28: lessons are on Purrsuit's page
   const pinned = loose.filter((c) => c.pinned);
   const rest = loose.filter((c) => !c.pinned);
   list.append(h('div', { class: 'side-section chats-head' }, 'Chats'));
@@ -672,7 +674,7 @@ export function openChat(id) {
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  const view = ['chat', 'calendar', 'todo', 'notes', 'mail', 'settings', 'project', 'paper', 'code', 'latex', 'slides', 'pdf', 'agents'].includes(parts[0]) || ['poster', 'cad', 'workshop', 'boards'].includes(parts[0]) ? parts[0] : 'chat';   // 0.21: poster · 0.24: pdf, agents · 0.25: cad
+  const view = ['chat', 'calendar', 'todo', 'notes', 'mail', 'settings', 'project', 'paper', 'code', 'latex', 'slides', 'pdf', 'agents'].includes(parts[0]) || ['poster', 'cad', 'workshop', 'boards', 'learn'].includes(parts[0]) ? parts[0] : 'chat';   // 0.21: poster · 0.24: pdf, agents · 0.25: cad
   if (views[state.view] && views[state.view].away) views[state.view].away();       // 0.26: what runs beside a chat, cameras … stops
   state.view = view;
   if (!CODE_VIEWS.includes(view) && view !== 'settings') lastChatHash = location.hash || '#/chat';
@@ -680,7 +682,7 @@ function route() {
   if (view === 'chat') state.chatId = parts[1] || state.chatId || (state.chats.find((c) => !c.archived) || {}).id || '';
   if (view === 'chat' && state.chatId) delete state.unread[state.chatId];
   state.page = view === 'settings' || view === 'project' || view === 'agents' ? (parts[1] || '') : view === 'paper' || view === 'notes' ? (parts[1] || '')
-    : view === 'poster' ? parts.slice(1).join('/') : ['cad', 'workshop', 'boards'].includes(view) ? (parts[1] || '') : '';      // 0.21: #/poster/<project>/abstract | poster · 0.25: #/cad/<project>
+    : view === 'poster' ? parts.slice(1).join('/') : ['cad', 'workshop', 'boards', 'learn'].includes(view) ? (parts[1] || '') : '';      // 0.21: #/poster/<project>/abstract | poster · 0.25: #/cad/<project>
   els.app.classList.remove('drawer');
   document.querySelectorAll('.popover, .menu').forEach((p) => (p.close ? p.close() : p.remove()));   // nothing stays over the new page
   renderNav();
@@ -892,7 +894,7 @@ function renderBanner() {
 function globalKeys(e) {
   if (document.querySelector('.overlay')) return;
   if (state.view === 'code' && views.code && views.code.onKey(e)) return;
-  if (['latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop'].includes(state.view) && views[state.view].onKey && views[state.view].onKey(e)) return;   // 0.18, 0.21, 0.24, 0.25
+  if (['latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop', 'learn'].includes(state.view) && views[state.view].onKey && views[state.view].onKey(e)) return;   // 0.18, 0.21, 0.24, 0.25
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'n' && !e.shiftKey) { e.preventDefault(); newChat(); }
   else if (mod && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat('', 'brainstorm'); }
@@ -912,7 +914,7 @@ function globalKeys(e) {
     const next = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
     if (next) openChat(next.dataset.chat);
   } else if (e.key === 'F1') { e.preventDefault(); shortcutsHelp(); }
-  else if (!['code', 'latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop'].includes(state.view) && views[state.view] && views[state.view].onKey) views[state.view].onKey(e);
+  else if (!['code', 'latex', 'slides', 'poster', 'pdf', 'cad', 'boards', 'workshop', 'learn'].includes(state.view) && views[state.view] && views[state.view].onKey) views[state.view].onKey(e);
 }
 
 // ---------------------------------------------------------------- offline shell, notifications

@@ -517,6 +517,26 @@ Mona uses the same functions through the `mona-desk` tools of Claude Code and Co
 | GET | `/api/v1/voice/status` | offline engine and model present, language, cloud consent |
 | POST | `/api/v1/voice/transcribe` | body: 16-bit mono PCM (`?rate=16000`) or WAV → `{text}` |
 
+## Purrsuit (0.28)
+
+A lesson is a chat with `mode: "learn"` (all the chat routes apply). Its replies carry `<learn-…>` blocks
+(`map`, `step`, `quiz`, `predict`, `plot`, `anim`, `record`; see `agent_hub/learn/blocks.py`). A quiz answer is sent
+with `POST /api/v1/chats/{id}/send` and `learn: {node, correct, kind, block, choice}`, kept on the message.
+Events: `learn.anim` (`id`, `state`: queued, rendering, ready, failed, `error`, `scene`), `learn.record` (`chat`,
+`ideas`, `links`), `learn.install` (installing Manim).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/learn` | `{sessions: [{id, title, goal, total, done, phase, answered, right, from, of, updated}], ideas, manim}` |
+| POST | `/api/v1/learn/start` | `{topic}`, `{from: chat, upto?, focus?}` (Learn this) or `{practice: session}`, with `backend`, `model`, `effort` → the new lesson (its first message is sent) |
+| GET | `/api/v1/learn/record` | the knowledge record: `{ideas: [{id, text, session, title, ts}], links: [{from, to, why, session}]}` |
+| PATCH | `/api/v1/learn/record/{id}` | `{text}`: correct an idea (its links follow) |
+| DELETE | `/api/v1/learn/record/{id}` | forget an idea (and the links that use it) |
+| POST | `/api/v1/learn/anim` | `{code}` → `{id, state}`: render a scene once (checked first) |
+| GET | `/api/v1/learn/anim/{id}` | its state · `/video`: the MP4 |
+| GET | `/api/v1/learn/manim` | `{available, python, latex, ffmpeg, install, system_libs}` |
+| POST | `/api/v1/learn/manim/install` | install Manim in Mona's own environment (`<data>/learn/manim`) |
+
 ## Purrview (0.9)
 
 A personalised newspaper of scientific papers (see [NEWSPAPER.md](NEWSPAPER.md)). `{id}` is an edition (`2026-12-07`,

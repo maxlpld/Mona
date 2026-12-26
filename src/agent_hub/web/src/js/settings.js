@@ -353,6 +353,28 @@ export class SettingsView {
       toggle('Ask before Mona prints', c.print_ask !== false, (v) => this.save({ print_ask: v }), 'A print Mona starts, continues or stops waits for your tap on its card.'),
       h('label', { class: 'field' }, h('span', {}, 'Slicer'), slicer, h('small', {}, 'Your own slicer on the computer where Mona runs: the program, or its unpacked folder. Empty: found by itself, or installed on the Printers page.')),
       h('div', { class: 'row' }, button('Open the Printers page', { icon: 'printer3d', onclick: () => { location.hash = '#/workshop/printers'; } }))));
+    // 0.28: Purrsuit — the animations of a lesson are rendered by Manim on the computer where Mona runs
+    const manim = h('div', { class: 'section' }, h('h2', {}, 'Purrsuit'));
+    p.append(manim);
+    const quality = h('select', { 'aria-label': 'Animation quality', onchange: () => this.save({ manim_quality: quality.value }) },
+      [['low', 'Low (fastest)'], ['medium', 'Medium (720p)'], ['high', 'High (1080p)']].map(([v, t]) => h('option', { value: v, selected: (c.manim_quality || 'medium') === v }, t)));
+    const py = h('input', { type: 'text', value: c.manim_python || '', placeholder: 'found by itself', onchange: () => this.save({ manim_python: py.value.trim() }) });
+    const status = h('div', { class: 'list-row' });
+    const show = async () => {
+      let st = {};
+      try { st = await api.get('/api/v1/learn/manim'); } catch (e) { put(status, h('small', {}, e.message)); return; }
+      const inst = st.install || {};
+      put(status, h('div', { class: 'grow' }, st.available ? 'Manim is ready' : 'Manim is not installed',
+        h('small', {}, st.available ? (st.latex ? 'Formulas in animations: LaTeX is installed.' : 'Formulas in animations are written as text: LaTeX (with dvisvgm) is not installed.')
+          : inst.error || inst.log || 'Curves with sliders work without it; animations need it.')),
+      st.available ? null : button(inst.running ? 'Installing…' : 'Install Manim', { icon: 'download', kind: 'small', disabled: !!inst.running, onclick: async () => {
+        try { await api.post('/api/v1/learn/manim/install'); } catch (e) { toast(e.message, 'error'); } show(); } }));
+      if (inst.running) setTimeout(() => { if (status.isConnected) show(); }, 4000);
+    };
+    show();
+    manim.append(status,
+      h('label', { class: 'field' }, h('span', {}, 'Animation quality'), quality, h('small', {}, 'Lesson animations: low is fastest, high is sharpest.')),
+      h('label', { class: 'field' }, h('span', {}, 'Manim Python'), py, h('small', {}, 'A Python that has Manim, on the computer where Mona runs. Empty: found by itself.')));
   }
 
   sec_backup(p) {
