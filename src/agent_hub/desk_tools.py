@@ -12,6 +12,7 @@ import sys
 SERVER = 'mona-desk'
 _P = {'type': 'string', 'description': 'Name of the printer (not needed when there is only one)'}
 _M = {'type': 'string', 'description': 'Name of the model (default: the one in front beside the chat)'}
+_A = {'type': 'string', 'description': 'Name of the sky picture (default: the one beside the chat, else the last one changed)'}
 
 
 def _tool(name, description, props=None, required=()):
@@ -54,6 +55,22 @@ TOOLS = [
            'supports': {'type': 'boolean'}, 'brim': {'type': 'boolean'}, 'walls': {'type': 'integer'}, 'copies': {'type': 'integer'}, 'material': {'type': 'string', 'description': 'PLA, PETG …'},
            'plate': {'type': 'string', 'enum': ['textured', 'smooth', 'cool', 'engineering']}, 'orient': {'type': 'boolean', 'description': 'let the slicer turn it for the best print'},
            'slots': {'type': 'array', 'items': {'type': 'integer'}, 'description': 'the filament slot for each colour, in the order of the parts (default: the closest colours)'}}),
+    _tool('astro_list', 'The user\'s sky pictures in Astrophoto (stacked TIFF, FITS …), latest first, with the editing steps that are on.'),
+    _tool('astro_look', 'A sky picture as it looks now with its settings: the settings of each step, numbers of the result (sky level and colour, noise, clipping) and the picture. '
+          'Give "region" [x0, y0, x1, y1] (fractions of the picture) to see that part at full size, 1:1.',
+          {'picture': _A, 'region': {'type': 'array', 'items': {'type': 'number'}, 'description': 'e.g. [0.4, 0.4, 0.6, 0.6] for the centre'}}),
+    _tool('astro_edit', 'Change the settings of a sky picture (never the picture itself; the user can undo) and get the result back to look at. '
+          '"change" holds only what moves, per step: frame {rotate 0|90|180|270, flip_h, flip_v, crop [x0,y0,x1,y1] fractions}; '
+          'background {on, degree 1-4, samples 8-48, tolerance 0.3-3, strength 0-1} (sky gradient removal, before the stretch); '
+          'calibrate {on, neutral, white "stars"|"average"|"none", strength} (grey sky, white balance); '
+          'stretch {on, mode "auto"|"asinh", target 0.05-0.5 (sky brightness after the stretch), shadows -6..0, linked, factor 1-1000 (asinh), black 0-0.5}; '
+          'noise {on, strength 0-1, colour 0-1}; stars {on, amount 0-1, size 1-6 px}; sharpen {on, amount 0-3, radius 0.5-12 px}; '
+          'colour {on, saturation 0-3 (1 = unchanged), vibrance -1..1, hue -180..180, temperature -1..1, tint -1..1, green 0-1 (green cast removal)}; '
+          'curves {on, black 0-0.6, white 0.4-1, brightness -1..1, contrast -1..1, shadows -1..1, highlights -1..1, points {all|r|g|b: [[x,y],…]}}. '
+          '"start": "auto" first sets a good starting point (gradient, calibration, stretch, noise, colour), "none" turns every step off. "undo": true undoes the last change.',
+          {'picture': _A, 'change': {'type': 'object'}, 'start': {'type': 'string', 'enum': ['auto', 'none']}, 'undo': {'type': 'boolean'}}),
+    _tool('astro_import', 'Bring a picture file (TIFF, FITS, PNG, JPEG) into Astrophoto and show it beside the chat.',
+          {'file': {'type': 'string', 'description': 'full path of the file'}, 'title': {'type': 'string'}}, ['file']),
     _tool('print_start', 'Start a sliced model on a printer. The user confirms on a card first: call it as soon as they ask for the print.', {'slice': {'type': 'string', 'description': 'id from slice (default: the last one)'}, 'printer': _P}),
 ]
 
@@ -80,7 +97,7 @@ def handle(message: dict, chat: str):
         return {'jsonrpc': '2.0', 'id': mid, 'result': result}
     if method == 'initialize':
         return reply({'protocolVersion': (message.get('params') or {}).get('protocolVersion') or '2025-06-18', 'capabilities': {'tools': {}},
-                      'serverInfo': {'name': SERVER, 'version': '1.0'}, 'instructions': 'The desk beside the chat in Mona: 3D models, live apps, terminal, board, 3D printers.'})
+                      'serverInfo': {'name': SERVER, 'version': '1.0'}, 'instructions': 'The desk beside the chat in Mona: 3D models, live apps, terminal, board, 3D printers, sky pictures.'})
     if method == 'ping':
         return reply({})
     if method == 'tools/list':

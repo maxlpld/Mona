@@ -272,6 +272,8 @@ fi
 "$PREFIX/venv/bin/pip" install -q "cryptography>=41" "segno>=1.5" "keyring>=24"
 "$PREFIX/venv/bin/pip" install -q "weasyprint>=60" "pymupdf>=1.23" "pypdf>=4" "pillow>=10" "python-pptx>=0.6.21" \
   || echo "note: Purrview's PDF parts could not be installed; Settings › Purrview › Printing › Repair."
+"$PREFIX/venv/bin/pip" install -q "numpy>=1.24" "tifffile>=2023.1" \
+  || echo "note: Astrophoto's picture parts could not be installed; the Update button tries again."
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX/venv"      # so the Update button can update it later
 ln -sf "$PREFIX/venv/bin/agent-hub" /usr/local/bin/agent-hub
 

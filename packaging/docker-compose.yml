@@ -61,6 +61,7 @@ services:
             && /opt/agent-hub/bin/pip install --no-deps /tmp/agent_hub-$${AGENT_HUB_VERSION}-py3-none-any.whl \
             && /opt/agent-hub/bin/pip install "cryptography>=41" "segno>=1.5" "keyring>=24" \
             && /opt/agent-hub/bin/pip install "weasyprint>=60" "pymupdf>=1.23" "pypdf>=4" "pillow>=10" "python-pptx>=0.6.21" \
+            && /opt/agent-hub/bin/pip install "numpy>=1.24" "tifffile>=2023.1" \
             && rm /tmp/agent_hub-$${AGENT_HUB_VERSION}-py3-none-any.whl
         RUN npm install -g @anthropic-ai/claude-code @openai/codex || true
         # 0.26.2: the slicer is part of the image, so a print can be prepared and started from the phone. It slices a

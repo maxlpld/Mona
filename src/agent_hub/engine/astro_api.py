@@ -1,0 +1,92 @@
+"""Routes of the Astrophoto page (0.29), mixed into ``engine.api.Api``; documented in docs/API.md.
+
+The library (``agent_hub.astro.library``) is made the first time it is used, so the engine starts even where numpy is
+missing (the page then says what to do)."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+_made = threading.Lock()
+
+
+def library(engine):
+    lib = getattr(engine, '_astro', None)
+    if lib is not None:
+        return lib
+    with _made:
+        lib = getattr(engine, '_astro', None)
+        if lib is None:
+            try:
+                from ..astro.library import Library
+            except ImportError as exc:
+                raise RuntimeError('Astrophoto needs numpy and tifffile, which this installation does not have yet: '
+                                   'press Update in Settings (they are installed with it)') from exc
+            from ..documents import settings
+            lib = Library(lambda: settings.documents_home(engine.documents.conf()), Path(engine.root) / 'cache' / 'astro',
+                          engine.events.publish)
+            engine._astro = lib
+    return lib
+
+
+def _raw(q) -> bytes:
+    b = q.body
+    if isinstance(b, dict) and b.get('_raw') is not None:
+        return b['_raw']
+    raise ValueError('send the file as the request body')
+
+
+def _plain(fn):
+    """What went wrong with a picture is said as it is (400), never as an internal error."""
+    def run(q):
+        from ..astro.imageio import PictureError
+        try:
+            return fn(q)
+        except PictureError as exc:
+            raise ValueError(str(exc)) from exc
+        except MemoryError as exc:
+            raise RuntimeError('this picture is too large for the memory of this computer') from exc
+    return run
+
+
+class AstroRoutes:
+    def astro_routes(self, r_):
+        L = lambda: library(self.engine)                  # noqa: E731
+        r = lambda m, path, fn: r_(m, '/api/v1/astro' + path, _plain(fn))      # noqa: E731
+        pid = lambda q: self._astro_id(q)                 # noqa: E731
+        r('GET', '', lambda q: {'pictures': L().list(), 'root': str(L().root())})
+        r('POST', '/upload', lambda q: L().upload(q.q('upload'), int(q.q('offset') or 0), _raw(q)))
+        r('POST', '/import', lambda q: L().finish(str(q.get('upload') or ''), str(q.get('name') or ''), str(q.get('title') or '')))
+        r('GET', '/{id}', lambda q: L().state(pid(q)))
+        r('PUT', '/{id}', lambda q: L().set_recipe(pid(q), recipe=q.get('recipe'), change=q.get('change'), by='you',
+                                                  client=str(q.get('client') or ''), group=str(q.get('group') or '')))
+        r('POST', '/{id}/auto', lambda q: L().set_recipe(pid(q), recipe=__import__('agent_hub.astro.process', fromlist=['auto_recipe']).auto_recipe(),
+                                                         by='you', client=str(q.get('client') or '')))
+        r('POST', '/{id}/undo', lambda q: L().undo(pid(q), False, str(q.get('client') or '')))
+        r('POST', '/{id}/redo', lambda q: L().undo(pid(q), True, str(q.get('client') or '')))
+        r('PATCH', '/{id}', self.astro_patch)
+        r('DELETE', '/{id}', lambda q: L().trash(pid(q)))
+        r('POST', '/{id}/duplicate', lambda q: L().duplicate(pid(q)))
+        r('GET', '/{id}/preview', lambda q: (200, L().preview(pid(q)), 'image/jpeg'))
+        r('GET', '/{id}/before', lambda q: (200, L().before(pid(q), q.q('crop') == '0'), 'image/jpeg'))
+        r('GET', '/{id}/thumb', lambda q: (200, L().thumb(pid(q)), 'image/jpeg'))
+        r('GET', '/{id}/region', lambda q: (200, L().region(pid(q), [float(x) for x in (q.q('box') or '0,0,1,1').split(',')][:4]), 'image/jpeg'))
+        r('GET', '/{id}/export', self.astro_export)
+
+    @staticmethod
+    def _astro_id(q) -> str:
+        import urllib.parse
+        return urllib.parse.unquote(q.params['id'])
+
+    def astro_patch(self, q):
+        lib = library(self.engine)
+        p = self._astro_id(q)
+        if q.get('note') is not None:
+            lib.set_note(p, str(q.get('note')))
+        if q.get('title'):
+            return lib.rename(p, str(q.get('title')))
+        return lib.public(p)
+
+    def astro_export(self, q):
+        data, _name, mime = library(self.engine).export(self._astro_id(q), q.q('format') or 'tif16')
+        return 200, data, mime

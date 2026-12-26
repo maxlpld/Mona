@@ -63,6 +63,8 @@ SERVER_DEPS = ['cryptography>=41', 'segno>=1.5', 'keyring>=24', 'pypdf>=4', 'pil
                'python-pptx>=0.6.21']   # 0.15: Notes' PDF tools; 0.18: PowerPoint export of the Presentations page
 # 0.14: Purrview's PDF and its source PDFs, kept by every update (they were missing after an in-app update)
 NEWSPAPER_DEPS = ['weasyprint>=60', 'pymupdf>=1.23', 'pypdf>=4', 'pillow>=10']
+# 0.29: Astrophoto (reading and editing sky pictures), installed by the Update button itself
+ASTRO_DEPS = ['numpy>=1.24', 'tifffile>=2023.1']
 
 
 def runtime_fits(venv: Path) -> bool:
@@ -94,6 +96,7 @@ def install_container(wheel: Path, version: str) -> tuple[bool, str]:
 def _newspaper_deps(py) -> None:
     """Best effort: a missing wheel for one platform must not stop the update itself."""
     _run([str(py), '-m', 'pip', 'install', '-q', *NEWSPAPER_DEPS])
+    _run([str(py), '-m', 'pip', 'install', '-q', *ASTRO_DEPS])           # 0.29: Astrophoto
 
 
 def install_here(wheel: Path) -> tuple[bool, str]:

@@ -7,13 +7,14 @@ import { AppPane } from './apppane.js';
 import { BoardPane } from './boardpane.js';
 import { TerminalPane } from './terminalpane.js';
 import { PrintersPane } from './printers.js';
+import { AstroPane, importPictures } from './astro.js';
 import { pickFiles } from './latex.js';
 
 export const CLIENT = Math.random().toString(36).slice(2, 12);
 export const MODEL_FILES = /\.(stl|step|stp|3mf|obj|scad)$/i;
 const SIZES = 'mona-desk-sizes';
-const PANES = { model: ModelPane, app: AppPane, board: BoardPane, terminal: TerminalPane, printers: PrintersPane };
-const ICONS = { model: 'cube', app: 'app-window', board: 'board', terminal: 'prompt', printers: 'printer3d' };
+const PANES = { model: ModelPane, app: AppPane, board: BoardPane, terminal: TerminalPane, printers: PrintersPane, astro: AstroPane };   // 0.29: astro
+const ICONS = { model: 'cube', app: 'app-window', board: 'board', terminal: 'prompt', printers: 'printer3d', astro: 'saturn' };
 const load = () => { try { return JSON.parse(localStorage.getItem(SIZES) || '{}') || {}; } catch { return {}; } };
 const store = (v) => { try { localStorage.setItem(SIZES, JSON.stringify(v)); } catch {} };
 const narrow = () => window.matchMedia('(max-width: 900px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px)').matches;
@@ -202,6 +203,7 @@ export class Desk {
       { label: 'Terminal', icon: 'prompt', onclick: () => this.terminal() },
       { label: 'Live app…', icon: 'app-window', onclick: () => this.pickApp() },
       { label: '3D printers', icon: 'printer3d', onclick: () => this.open('printers', '', '3D printers') },
+      { label: 'Sky picture…', icon: 'saturn', onclick: () => this.pickPicture() },
       this.data.tabs.some((t) => t.kind === 'terminal') && this.sizes.terminal === 'side' && !narrow() ? { label: 'Move the terminals below the chat', icon: 'dock', onclick: () => this.moveTerminals('below') } : null,
     ]);
   }
@@ -248,6 +250,13 @@ export class Desk {
     let got = (r.boards || []).length ? await this.choose('Board', r.boards.map((b) => ({ icon: 'board', title: b.title, ref: b.board })), 'New board', '') : 'new';
     if (got === 'new') got = { ref: (await api.post('/api/v1/boards', { title: '' })).board };
     if (got) this.open('board', got.ref, got.ref);
+  }
+
+  async pickPicture() {
+    const r = await api.get('/api/v1/astro').catch(() => ({ pictures: [] }));
+    const got = await this.choose('Sky picture', (r.pictures || []).map((p) => ({ icon: 'saturn', title: p.title, note: `${p.width} × ${p.height}`, ref: p.id })), 'Import a picture…', 'No picture yet.');
+    if (got === 'new') { const [p] = await importPictures(await pickFiles('.tif,.tiff,.fits,.fit,.fts,.png,.jpg,.jpeg', false)); if (p) this.open('astro', p.id, p.title); }
+    else if (got) this.open('astro', got.ref, got.title);
   }
 
   async pickApp() {

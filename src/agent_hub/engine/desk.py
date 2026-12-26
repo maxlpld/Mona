@@ -18,7 +18,7 @@ from pathlib import Path
 from ..documents import cad, versions
 from .terminals import Terminals, readable
 
-KINDS = ('model', 'app', 'terminal', 'board', 'printers')
+KINDS = ('model', 'app', 'terminal', 'board', 'printers', 'astro')          # 0.29: astro, a sky picture
 APP_CSP = ("sandbox allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads; default-src http: https: data: blob: 'unsafe-inline' "
            "'unsafe-eval'; frame-ancestors 'self'")
 BOARD_LIMIT = 40_000_000
@@ -167,7 +167,10 @@ class Desk:
                '`board_draw` draws and writes on it, live: when the user asks for a drawing, a sketch, a diagram, an explanation or a correction on the board, draw it there (never as an SVG file or as text in '
                'the chat), look at the picture you get back and correct it.',
                '- **3D printers**: `printers_list` (status, loaded filaments), `printer_camera`, `printer_control`, `slice`, `print_start`. Starting or stopping a print shows the user a card to confirm; '
-               'call the tool directly when they ask for it, the card is the question. Say time, weight and colours after slicing.']
+               'call the tool directly when they ask for it, the card is the question. Say time, weight and colours after slicing.',
+               '- **Astrophotos** (sky pictures: stacked TIFF or FITS from a telescope): `astro_list`, `astro_look` (the picture now, its settings and its numbers), `astro_edit` (change the '
+               'settings: background gradient, colour calibration, stretch, noise, stars, sharpening, colour, curves, framing), `astro_import` (a picture file). The picture itself is never changed and the user can '
+               'undo each edit. When asked to treat a picture, look first, change a few settings, look at the result and correct it; say in a sentence what you did.']
         tabs = d.get('tabs') or []
         if tabs:
             out.append('Open now: ' + '; '.join(f"{t['kind']} “{t['title'] or t['ref']}”" + (' (in front)' if t['id'] == d.get('active') and d.get('open') else '') for t in tabs) + '.')
@@ -440,7 +443,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         shutil.move(str(f), str(bin_ / (time.strftime('%Y%m%d-%H%M%S ') + f.name)))
 
     # ================================================================ Mona's tools
-    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list'}
+    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look'}
 
     def tool(self, chat_id: str, name: str, a: dict) -> list[dict]:
         chat = self.engine.call(lambda: self.engine.store.get_chat(chat_id)) if chat_id else None
@@ -466,7 +469,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         if front or tabs:
             return (front or tabs[-1])['ref']
         raise DeskError({'model': 'no 3D model is open beside this chat', 'app': 'no app is open beside this chat', 'terminal': 'no terminal is open beside this chat (the user opens one with + › Terminal)',
-                         'board': 'no board is open beside this chat', 'printers': ''}[kind])
+                         'board': 'no board is open beside this chat', 'printers': '', 'astro': ''}[kind])
 
     def _roots(self, chat: dict) -> list[Path]:
         def get():
@@ -501,6 +504,91 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
                 raise DeskError('the turn ended before the user answered')
         if box.get('behavior') != 'allow':
             raise DeskError(box.get('message') or 'The user said no.')
+
+    # ---- astrophotos (0.29)
+    def _astro(self):
+        from .astro_api import library
+        return library(self.engine)
+
+    def _astro_pick(self, chat, wanted: str) -> str:
+        lib = self._astro()
+        if wanted:
+            for p in lib.list():
+                if wanted in (p['id'], p['title']):
+                    return p['id']
+            raise DeskError(f'there is no picture “{wanted}” (astro_list gives their names)')
+        if chat.get('id'):
+            fresh = self.engine.call(self.state, chat['id'])
+            tabs = [t for t in fresh['tabs'] if t['kind'] == 'astro']
+            front = next((t for t in tabs if t['id'] == fresh.get('active')), None)
+            if front or tabs:
+                return (front or tabs[-1])['ref']
+        if lib.last:
+            return lib.last
+        items = lib.list()
+        if not items:
+            raise DeskError('there is no picture in Astrophoto yet: import one with astro_import, or ask the user to')
+        return items[0]['id']
+
+    def _astro_seen(self, pid: str, note: str = '') -> list[dict]:
+        lib = self._astro()
+        out = [text(lib.summary(pid))]
+        if note:
+            out.insert(0, text(note))
+        return out + [picture(lib.preview(pid), 'image/jpeg')]           # at most 1600 pixels wide
+
+    def do_astro_list(self, chat, a):
+        return [text([{k: p[k] for k in ('id', 'title', 'width', 'height', 'format', 'steps_on', 'modified')} for p in self._astro().list()[:80]] or 'no picture yet')]
+
+    def do_astro_look(self, chat, a):
+        pid = self._astro_pick(chat, str(a.get('picture') or ''))
+        if a.get('region'):
+            box = [float(v) for v in a['region']][:4]
+            return [text(f'1:1 view of {box} of “{pid}”')] + [picture(self._astro().region(pid, box), 'image/jpeg')]
+        return self._astro_seen(pid)
+
+    def do_astro_edit(self, chat, a):
+        from ..astro import process
+        lib = self._astro()
+        pid = self._astro_pick(chat, str(a.get('picture') or ''))
+        if a.get('undo'):
+            lib.undo(pid)
+            note = 'Undone.'
+        else:
+            if a.get('start') == 'auto':
+                recipe = process.auto_recipe()
+                recipe['frame'] = lib.meta(pid)['recipe']['frame']
+            elif a.get('start') == 'none':
+                recipe = process.default_recipe()
+                recipe['frame'] = lib.meta(pid)['recipe']['frame']
+            else:
+                recipe = lib.meta(pid)['recipe']
+            change = a.get('change') if isinstance(a.get('change'), dict) else {}
+            unknown = [s for s in change if s not in process.ORDER]
+            if unknown:
+                raise DeskError(f'unknown steps {unknown}: the steps are {list(process.ORDER)}')
+            for step, values in change.items():
+                if isinstance(values, dict):
+                    bad = [k for k in values if k not in process.DEFAULTS[step]]
+                    if bad:
+                        raise DeskError(f'unknown settings {bad} for {step}; it has {list(process.DEFAULTS[step])}')
+            r = lib.set_recipe(pid, recipe=process.merge(recipe, change), by='mona')
+            note = 'Changed (the user can undo it).' if r.get('changed') else 'Nothing changed: these were already the settings.'
+        self._show(chat, 'astro', pid, pid)
+        return self._astro_seen(pid, note)
+
+    def do_astro_import(self, chat, a):
+        from .. import policy
+        from ..files import is_sensitive
+        p = Path(str(a.get('file') or '')).expanduser()
+        if not p.is_absolute():
+            raise DeskError('give the full path of the picture file')
+        p = p.resolve()
+        if not policy.inside(str(p), self._roots(chat) + [Path(self.engine.root) / 'files']) or is_sensitive(p) or not p.is_file():
+            raise DeskError('this file cannot be read from here')
+        info = self._astro().add(p, p.name, str(a.get('title') or ''))
+        self._show(chat, 'astro', info['id'], info['id'])
+        return self._astro_seen(info['id'], 'Imported and shown beside the chat.')
 
     # ---- models
     def do_models_list(self, chat, a):

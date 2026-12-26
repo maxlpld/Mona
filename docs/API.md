@@ -537,6 +537,28 @@ Events: `learn.anim` (`id`, `state`: queued, rendering, ready, failed, `error`, 
 | GET | `/api/v1/learn/manim` | `{available, python, latex, ffmpeg, install, system_libs}` |
 | POST | `/api/v1/learn/manim/install` | install Manim in Mona's own environment (`<data>/learn/manim`) |
 
+## Astrophoto (0.29)
+
+A picture is a folder in `<default folder>/Astrophoto/<id>/`: the file as it was imported (never changed) and
+`astro.json` (`title`, `recipe`, `history`, `redo`, `rev`, `note`). The recipe has one entry per step, applied in this
+order: `frame`, `background`, `calibrate`, `stretch`, `noise`, `stars`, `sharpen`, `colour`, `curves`
+(`agent_hub/astro/process.py`: `DEFAULTS`, `LIMITS`). Previews and the working copy are in `<data>/cache/astro`.
+Events: `astro.list` (added, renamed, deleted), `astro.changed` (`image`, `rev`, `by`: you | mona, `client`).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/astro` | `{pictures: [{id, title, source, width, height, format, bits, object, made, modified, rev, steps_on, edited, can_undo, can_redo, note}], root}` |
+| POST | `/api/v1/astro/upload` | `?upload=&offset=`, a part of a file as the body (at most 60 MB a part) → `{upload, size}`; the first part without `upload` |
+| POST | `/api/v1/astro/import` | `{upload, name, title?}` → the new picture (TIFF, FITS, PNG, JPEG) |
+| GET | `/api/v1/astro/{id}` | the picture with `recipe`, `histogram` (`r`, `g`, `b`, `l`, `clipped_black`, `clipped_white`), `stats`, `framed_size`, `formats`, `defaults` |
+| PUT | `/api/v1/astro/{id}` | `{recipe}` (all of it) or `{change}` (only what moves), `group?` (quick changes of one thing: one step to undo), `client?` → `{rev, histogram, stats, changed}` |
+| POST | `/api/v1/astro/{id}/auto` · `/undo` · `/redo` · `/duplicate` | the automatic start, undo, redo, a copy |
+| PATCH | `/api/v1/astro/{id}` | `{title?}` (rename), `{note?}` |
+| DELETE | `/api/v1/astro/{id}` | to `.trash` in the Astrophoto folder |
+| GET | `/api/v1/astro/{id}/preview` · `/thumb` · `/before` (`?crop=0`: not cropped) | JPEG |
+| GET | `/api/v1/astro/{id}/region` | `?box=x0,y0,x1,y1`: a part at full size (fractions of the framed picture), JPEG |
+| GET | `/api/v1/astro/{id}/export` | `?format=` `tif16`, `tif32`, `png16`, `png`, `jpg`, `fits`: the full picture with its settings |
+
 ## Purrview (0.9)
 
 A personalised newspaper of scientific papers (see [NEWSPAPER.md](NEWSPAPER.md)). `{id}` is an edition (`2026-12-07`,

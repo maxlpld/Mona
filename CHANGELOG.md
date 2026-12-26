@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.29.0 — Astrophoto: your sky pictures, from the telescope to the finished image
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **Astrophoto** (asked for), in the sidebar under Create, with a Saturn icon: your sky pictures as cards with their
+  preview. Import the stacked TIFF your telescope saved at the end of the night (or a FITS, PNG or JPEG) with the button
+  or by dropping it on the page. Big files are sent in parts, so it works from the phone too.
+- **The picture itself is never changed**: only its settings are, so every change can be undone (Undo, Redo, on every
+  device). Moving one slider for a while counts as one step to undo. A new picture starts only stretched, so you see it.
+- **The editing steps**, each with a switch and a few sliders, always in the right order:
+  - **Framing**: turn, mirror, crop with handles and proportions (free, 1:1, 4:5, 3:2, 16:9).
+  - **Background gradient**: removes light pollution, moonlight and vignetting.
+  - **Colour calibration**: a neutral grey sky and a white balance taken from the stars.
+  - **Stretch**: automatic, or arcsinh (keeps the colour of the stars).
+  - **Noise**: brightness and colour noise, stronger in the dark sky than on the object.
+  - **Stars**: makes them smaller, without dark rings.
+  - **Sharpen**: only the bright parts, so the sky's noise stays down.
+  - **Colour**: saturation, vibrance, hue, temperature, tint, removing green. The sky stays grey.
+  - **Curves**: black and white points, brightness, contrast, shadows, highlights, and a curve for all colours or
+    each one (drag the points).
+- **Automatic**: gradient, calibration, stretch, noise and colour in one click, a good start to adjust from.
+- **Looking closely**: the histogram, **Before** (the picture only made visible), and **1:1** (or double-click a
+  spot) shows that part at full size, exactly as the export will be. Drag to move around.
+- **Export**: TIFF 16-bit or 32-bit, PNG 16-bit or 8-bit, JPEG, or FITS, at full size, saved by Mona where you choose.
+- **Ask Mona**: the box under the steps (or *Ask Mona* at the top) opens the picture beside a chat. Mona looks at it,
+  changes the settings, looks at the result again and says what she did. The editor follows live, and the notice
+  has an Undo button. Beside any chat: **+ › Sky picture**.
+- **Mona's tools**: `astro_list`, `astro_look` (the settings, numbers such as sky level, colour, noise and clipping,
+  the picture, or a part at full size), `astro_edit` (only the settings that change, the automatic start, undo) and
+  `astro_import` (a picture file from the chat's folder).
+- FITS frames: 2 or 3 axes, any number type, the row order, and frames from a colour sensor (their Bayer pattern)
+  joined into colour.
+- Each picture has a note (telescope, date, sky …), and can be renamed, duplicated or deleted (to the folder's trash).
+- **Nothing to install by hand**: the Update button installs what the editor needs (numpy, tifffile), on the server
+  in Docker as on the desktop.
+- Engine: `agent_hub/astro/` (imageio, process, library), routes under `/api/v1/astro` (docs/API.md), desk tab kind
+  `astro`.
+- Tests: `tests/test_astro_029.py`, `tests/test_astro_ui_029.py`.
+- Coming next: connecting the telescope over its Wi-Fi so the night's pictures arrive here by themselves, and
+  planning what to point at from your place and the time.
+
 ## 0.28.0 — Purrsuit: learn a subject with Mona as a tutor
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

@@ -188,6 +188,7 @@ export const ICONS = {
   "revolve": "<ellipse cx=\"12\" cy=\"17\" rx=\"7\" ry=\"2.5\"/><path d=\"M5 17V8.5M19 17V8.5\"/><ellipse cx=\"12\" cy=\"8.5\" rx=\"7\" ry=\"2.5\"/><path d=\"M12 3v18\" stroke-dasharray=\"2 2\"/>",
   "rotate": "<path d=\"M19.5 12a7.5 7.5 0 1 1-2.2-5.3\"/><path d=\"M19.5 4.5v4h-4\"/>",
   "run": "<path d=\"M8 5.5v13l10-6.5z\"/>",
+  "saturn": "<path d=\"M15.80 15.25A5 5 0 0 1 10.83 16.86M7.78 14.69A5 5 0 1 1 16.99 11.69\"/><path d=\"M16.50 7.87A10.4 3.0 -18 1 1 5.94 11.30\"/>",
   "save": "<path d=\"M5 4.5h11l3.5 3.5V19a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5z\"/><path d=\"M8 4.5v5h7v-5\"/><rect x=\"7.5\" y=\"13\" width=\"9\" height=\"6.5\"/>",
   "scan": "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"1.5\"/><path d=\"M3.5 16l5-5 4 4 3-3 5 5\"/><circle cx=\"15.5\" cy=\"8.5\" r=\"1.3\"/>",
   "schedule": "<path d=\"M9 6.5h11M9 12h11M9 17.5h11\"/><path d=\"M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1\"/>",

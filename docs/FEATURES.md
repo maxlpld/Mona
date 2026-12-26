@@ -349,3 +349,18 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | “Learn this” in any chat (top bar, chat menu, and under each reply): Purrsuit opens on that subject with the chat's context | ✓ | ✓ | — | |
 | Practise a lesson: a new session of problems on what you established | ✓ | ✓ | — | |
 | Lessons fit the phone: the map one tap away, sliders sized for a finger | n/a | ✓ | — | |
+
+## 0.29: Astrophoto — sky pictures
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Astrophoto page (Saturn icon, under Create): your sky pictures as cards with their preview; import a stacked TIFF, FITS, PNG or JPEG (button or drop), sent in parts so big files and phones work | ✓ | ✓ | — | `#/astro`; files in `<default folder>/Astrophoto` |
+| The picture is never changed: its settings (`astro.json`) say how it is shown and exported; undo and redo on every device; a slider moved quickly is one step to undo | ✓ | ✓ | — | |
+| Editing steps, each a switch and a few sliders, in a fixed order: framing (turn, mirror, crop with proportions), background gradient, colour calibration (grey sky, white balance from the stars), stretch (automatic or arcsinh), noise (brightness and colour), stars (smaller, no dark rings), sharpen (bright parts only), colour (saturation, vibrance, hue, temperature, tint, green removal), curves (levels, brightness, contrast, shadows, highlights, a curve per colour) | ✓ | ✓ | — | `agent_hub/astro/process.py` (numpy) |
+| Automatic start: gradient, calibration, stretch, noise and colour in one click | ✓ | ✓ | — | |
+| Histogram, Before (the picture only made visible), 1:1 view of any part at full size (drag to move), exactly as the export | ✓ | ✓ | — | the measured numbers of the preview are reused |
+| Export: TIFF 16-bit or 32-bit float, PNG 16- or 8-bit, JPEG, FITS — saved by Mona where you choose | ✓ | ✓ | — | |
+| FITS frames: 2 or 3 axes, any number type, row order, colour sensor (Bayer pattern) joined into colour | ✓ | n/a | — | |
+| Beside a chat (+ › Sky picture, or Ask Mona on the page): the editor follows what Mona changes, with Undo in the notice | ✓ | ✓ | — | desk tab kind `astro` |
+| Mona's tools: `astro_list`, `astro_look` (settings, numbers, picture, or a 1:1 part), `astro_edit` (partial changes, automatic start, undo), `astro_import` | ✓ | n/a | — | `mona-desk` tool server |
+| Rename, note (telescope, date, sky …), duplicate, delete (to the folder's trash) | ✓ | ✓ | — | |

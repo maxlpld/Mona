@@ -9,6 +9,8 @@ _SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
         'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{d}</svg>')
 
 ICONS = {
+    # ---- 0.29: Astrophoto (Saturn: the planet, its ring passing in front)
+    'saturn': '<path d="M15.80 15.25A5 5 0 0 1 10.83 16.86M7.78 14.69A5 5 0 1 1 16.99 11.69"/><path d="M16.50 7.87A10.4 3.0 -18 1 1 5.94 11.30"/>',
     # ---- 0.26: the desk beside a chat and the Workshop
     'printer3d': '<path d="M4 4v16h16V4"/><path d="M4 4h16"/><path d="M4 9h16"/><path d="M10 9v2.2l2 1.8 2-1.8V9"/><path d="M8.5 20v-3.500h7V20"/>',
     'board': '<rect x="3.5" y="4.5" width="17" height="12.5" rx="1.5"/><path d="M7 13.500c1.500-4 3-4 3.500-1.500s1.500 1 2.500-1 2-2 3.500-1.500"/><path d="M9 20l1.500-3M15 20l-1.500-3"/>',

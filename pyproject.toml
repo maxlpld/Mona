@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-hub"
-version = "0.28.0"
-description = "Mona — your AI agents (Claude Code, Codex, APIs, local models) on your own engine: app window, browser and iPhone web app, approvals, skills, worktrees, calendar, to-do, e-mail, a daily newspaper of papers"
+version = "0.29.0"
+description = "Mona — your AI agents (Claude Code, Codex, APIs, local models) on your own engine: app window, browser and iPhone web app, approvals, skills, worktrees, calendar, to-do, e-mail, a daily newspaper of papers, sky pictures"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "maxlpld" }]
-dependencies = ["PySide6>=6.6", "cryptography>=41", "segno>=1.5", "tzdata; sys_platform == 'win32'", "pypdf>=4", "pillow>=10", "python-pptx>=0.6.21"]
+dependencies = ["PySide6>=6.6", "cryptography>=41", "segno>=1.5", "tzdata; sys_platform == 'win32'", "pypdf>=4", "pillow>=10", "python-pptx>=0.6.21", "numpy>=1.24", "tifffile>=2023.1"]
 
 [project.optional-dependencies]
 voice = ["vosk>=0.3.45", "numpy>=1.24"]
@@ -18,7 +18,7 @@ keyring = ["keyring>=24"]
 monitor = ["psutil>=5.9"]
 pdf = ["pypdf>=4", "pillow>=10"]
 newspaper = ["pymupdf>=1.23", "weasyprint>=60", "pypdf>=4"]
-server = ["cryptography>=41", "segno>=1.5", "keyring>=24"]
+server = ["cryptography>=41", "segno>=1.5", "keyring>=24", "numpy>=1.24", "tifffile>=2023.1"]
 all = ["vosk>=0.3.45", "numpy>=1.24", "keyring>=24", "psutil>=5.9", "pypdf>=4"]
 test = ["pytest>=7", "playwright>=1.40"]
 
