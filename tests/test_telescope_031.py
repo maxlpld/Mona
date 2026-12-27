@@ -486,6 +486,7 @@ def test_monas_tools(hub):  # noqa: F811
     handle, api = hub
     api.post(T + '/do', {'do': 'place', 'lat': LAT, 'lon': LON, 'name': 'Basel'})
     desk = handle.engine.desk
+    handle.engine._telescope.clock = lambda: NIGHT                          # the same sky at any hour the tests run
     got = json.loads(desk.tool('', 'telescope_targets', {})[0]['text'])
     assert got['targets_up_now']
     assert 'Moon' in desk.tool('', 'telescope_targets', {'object': 'Moon'})[0]['text']
