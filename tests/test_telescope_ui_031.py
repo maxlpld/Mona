@@ -68,8 +68,11 @@ def test_a_night_with_a_phone_and_a_laptop(two):
     pc.click('text=Use this device’s location')
     pc.wait_for_selector('text=47.560, 7.590')
     # the arrows move while they are held, and stop when let go
-    pad = pc.locator('.tele-pad [aria-label="Up"]').bounding_box()
-    pc.mouse.move(pad['x'] + 20, pad['y'] + 20)
+    up = pc.locator('.tele-pad [aria-label="Up"]')
+    pad = lambda: up.evaluate_all("(e) => { if (!e[0]) return null; const r = e[0].getBoundingClientRect(); return [r.x + 20, r.y + 20]; }")     # noqa: E731
+    wait(lambda: pc.locator('.tele-tabs').count() and r.place)
+    wait(lambda: pad() and pad() == (time.sleep(0.5), pad())[1])                # the page is redrawn once the sky is known
+    pc.mouse.move(*pad())
     pc.mouse.down()
     wait(lambda: r.motors[1] > 0.1)
     pc.mouse.up()
