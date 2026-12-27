@@ -50,6 +50,7 @@ class Library:
         self.jobs: list[dict] = []                # 0.30: stacking planet videos, one at a time
         self.queue: list = []
         self.job_lock = threading.Lock()
+        self._studio = None                       # 0.30.1: the videos open on the stacking screen
 
     # ------------------------------------------------------------ places
     def root(self) -> Path:
@@ -392,7 +393,29 @@ class Library:
         pics = sum(1 for f in p.iterdir() if f.is_file() and f.suffix.lower() in planetary.PICTURES)
         return {'path': str(p), 'videos': vids, 'pictures': pics}
 
-    def stack(self, sources: list, options: dict | None = None, together: bool = False, title: str = '', uploads: list | None = None) -> dict:
+    @property
+    def studio(self):
+        if self._studio is None:
+            from .studio import Studio
+            self._studio = Studio(self)
+        return self._studio
+
+    def take_upload(self, u: dict, folder: Path) -> Path:
+        """A file sent in parts ({upload, name}) is moved into ``folder`` under its name."""
+        token = str(u.get('upload') or '')
+        f = self.cache_root / '.uploads' / (token if re.fullmatch(r'[A-Za-z0-9_-]{8,40}', token) else '-')
+        if not f.is_file():
+            raise AstroError('nothing was sent for ' + str(u.get('name') or 'a video'))
+        name = Path(safe(Path(str(u.get('name') or 'video.ser')).name))
+        dst, n = folder / name, 2
+        while dst.exists():
+            dst, n = folder / f'{name.stem} {n}{name.suffix}', n + 1
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(f), str(dst))
+        return dst
+
+    def stack(self, sources: list, options: dict | None = None, together: bool = False, title: str = '', uploads: list | None = None,
+              plans: list | None = None, session: str = '') -> dict:
         """Start stacking (one job at a time, in the background): ``sources`` paths on this computer, ``uploads``
         [{upload, name}] files sent in parts. → the job; ``astro.job`` events say how it goes."""
         from . import planetary
@@ -401,28 +424,22 @@ class Library:
         files = [Path(s) for s in sources or []]
         temp = []
         for u in uploads or []:
-            token = str(u.get('upload') or '')
-            f = self.cache_root / '.uploads' / (token if re.fullmatch(r'[A-Za-z0-9_-]{8,40}', token) else '-')
-            if not f.is_file():
-                raise AstroError('nothing was sent for ' + str(u.get('name') or 'a video'))
-            dst = self.cache_root / '.stack' / jid / safe(Path(str(u.get('name') or 'video.ser')).name)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(f), str(dst))
+            dst = self.take_upload(u, self.cache_root / '.stack' / jid)
             files.append(dst)
             temp.append(dst)
         items = []
         for f in files:
             if not f.exists():
                 raise KeyError(f'there is no {f}')
-            items += planetary.sources_in(f)
+            items += [f] if plans else planetary.sources_in(f)
         if not items:
             raise AstroError('nothing to stack')
         job = {'id': jid, 'state': 'queued', 'stage': 'Waiting', 'done': 0, 'total': 0, 'names': [i.name for i in items],
                'current': '', 'pictures': [], 'error': '', 'made': time.time(), 'together': bool(together and len(items) > 1),
-               'options': {k: v for k, v in vars(opts).items()}, 'title': title.strip()}
+               'options': {k: v for k, v in vars(opts).items()}, 'title': title.strip(), 'session': session}
         with self.job_lock:
             self.jobs = [j for j in self.jobs if j['state'] in ('queued', 'running') or time.time() - j['made'] < 86400][-30:] + [job]
-            self.queue.append((job, items, opts, temp))
+            self.queue.append((job, items, opts, temp, plans or [None] * len(items)))
             start = not any(j['state'] == 'running' for j in self.jobs)
         self.publish('astro.job', job=self._job_public(job))
         if start:
@@ -460,7 +477,7 @@ class Library:
             with self.job_lock:
                 if not self.queue:
                     return
-                job, items, opts, temp = self.queue.pop(0)
+                job, items, opts, temp, plans = self.queue.pop(0)
             if job.get('cancel'):
                 continue
             job['state'] = 'running'
@@ -473,9 +490,9 @@ class Library:
                     self.publish('astro.job', job=self._job_public(job))
             try:
                 results = []
-                for item in items:
+                for item, plan in zip(items, plans):
                     job['current'] = item.name
-                    out, rep = planetary.stack(item, opts, progress, lambda: job.get('cancel', False), work_dir=self.cache_root)
+                    out, rep = planetary.stack(item, opts, progress, lambda: job.get('cancel', False), work_dir=self.cache_root, plan=plan)
                     results.append((out, rep, item))
                     if not job['together']:
                         job['pictures'].append(self._add_stack(out, rep, item, opts, job['title'] if len(items) == 1 else ''))

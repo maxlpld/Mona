@@ -561,6 +561,17 @@ a stacking's progress, 0.30). Stacking options: `agent_hub/astro/planetary.py` (
 | GET | `/api/v1/astro/{id}/region` | `?box=x0,y0,x1,y1`: a part at full size (fractions of the framed picture), JPEG |
 | GET | `/api/v1/astro/videos` | `?path=` a folder on the engine computer → `{path, videos: [{name, path, size}], pictures}` (devices that may use the Code page) |
 | POST | `/api/v1/astro/stack` | `{paths?: [video, SER or folder on the engine computer], uploads?: [{upload, name}], options?, together?, title?}` → the job; one runs at a time |
+| GET | `/api/v1/astro/sessions` | 0.30.1: the videos open on the stacking screen: `{sessions: [{id, videos: [{name, state, searched, count}], together, made, job}]}` |
+| POST | `/api/v1/astro/sessions` | `{paths?, uploads?, options?}` → the session (as below) |
+| GET | `/api/v1/astro/sessions/{id}` | `?video=` its number → `state` (ready, running, paused, done), `width`, `height`, `count`, `records` `[[frame, x, y, radius, sharpness, marks]]` (1 found, 2 cut by the edge, 4 shown by the user), `used` (frames in the stack), `picks`, `side`, `region`, `options`, `speed` |
+| PATCH | `/api/v1/astro/sessions/{id}` | `{video, options?, region? (side in pixels, 0: automatic), picks?: {frame: true, false, null}, together?, speed? (0: fastest), title?}` → `{used, picks, side, …}` |
+| DELETE | `/api/v1/astro/sessions/{id}` | close it (videos sent for it are deleted) |
+| POST | `/api/v1/astro/sessions/{id}/search` | `{video, do: play, pause, stop, forget, from?}` |
+| GET | `/api/v1/astro/sessions/{id}/live` | `?video=&after=&width=&bright=`: the frame being searched (`image`, base64 JPEG) and the records after a frame; waits up to a second |
+| GET | `/api/v1/astro/sessions/{id}/look` | `?video=&frame=&width=&bright=&fresh=`: any frame with its record (`guess`: not searched yet) |
+| POST | `/api/v1/astro/sessions/{id}/show` | `{video, frame, shape: [[x, y]…]` or `box: {x, y, size}}`: this is the planet |
+| GET | `/api/v1/astro/sessions/{id}/cutouts` | `?video=&frames=1,2,3` → `{cutouts: {frame: [base64 JPEG, side]}}` |
+| POST | `/api/v1/astro/sessions/{id}/stack` | `{title?, alone? (Mona chooses)}` → the job |
 | GET | `/api/v1/astro/jobs` | `{jobs: [{id, state: queued, running, done, failed, cancelled, stage, done, total, names, current, pictures, error, options}]}` |
 | DELETE | `/api/v1/astro/jobs/{id}` | stop a stacking |
 | GET | `/api/v1/astro/{id}/export` | `?format=` `tif16`, `tif32`, `png16`, `png`, `jpg`, `fits`: the full picture with its settings |

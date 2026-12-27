@@ -9,6 +9,8 @@ _SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
         'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{d}</svg>')
 
 ICONS = {
+    # ---- 0.30.1: draw around something
+    'draw-around': '<path d="M12 4.500c4.700 0 8 2.700 8 6.300S16.700 17 12 17s-8-2.600-8-6.200 3.300-6.300 8-6.300z" stroke-dasharray="3.200 2.800"/><path d="M9.500 17c-.4 1.600-1.500 2.700-3.500 3"/><circle cx="12" cy="10.800" r="1.600"/>',
     # ---- 0.29: Astrophoto (Saturn: the planet, its ring passing in front)
     'saturn': '<path d="M15.80 15.25A5 5 0 0 1 10.83 16.86M7.78 14.69A5 5 0 1 1 16.99 11.69"/><path d="M16.50 7.87A10.4 3.0 -18 1 1 5.94 11.30"/>',
     # ---- 0.26: the desk beside a chat and the Workshop

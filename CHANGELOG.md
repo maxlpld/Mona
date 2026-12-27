@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.30.1 — Planetary stacking you can watch, correct and check
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+- **Fixed: "the planet was not found whole in any frame (it touches the edge of the frame)"** when it was not at the
+  edge. A glow on one side, a bright line at the border or a text in the picture was taken for the planet. Mona now
+  compares every bright object with the sky around it, and follows the planet from frame to frame.
+- **Fixed: videos of a phone held upright** were read scrambled, and an uneven frame rate could repeat or drop frames.
+- **Stack a planet video now opens its own screen** (asked for):
+  - The video plays while Mona looks for the planet: a circle on what she follows, the square she cuts out, and where
+    it has been. **Pause, stop, one frame back or forward**, and a speed (the video's own, slower, faster, fastest).
+  - A **timeline** shows how sharp each frame is and which ones are in the stack; click it to go to any frame.
+  - Paused on any frame, **drag the corners** to change the size of the square, or drag the square onto the planet.
+  - **Draw around the planet** to show it to Mona. She then goes on from there, or searches the whole video with it.
+    It also works on a part of the Moon, where nothing stands out: she follows its look.
+  - Zoom (wheel, pinch, or on the planet) and brighten, to see a faint planet. Neither changes the stack.
+  - **Frames**: all the cut-outs, sharpest first, blurriest first or in order. See one large, take it out, put it back
+    (Shift for several). The share of sharpest frames kept applies at once.
+  - **Stack** uses exactly the frames left in. The screen stays open afterwards, to change something and stack again.
+  - Several videos: one tab each, stacked apart or into one picture. *Stack without checking* does it all as before.
+  - Open stackings are on the Astrophoto page, on every device, until closed (or two days without use).
+- When nothing is found, the message says in how many frames nothing stood out and in how many it was cut.
+- Engine: `agent_hub/astro/tracker.py` (reading any frame, finding, following), `agent_hub/astro/studio.py` (sessions),
+  routes `/api/v1/astro/sessions` (docs/API.md).
+- Tests: `tests/test_studio_0301.py`, `tests/test_studio_ui_0301.py`.
+
 ## 0.30.0 — Planetary stacking: from a video of a planet to one sharp picture
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

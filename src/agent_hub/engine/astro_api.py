@@ -58,6 +58,20 @@ class AstroRoutes:
         # 0.30: planet videos stacked into a picture (paths on this computer: devices that may use the Code page)
         r('GET', '/videos', lambda q: self._c(q) or L().videos(q.q('path')))
         r('POST', '/stack', self.astro_stack)
+        # 0.30.1: the stacking screen (a video searched while you watch, corrected, checked, stacked)
+        S = lambda q: L().studio.get(q.params['id'])      # noqa: E731
+        num = lambda q, k, d=0: int(float(q.q(k) or d))   # noqa: E731
+        r('GET', '/sessions', lambda q: {'sessions': L().studio.list()})
+        r('POST', '/sessions', self.astro_session)
+        r('GET', '/sessions/{id}', lambda q: S(q).full(num(q, 'video')))
+        r('PATCH', '/sessions/{id}', lambda q: S(q).change(q.body))
+        r('DELETE', '/sessions/{id}', lambda q: L().studio.close(q.params['id']))
+        r('GET', '/sessions/{id}/live', lambda q: S(q).live(num(q, 'video'), num(q, 'after', -1), num(q, 'width', 960), q.q('bright') == '1'))
+        r('GET', '/sessions/{id}/look', lambda q: S(q).look(num(q, 'frame'), num(q, 'video'), num(q, 'width', 1600), q.q('bright') == '1', q.q('fresh') == '1'))
+        r('GET', '/sessions/{id}/cutouts', lambda q: S(q).cutouts(num(q, 'video'), [int(x) for x in (q.q('frames') or '').split(',') if x.strip().isdigit()]))
+        r('POST', '/sessions/{id}/search', self.astro_search)
+        r('POST', '/sessions/{id}/show', lambda q: S(q).teach(int(q.get('frame') or 0), q.get('video') or 0, q.get('shape'), q.get('box')))
+        r('POST', '/sessions/{id}/stack', lambda q: L().studio.stack(q.params['id'], str(q.get('title') or ''), bool(q.get('alone'))))
         r('GET', '/jobs', lambda q: {'jobs': L().job_list()})
         r('DELETE', '/jobs/{id}', lambda q: L().job_cancel(q.params['id']))
         r('POST', '/upload', lambda q: L().upload(q.q('upload'), int(q.q('offset') or 0), _raw(q)))
@@ -98,6 +112,20 @@ class AstroRoutes:
             self._c(q)
         return library(self.engine).stack(paths, q.get('options') or {}, bool(q.get('together')), str(q.get('title') or ''),
                                           q.get('uploads') or [])
+
+    def astro_session(self, q):
+        paths = [str(p) for p in (q.get('paths') or []) if str(p).strip()]
+        if paths:
+            self._c(q)
+        return library(self.engine).studio.start(paths, q.get('uploads') or [], q.get('options') or {})
+
+    def astro_search(self, q):
+        s, n, do = library(self.engine).studio.get(q.params['id']), q.get('video') or 0, str(q.get('do') or 'play')
+        if do == 'play':
+            return s.play(n, q.get('from'))
+        if do in ('pause', 'stop', 'forget'):
+            return getattr(s, do)(n)
+        raise ValueError('play, pause, stop or forget')
 
     def astro_export(self, q):
         data, _name, mime = library(self.engine).export(self._astro_id(q), q.q('format') or 'tif16')

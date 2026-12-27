@@ -377,3 +377,14 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Detail step in the editor: sharpening by size (wavelet layers of 1–16 px) and noise in the finest layer, set on a new stack | ✓ | ✓ | — | |
 | `mona-stack` on the command line (same options, sharpened PNG, report) | ✓ | n/a | — | |
 | Mona's tool `astro_stack` | ✓ | n/a | — | |
+
+## 0.30.1: the stacking screen
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Finder: every bright object compared with the sky around it, then followed; not fooled by a glow, a bright line, a text | ✓ | n/a | — | `agent_hub/astro/tracker.py` |
+| Turned phone videos and uneven frame rates; any frame at once by its number | ✓ | ✓ | — | |
+| The video played while the planet is found; pause, stop, step, speed, timeline of sharpness | ✓ | ✓ | — | `#/astro/stack:<id>`, `agent_hub/astro/studio.py` |
+| Resize or move the square, draw around the planet; go on from there or search the whole video with it | ✓ | ✓ | — | |
+| Cut-outs: see large, take out, put back; exactly the frames left in are stacked | ✓ | ✓ | — | |
+| Several videos, together or apart; continue on another device; stack without checking | ✓ | ✓ | — | |

@@ -2,7 +2,7 @@
 
 Works whether the telescope tracked or not: the planet may drift, jump, or cross the whole field. Steps:
 
-1. **Find the planet in every frame** — the largest bright object (not a moon, not a hot pixel), its centre and size.
+1. **Find the planet in every frame** (``tracker.py``) — the round object that stands out, followed from frame to frame.
    Frames where it is cut by the edge or missing are left out.
 2. **Rank the frames** by sharpness (moments of good seeing) and keep the best ones.
 3. **Align**: a reference is made from the very best frames; every kept frame is aligned to it as a whole, then —
@@ -118,14 +118,14 @@ def _ser(path: Path):
         if planes == 3 and colour == 101:
             a = a[..., ::-1]
         return a
-    return {'count': count, 'width': w, 'height': h, 'bayer': bayer, 'frame': frame, 'bits': depth}
+    return {'count': count, 'width': w, 'height': h, 'bayer': bayer, 'frame': frame, 'bits': depth, 'raw': mm, 'scale': scale, 'swap': colour == 101}
 
 
 def _ffprobe(path: Path) -> dict:
     exe = shutil.which('ffprobe')
     if not exe:
         raise StackError('reading videos needs ffmpeg on the computer that runs Mona (SER files and pictures work without it)')
-    r = subprocess.run([exe, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,pix_fmt,nb_frames,r_frame_rate:format=duration',
+    r = subprocess.run([exe, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,pix_fmt,nb_frames,r_frame_rate:stream_side_data=rotation:stream_tags=rotate:format=duration',
                         '-of', 'json', str(path)], capture_output=True, text=True, timeout=60)
     try:
         info = json.loads(r.stdout or '{}')
@@ -139,58 +139,23 @@ def _ffprobe(path: Path) -> dict:
             count = int(float(info.get('format', {}).get('duration') or 0) * float(num) / max(1.0, float(den)))
         except (ValueError, ZeroDivisionError):
             count = 0
-    return {'width': int(s['width']), 'height': int(s['height']), 'pix_fmt': s.get('pix_fmt', ''), 'count': count}
-
-
-def _video_frames(path: Path, info: dict):
-    fmt = info['pix_fmt']
-    grey = fmt.startswith('gray') or fmt in ('y8', 'y800')
-    deep = any(t in fmt for t in ('10', '12', '14', '16', '48', '64'))
-    pix = ('gray16le' if deep else 'gray') if grey else ('rgb48le' if deep else 'rgb24')
-    planes, nbytes = (1 if grey else 3), (2 if deep else 1)
-    size = info['width'] * info['height'] * planes * nbytes
-    proc = subprocess.Popen([shutil.which('ffmpeg') or 'ffmpeg', '-v', 'error', '-nostdin', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', pix, '-'],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=size * 2)
     try:
-        while True:
-            buf = proc.stdout.read(size)
-            if len(buf) < size:
-                break
-            a = np.frombuffer(buf, dtype=np.uint8 if nbytes == 1 else '<u2').astype(F32) / (255.0 if nbytes == 1 else 65535.0)
-            yield a.reshape(info['height'], info['width'], planes) if planes == 3 else a.reshape(info['height'], info['width'])
-    finally:
-        proc.stdout.close()
-        proc.kill()
-        proc.wait()
+        num, den = (s.get('r_frame_rate') or '0/1').split('/')
+        fps = float(num) / max(1.0, float(den))
+    except ValueError:
+        fps = 0.0
+    # 0.30.1: a phone held upright says so in the file, and ffmpeg turns the pictures: their sides are swapped
+    turn = next((d['rotation'] for d in s.get('side_data_list', []) if 'rotation' in d), (s.get('tags') or {}).get('rotate', 0))
+    w, h = int(s['width']), int(s['height'])
+    if round(float(turn or 0)) % 180:
+        w, h = h, w
+    return {'width': w, 'height': h, 'pix_fmt': s.get('pix_fmt', ''), 'count': count, 'fps': fps}
 
 
-def open_source(path) -> dict:
-    """A video, SER file or folder of pictures → {count, width, height, bayer, frames(): iterator of float32 frames}."""
-    p = Path(path)
-    if p.is_dir():
-        files = sorted(f for f in p.iterdir() if f.suffix.lower() in PICTURES and not f.name.startswith('.'))
-        if not files:
-            raise StackError('this folder holds no video and no pictures')
-        from . import imageio
-        first, _ = imageio.read(files[0])
-
-        def gen():
-            for f in files:
-                try:
-                    yield imageio.read(f)[0]
-                except Exception:
-                    continue
-        return {'count': len(files), 'width': first.shape[1], 'height': first.shape[0], 'bayer': '', 'frames': gen, 'name': p.name}
-    if not p.is_file():
-        raise StackError(f'there is no file {p}')
-    ext = p.suffix.lower()
-    if ext == '.ser':
-        s = _ser(p)
-        return dict(s, frames=lambda: (s['frame'](i) for i in range(s['count'])), name=p.stem)
-    if ext in VIDEOS:
-        info = _ffprobe(p)
-        return dict(info, bayer='', frames=lambda: _video_frames(p, info), name=p.stem)
-    raise StackError('a video (SER, AVI, MP4, MOV, MKV …) or a folder of pictures')
+def open_source(path, debayer: str = 'auto'):
+    """A video, SER file or folder of pictures → its ``Reader`` (0.30.1: agent_hub.astro.tracker)."""
+    from .tracker import Reader
+    return Reader(path, debayer)
 
 
 def debayer(raw: np.ndarray, pattern: str) -> np.ndarray:
@@ -314,63 +279,12 @@ def sharpness(L: np.ndarray, mask: np.ndarray | None, sigma: float) -> float:
 
 # ================================================================ 1. finding the planet
 def find(L: np.ndarray, threshold: float) -> dict | None:
-    """The planet in one frame (luminance): centre (y, x), radius, whether the edge of the frame cuts it."""
-    H, W = L.shape
-    k = max(1, int(math.ceil(max(H, W) / 480)))
-    s = shrink(L, k)
-    b = blur(s, 1.2)
-    flat = b.reshape(-1)
-    bg = float(np.median(flat[:: max(1, flat.size // 20000)]))
-    peak = float(b.max())
-    if peak - bg < 0.03:
-        return None
-    big = blur(s, 4.0)                                         # a moon or a hot pixel fades, the planet stays
-    sy, sx = divmod(int(np.argmax(big)), s.shape[1])
-    mask = b > bg + threshold * (peak - bg)
-    if not mask[sy, sx]:
-        near = np.argwhere(mask[max(0, sy - 6):sy + 7, max(0, sx - 6):sx + 7])
-        if not len(near):
-            return None
-        sy, sx = int(near[0][0] + max(0, sy - 6)), int(near[0][1] + max(0, sx - 6))
-    comp = _grow(mask, sy, sx)
-    area = int(comp.sum())
-    if area < 6:
-        return None
-    ys, xs = np.nonzero(comp)
-    wgt = (b[ys, xs] - bg).astype(np.float64)
-    cy, cx = float((ys * wgt).sum() / wgt.sum()), float((xs * wgt).sum() / wgt.sum())
-    h, w = comp.shape
-    edge = bool(ys.min() == 0 or xs.min() == 0 or ys.max() >= h - 1 or xs.max() >= w - 1)
-    r = math.sqrt(area / math.pi) * k
-    return {'y': cy * k + (k - 1) / 2, 'x': cx * k + (k - 1) / 2, 'r': r, 'edge': edge,
-            'box': [int(ys.min() * k), int(xs.min() * k), int((ys.max() + 1) * k), int((xs.max() + 1) * k)]}
-
-
-def _grow(mask: np.ndarray, sy: int, sx: int) -> np.ndarray:
-    """The part of ``mask`` joined to (sy, sx) — grown step by step inside a window, the window widened if needed."""
-    h, w = mask.shape
-    half = 48
-    while True:
-        y0, y1, x0, x1 = max(0, sy - half), min(h, sy + half + 1), max(0, sx - half), min(w, sx + half + 1)
-        m = mask[y0:y1, x0:x1]
-        comp = np.zeros_like(m)
-        comp[sy - y0, sx - x0] = True
-        for _ in range(4 * half):
-            g = comp.copy()
-            g[1:] |= comp[:-1]
-            g[:-1] |= comp[1:]
-            g[:, 1:] |= comp[:, :-1]
-            g[:, :-1] |= comp[:, 1:]
-            g &= m
-            if (g == comp).all():
-                break
-            comp = g
-        touches = comp[0].any() and y0 > 0 or comp[-1].any() and y1 < h or comp[:, 0].any() and x0 > 0 or comp[:, -1].any() and x1 < w
-        if not touches or (y0 == 0 and x0 == 0 and y1 == h and x1 == w):
-            out = np.zeros_like(mask)
-            out[y0:y1, x0:x1] = comp
-            return out
-        half *= 2
+    """The planet in one frame (brightness), without knowing anything of the others: centre (y, x), radius, whether the
+    edge of the frame cuts it."""
+    from .tracker import Finder, Reader
+    rd = Reader.__new__(Reader)
+    rd.scale, rd.bayer = 1.0, ''
+    return Finder(rd, threshold)._search(L)
 
 
 def crop(a: np.ndarray, cy: float, cx: float, size: int) -> np.ndarray:
@@ -385,97 +299,126 @@ def crop(a: np.ndarray, cy: float, cx: float, size: int) -> np.ndarray:
 
 
 # ================================================================ the whole stack
-def stack(source, opts: Options | dict | None = None, progress=None, cancelled=None, work_dir=None) -> tuple[np.ndarray, dict]:
+def scan(rd, o: Options, say=None, stop=None) -> list[dict]:
+    """Where the planet is in every frame, and how sharp each frame is."""
+    from .tracker import Finder
+    say, stop = say or (lambda *a: None), stop or (lambda: False)
+    f = Finder(rd, o.threshold, o.quality_blur)
+    out = []
+    total = (min(rd.count, o.max_frames * o.step) if o.max_frames else rd.count) // o.step
+    for i, raw in rd.frames():
+        if o.max_frames and len(out) >= o.max_frames:
+            break
+        if stop():
+            raise Cancelled('stopped')
+        if i % o.step:
+            continue
+        out.append(f.step(i, raw))
+        if len(out) % 10 == 0:
+            say('Finding the planet', len(out), total or len(out))
+    return out
+
+
+def usable(records: list[dict]) -> list[dict]:
+    """The frames where the planet is whole and of the usual size (not a cloud, a reflection)."""
+    ok = [r for r in records if r.get('q') is not None]
+    if not ok:
+        return []
+    radius = float(np.median([r['r'] for r in ok]))
+    return [r for r in ok if 0.6 * radius < r['r'] < 1.6 * radius]
+
+
+def choose(records: list[dict], keep: float) -> list[dict]:
+    """The sharpest ``keep`` % of the usable frames, sharpest first."""
+    ok = sorted(usable(records), key=lambda r: -r['q'])
+    return ok[:max(min(3, len(ok)), int(round(len(ok) * keep / 100)))]
+
+
+def region_size(records: list[dict], o: Options) -> int:
+    """The side of the square cut out around the planet."""
+    ok = usable(records)
+    if not ok:
+        return 0
+    size = int(math.ceil(float(np.median([r['r'] for r in ok])) * o.margin)) * 2
+    size = max(32, size)
+    return size + (-size % 8)
+
+
+def why_nothing(found: list[dict]) -> str:
+    n = len(found)
+    if not n:
+        return 'no frame could be read'
+    cut, none = sum(1 for r in found if r.get('edge')), sum(1 for r in found if not r['found'])
+    said = f'the planet was not found whole in any of the {n} frames: '
+    said += ' and '.join(x for x in (f'nothing stood out in {none}' if none else '', f'it was cut by the edge in {cut}' if cut else '') if x)
+    return said + '. Open the video and draw around the planet to show it.'
+
+
+def stack(source, opts: Options | dict | None = None, progress=None, cancelled=None, work_dir=None, plan: dict | None = None) -> tuple[np.ndarray, dict]:
     """A video, SER file or folder of pictures → (the stacked picture, float32 (h, w, 3) from 0 to 1, a report).
 
-    ``progress(stage, done, total)`` is called often; ``cancelled()`` returning True stops it (``Cancelled``)."""
+    ``progress(stage, done, total)`` is called often; ``cancelled()`` returning True stops it (``Cancelled``).
+    ``plan`` (0.30.1): {records, use, size} — where the planet is, the frames to stack and the side of the square, as
+    checked by the user; without it Mona finds and chooses them."""
     o = opts if isinstance(opts, Options) else Options.make(opts)
     say = progress or (lambda *a: None)
     stop = cancelled or (lambda: False)
-    src = open_source(source)
-    bayer = '' if o.debayer == 'none' else (o.debayer if o.debayer != 'auto' else src.get('bayer', ''))
-    total = src['count'] or 0
-    limit = o.max_frames or 0
+    rd = open_source(source, o.debayer)
     started = time.time()
-
-    # ---- pass 1: where the planet is in every frame, and how sharp each frame is
-    found, n = [], 0
-    for i, fr in enumerate(src['frames']()):
-        if limit and n >= limit:
-            break
-        if i % o.step:
-            continue
-        if stop():
-            raise Cancelled('stopped')
-        n += 1
-        a = as_rgb(fr, bayer) if fr.ndim == 2 else fr
-        L = lum(a)
-        hit = find(L, o.threshold)
-        rec = {'i': i, 'found': hit is not None}
-        if hit:
-            rec.update(hit)
-            if not hit['edge']:
-                size = int(2 * hit['r'] * 1.15) // 2 * 2 + 4
-                c = crop(L, hit['y'], hit['x'], size)
-                yy, xx = np.mgrid[0:size, 0:size]
-                disc = np.hypot(yy - size / 2, xx - size / 2) < hit['r'] * 0.85
-                rec['q'] = sharpness(c, disc, o.quality_blur)
-        found.append(rec)
-        if n % 10 == 0:
-            say('Finding the planet', n, (min(total, limit) if limit else total) // o.step or n)
-    if not found:
-        raise StackError('no frame could be read')
-    usable = [r for r in found if r.get('q') is not None]
-    if not usable:
-        missing = sum(1 for r in found if not r['found'])
-        raise StackError('the planet was not found whole in any frame' + (f' ({missing} frames had nothing bright enough)' if missing else ' (it touches the edge of the frame)'))
-    radius = float(np.median([r['r'] for r in usable]))
-    usable = [r for r in usable if 0.6 * radius < r['r'] < 1.6 * radius]          # a cloud, a cut frame, a reflection
-    usable.sort(key=lambda r: -r['q'])
-    keep = max(min(3, len(usable)), int(round(len(usable) * o.keep / 100)))
-    chosen = usable[:keep]
-    size = int(math.ceil(2 * radius * o.margin / 2)) * 2
+    found = plan['records'] if plan else scan(rd, o, say, stop)
+    ok = usable(found)
+    if plan:
+        want = set(plan['use'])
+        chosen = sorted((r for r in found if r['i'] in want and r['found']), key=lambda r: -(r.get('q') or 0))
+        if not chosen:
+            raise StackError('no frame is chosen for the stack')
+        ok = ok or chosen
+    else:
+        if not ok:
+            raise StackError(why_nothing(found))
+        chosen = choose(found, o.keep)
+    radius = float(np.median([r['r'] for r in chosen]))
+    size = int((plan or {}).get('size') or 0) or region_size(found, o) or int(radius * o.margin) * 2
     size = max(32, size + (-size % 8))
-    order = {r['i']: j for j, r in enumerate(sorted(chosen, key=lambda r: r['i']))}
+    inorder = sorted(chosen, key=lambda r: r['i'])
+    order = {r['i']: j for j, r in enumerate(inorder)}
 
-    # ---- pass 2: the chosen frames, cut out around the planet, kept on disk (big videos fit)
+    # ---- the chosen frames, cut out around the planet, kept on disk (big videos fit)
     if work_dir:
         Path(work_dir).mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix='mona-stack-', dir=work_dir))
     try:
         store = np.lib.format.open_memmap(tmp / 'frames.npy', mode='w+', dtype=np.float16, shape=(len(chosen), size, size, 3))
         where = {r['i']: r for r in chosen}
-        got = 0
-        n = 0
-        for i, fr in enumerate(src['frames']()):
-            if limit and n >= limit:
-                break
-            if i % o.step:
-                continue
-            n += 1
+        got = []
+        for i, raw in rd.frames():
             if stop():
                 raise Cancelled('stopped')
             r = where.get(i)
             if r is None:
                 continue
-            a = as_rgb(fr, bayer) if fr.ndim == 2 else fr
-            store[order[i]] = crop(a, r['y'], r['x'], size).astype(np.float16)
-            got += 1
-            if got % 5 == 0:
-                say('Cutting out the best frames', got, len(chosen))
-            if got == len(chosen):
+            store[order[i]] = rd.crop(raw, r['y'], r['x'], size).astype(np.float16)
+            got.append(order[i])
+            if len(got) % 5 == 0:
+                say('Cutting out the best frames', len(got), len(chosen))
+            if len(got) == len(chosen):
                 break
-        quality = np.array([r['q'] for r in sorted(chosen, key=lambda r: r['i'])])
+        if not got:
+            raise StackError('the chosen frames could not be read')
+        if len(got) < len(chosen):                                  # the end of the file is damaged
+            store, inorder = store[got], [inorder[j] for j in got]
+        quality = np.array([r.get('q') or 1e-6 for r in inorder])
         result, detail = _align_and_stack(store, quality, radius, o, say, stop)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    report = {'source': str(source), 'name': src.get('name', ''), 'frames_read': len(found), 'frames_in_file': total,
+    qs = [r.get('q') or 0 for r in chosen]
+    report = {'source': str(source), 'name': rd.path.stem if rd.path.is_file() else rd.path.name, 'frames_read': len(found), 'frames_in_file': rd.count,
               'planet_found': sum(1 for r in found if r['found']), 'cut_by_the_edge': sum(1 for r in found if r.get('edge')),
-              'usable': len(usable), 'stacked': len(chosen), 'radius_px': round(radius, 1), 'size_px': size,
-              'drift_px': round(float(np.hypot(np.ptp([r['x'] for r in usable]), np.ptp([r['y'] for r in usable]))), 1),
-              'quality_best': round(chosen[0]['q'], 4), 'quality_worst_kept': round(chosen[-1]['q'], 4),
-              'quality_median_all': round(float(np.median([r['q'] for r in usable])), 4),
+              'usable': len(ok), 'stacked': len(inorder), 'radius_px': round(radius, 1), 'size_px': size, 'checked_by_the_user': bool(plan),
+              'drift_px': round(float(np.hypot(np.ptp([r['x'] for r in ok]), np.ptp([r['y'] for r in ok]))), 1),
+              'quality_best': round(max(qs), 4), 'quality_worst_kept': round(min(qs), 4),
+              'quality_median_all': round(float(np.median([r.get('q') or 0 for r in ok])), 4),
               'options': asdict(o), 'seconds': round(time.time() - started, 1), **detail}
     say('Done', 1, 1)
     return result, report
