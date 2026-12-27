@@ -657,7 +657,7 @@ class Rig:
 
     def _seen(self, job, after: float) -> np.ndarray:
         """Where the object is in the picture (in widths of it, from the middle), looked at after a moment."""
-        end = time.monotonic() + 12
+        end = time.monotonic() + 6
         while self._going(job) and time.monotonic() < end:
             p = self.camera.sees(after)
             if p:
@@ -670,7 +670,7 @@ class Rig:
             self.offset[0] += dx
             self.offset[1] += dy
         time.sleep(self.tick * 2)
-        if not self._rest(job, still=0.4):
+        if not self._rest(job, off=0.12, still=0.4):
             raise RigError('stopped')
         time.sleep(min(1.0, self.tick * 5))
         return self._seen(job, time.monotonic())
@@ -684,17 +684,29 @@ class Rig:
             if k and k.get('way') == [self.settings['way'], self.camera.zoom(), self.camera.client]:
                 M = np.array(k['m'])
             if M is None:
-                step = max(0.01, min(0.25, 0.15 * self.view_size()['w']))
-                # away from the border it is closest to does not matter yet: small enough to stay in the picture
-                p1 = self._shift(job, step, 0)
-                if np.hypot(*(p1 - p0)) < 0.012:                    # hardly moved: the view is wider than thought
-                    p0, step = p1, step * 4
-                    p1 = self._shift(job, step, 0)
-                p2 = self._shift(job, 0, step)
-                M = np.stack([(p1 - p0) / step, (p2 - p1) / step], axis=1)
-                if abs(np.linalg.det(M)) < 0.05 * np.linalg.norm(M[:, 0]) * np.linalg.norm(M[:, 1]) or np.linalg.norm(M) < 0.02:
+                cols = []
+                for axis in (0, 1):
+                    step, tries = max(0.004, min(0.1, 0.06 * self.view_size()['w'])), 0
+                    while True:
+                        dx, dy = (step, 0) if axis == 0 else (0, step)
+                        try:
+                            p1 = self._shift(job, dx, dy)
+                        except RigError:                             # out of the picture: back, and the other way
+                            tries += 1
+                            if tries > 2 or not self._going(job):
+                                raise
+                            self._shift(job, -dx, -dy)
+                            step = -step / 2
+                            continue
+                        moved = float(np.hypot(*(p1 - p0)))
+                        if moved >= 0.04 or abs(step) > 0.6:
+                            break
+                        p0, step = p1, step * min(4.0, max(1.6, 0.07 / max(moved, 0.004)))
+                    cols.append((p1 - p0) / step)
+                    p0 = p1
+                M = np.stack(cols, axis=1)
+                if abs(np.linalg.det(M)) < 0.05 * np.linalg.norm(M[:, 0]) * np.linalg.norm(M[:, 1]) or np.linalg.norm(M) < 0.05:
                     raise RigError('the picture did not follow the moves: is it a reflection, or a dirty sensor?')
-                p0 = p2
             job['step'] = 'Centring'
             self.bump()
             for _ in range(6):
