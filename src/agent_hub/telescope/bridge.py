@@ -112,8 +112,15 @@ class Bridge:
         self.stopped = threading.Event()
         self.heard = time.monotonic()
         self.guard = None
+        self.trouble, self.ended = '', False
 
     def run(self):
+        try:
+            return self._run()
+        finally:
+            self.ended = True
+
+    def _run(self):
         threading.Thread(target=self._watch, daemon=True).start()
         conn, answers, wait, told = None, [], 1, []
         while not self.stopped.is_set():
@@ -130,11 +137,12 @@ class Bridge:
                 r = conn.getresponse()
                 data = r.read()
                 if r.status in (401, 403):
+                    self.trouble = 'Mona does not know this computer any more: pair the app again'
                     self.say('Mona does not know this computer any more: pair it again')
                     return 'unpaired'
                 if r.status != 200:
                     raise OSError(f'Mona answered {r.status}')
-                answers, told = [], here
+                answers, told, self.trouble = [], here, ''
                 got = json.loads(data)
                 self.heard, self.guard, wait = time.monotonic(), got.get('guard'), 1
                 for q in got.get('asks', []):
@@ -143,6 +151,7 @@ class Bridge:
                 if conn is not None:
                     conn.close()
                 conn = None
+                self.trouble = f'this computer cannot reach Mona ({exc})'
                 self.say(f'Mona cannot be reached ({exc}); trying again')
                 self.stopped.wait(wait)
                 wait = min(20, wait * 2)

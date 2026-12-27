@@ -539,3 +539,29 @@ def test_runs_are_added_up_turned_as_the_sky_was(tmp_path):
     inside = r < 34
     err = lambda p: float(np.sqrt(((p - clean)[inside] ** 2).mean()))                      # noqa: E731
     assert err(out) < 0.8 * err(one), (err(out), err(one))
+
+
+def test_the_app_lends_its_port_again_after_pairing(hub, monkeypatch):  # noqa: F811
+    """0.31.1: an old pairing ends the lending; a new one starts it, and the mount answers through it."""
+    from agent_hub.telescope import bridge as B
+    handle, api = hub
+    shell = pytest.importorskip('agent_hub.shell')
+    sim = Simulator()
+    monkeypatch.setattr(B, 'ports', lambda: [{'port': '/dev/ttyUSB0', 'name': 'Mount', 'allowed': True}])
+    monkeypatch.setattr(B.Bridge.__init__, '__defaults__', ('', 'computer', None, lambda p: sim, B.ports))
+    link = shell.EngineLink(handle.url)
+    link.url, link.token = handle.url, 'an-old-token'
+    link.lend_usb()
+    end = real.monotonic() + 10
+    while not link.usb.ended and real.monotonic() < end:
+        real.sleep(0.05)
+    assert link.usb.ended and 'pair' in link.usb.trouble
+    link.token = api.token
+    link.lend_usb()
+    ways = []
+    while not ways and real.monotonic() < end + 10:
+        ways = [w for w in api.get(T + '/ways')['ways'] if w['where'].get('pipe') == link.usb.id]
+        real.sleep(0.1)
+    assert ways and api.post(T + '/connect', {'where': ways[0]['where']})['link']['state'] == 'on'
+    api.post(T + '/do', {'do': 'disconnect'})
+    link.close()

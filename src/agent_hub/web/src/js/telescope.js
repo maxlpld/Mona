@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { h, icon, button, toast, menu, put, confirmDialog, promptDialog, dialog } from './ui.js';
 import { saveAs } from './save.js';
+import { bridge, call } from './bridge.js';
 import { T, CLIENT, PHONE, tel, takes, camera, cameraOn, Camera, Viewer, usb, room } from './telecam.js';
 
 const P = '/api/v1/astro/projects';
@@ -279,10 +280,33 @@ export class Telescope {
     return [this.st.link.error ? h('p', { class: 'tele-error' }, this.st.link.error) : null,
       h('p', { class: 'muted' }, 'Plug the USB cable into the bottom of the hand controller and into a computer, and switch the mount on. Computers where Mona is open show up here.'), ...list,
       h('div', { class: 'row tele-actions' },
-        usb.possible() ? button('This computer’s USB', { icon: 'plug', kind: 'small', onclick: async () => { try { await this.connect(await usb.choose()); } catch (e) { if (e.name !== 'NotFoundError') this.say(e.message, 'warning'); } } }) : null,
+        usb.possible() || bridge() ? button('This computer’s USB', { icon: 'plug', kind: 'small', onclick: () => this.usbHere() }) : null,
         button('Another computer…', { icon: 'laptop', kind: 'small', onclick: () => this.bridgeHelp() }), button('More', { icon: 'more', iconOnly: true, kind: 'ghost small', onclick: (e) => menu(e.currentTarget, [
           { label: 'Network adapter…', icon: 'wifi-off', onclick: async () => { const a = await promptDialog('Network adapter', 'Address and port of the serial adapter', get('net', '')); if (a) { set('net', a); this.connect({ kind: 'net', address: a }); } } },
           { label: 'Try it without a telescope', icon: 'play', onclick: () => this.connect({ kind: 'try' }) }]) }))];
+  }
+  // the button: in a browser it asks which port; in the Mona app the app itself lends the port (0.31.1)
+  async usbHere() {
+    const no = (t) => { this.st.link.error = t; this.sig.setup = ''; this.draw(); this.say(t, 'warning'); };
+    if (!bridge()) {
+      try { await this.connect(await usb.choose()); } catch (e) { no(e.name === 'NotFoundError' ? 'No port was chosen. If the list was empty, the cable is not plugged into this computer.' : e.message); }
+      return;
+    }
+    if (typeof bridge().usbHere !== 'function') { no('The Mona app on this computer is older than 0.31.1: update it in Settings, restart it, and press again.'); return; }
+    this.say('Looking for the mount…');
+    let got = {}; try { got = JSON.parse(await call('usbHere')); } catch {}
+    const all = got.ports || [], p = all.find((x) => x.allowed);
+    if (!all.length) { no('No USB serial port on this computer: check that the cable goes into the bottom of the hand controller, and that it is not a charge-only cable.'); return; }
+    if (!p) { no('This computer does not let Mona use its USB port yet.'); this.dialout('this computer'); return; }
+    for (let i = 0; i < 40 && !this.gone; i++) {
+      const ways = (await tel.get('/ways').catch(() => ({ ways: [] }))).ways;
+      const mine = ways.filter((w) => w.allowed && w.where.port && (got.remote ? w.where.pipe === got.pipe : w.where.kind === 'usb'));
+      if (mine.length > 1) { this.ways = ways; no('Several USB ports were found: choose the one of the mount below.'); return; }
+      if (mine.length) { await this.connect(mine[0].where); return; }
+      await sleep(250);
+    }
+    let why = ''; try { why = JSON.parse(await call('usbHere')).trouble; } catch {}
+    no(`Mona does not get this computer’s USB port${why ? ': ' + why : ''}. Restart the Mona app and try again.`);
   }
   async connect(where) { try { this.set({ ...(await tel.post('/connect', { where })), mail: [] }); } catch (e) { this.say(e.message, 'warning'); } }
   dialout(on) { dialog('Allow the USB port', h('div', { class: 'tele-help' }, h('p', {}, `On ${on}, open a terminal and run:`), h('pre', {}, 'sudo usermod -aG dialout $USER'), h('p', {}, 'Then log out and in again. When Mona runs in Docker on that computer, the port must also be given to it: see docs/TELESCOPE.md.')), [{ label: 'Close' }]); }

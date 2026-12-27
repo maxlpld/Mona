@@ -197,6 +197,9 @@ class EngineLink:
 
     def lend_usb(self):
         """0.31: a telescope mount plugged into this computer can be used from Mona on the server."""
+        if self.usb is not None and (self.usb.token != self.token or self.usb.ended):       # 0.31.1: paired again
+            self.usb.stop()
+            self.usb = None
         if self.usb is None and self.token and sys.platform.startswith(('linux', 'darwin')):
             import threading
             from .telescope.bridge import Bridge as UsbBridge
@@ -442,6 +445,17 @@ class Bridge(QObject):
         # only the local engine's pages get this computer's device token
         page = self.view.url().toString()
         return self.view.link.token if self.view.link.token and page.startswith(self.view.link.url) else ''
+
+    @Slot(result=str)
+    def usbHere(self) -> str:
+        """0.31.1: this computer's USB ports for a telescope mount, and how Mona reaches them (the web view of this app
+        has no window to choose a port)."""
+        from .telescope.bridge import ports
+        link = self.view.link
+        if link.remote:
+            link.lend_usb()
+        usb = link.usb
+        return json.dumps({'ports': ports(), 'remote': bool(link.remote), 'pipe': usb.id if usb else '', 'trouble': usb.trouble if usb else 'this app is not paired with Mona'})
 
     @Slot(str, result=bool)
     def rememberToken(self, token: str) -> bool:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.1 — Telescope: the USB button works in the Mona app
+
+- **Fixed**: in the Mona app, *This computer's USB* did nothing: the app's web view has no window to choose a port. The
+  button now connects through the app itself, and says what is wrong when it cannot (no port, no permission, an app that
+  is too old, Mona not reached).
+- **Fixed**: when the app was paired again, it did not lend its USB port until it was restarted.
+
 ## 0.31.0 — Telescope: point, follow, record and make mosaics from any device
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

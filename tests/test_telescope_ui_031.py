@@ -177,3 +177,23 @@ def test_lossless_frames_and_the_picture_through_mona(two):
     phone.click('button:has-text("Off")')
     wait(lambda: not r.camera.there())
     pc.wait_for_selector('.tele-chip:has-text("No camera")')
+
+
+def test_the_usb_button_in_the_app(two):
+    """0.31.1: in the app's window it goes through the app, and never stays silent."""
+    api, r, page = two
+    from agent_hub.telescope.mount import Simulator
+    host = """window.qt = { webChannelTransport: {} };
+      window.QWebChannel = function (t, ready) { ready({ objects: { host: window.HOST } }); };
+      Object.defineProperty(window, 'QWebChannel', { writable: false });"""
+    old = page(1280, 820, 'window.HOST = {};' + host)
+    old.click('text=This computer’s USB')
+    old.wait_for_selector('.tele-error:has-text("older than 0.31.1")')
+    none = page(1280, 820, "window.HOST = { usbHere: (cb) => cb(JSON.stringify({ ports: [], remote: false })) };" + host)
+    none.click('text=This computer’s USB')
+    none.wait_for_selector('.tele-error:has-text("No USB serial port")')
+    r.own_ports = lambda: [{'port': '/dev/ttyUSB0', 'name': 'Mount', 'allowed': True}]
+    r.usb = lambda p: Simulator()
+    good = page(1280, 820, "window.HOST = { usbHere: (cb) => cb(JSON.stringify({ ports: [{ port: '/dev/ttyUSB0', allowed: true }], remote: false })) };" + host)
+    good.click('text=This computer’s USB')
+    good.wait_for_selector('.tele-chip.good:has-text("Mount")')
