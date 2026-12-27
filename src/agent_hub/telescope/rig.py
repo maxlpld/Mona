@@ -913,6 +913,7 @@ class Camera:
         self.post: dict[str, list] = {}
         self.watchers: dict[str, float] = {}
         self.frame = (0, b'', 0.0)
+        self.last = None
         self.takes: list[dict] = rig.keep.setdefault('takes', [])
 
     def there(self) -> bool:
@@ -989,7 +990,10 @@ class Camera:
         keep = {k: t[k] for k in ('id', 'name', 'seconds', 'frames', 'fps', 'bytes', 'format', 'width', 'height', 'sharp', 'mosaic', 'panel', 'settings') if k in t}
         keep.update(at=self.rig.clock(), device=self.data.get('name', ''), client=self.client, target=t.get('target') or (sky.lookup(target['id'])['name'] if target and target.get('id') else (target or {}).get('name', '')),
                     alt=round(look[1], 1) if look else None)
+        if target and self.rig.place and 'az' not in target:
+            keep['angle'] = round(sky.field_angle(target, self.rig.place['lat'], self.rig.place['lon'], self.rig.clock() - float(t.get('seconds') or 0) / 2), 2)
         self.takes[:] = [x for x in self.takes if x['id'] != keep.get('id')][-199:] + [keep]
+        self.last = keep
         self.rig.save()
 
     def forget(self, take: str):
@@ -1027,4 +1031,4 @@ class Camera:
     def public(self) -> dict | None:
         if not self.there():
             return None
-        return dict(self.data, client=self.client, takes=len(self.takes))
+        return dict(self.data, client=self.client, takes=len(self.takes), last=self.last)

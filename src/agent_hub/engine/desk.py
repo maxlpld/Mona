@@ -18,7 +18,7 @@ from pathlib import Path
 from ..documents import cad, versions
 from .terminals import Terminals, readable
 
-KINDS = ('model', 'app', 'terminal', 'board', 'printers', 'astro')          # 0.29: astro, a sky picture
+KINDS = ('model', 'app', 'terminal', 'board', 'printers', 'astro', 'telescope')          # 0.29: astro, a sky picture; 0.31: telescope
 APP_CSP = ("sandbox allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads; default-src http: https: data: blob: 'unsafe-inline' "
            "'unsafe-eval'; frame-ancestors 'self'")
 BOARD_LIMIT = 40_000_000
@@ -170,7 +170,11 @@ class Desk:
                'call the tool directly when they ask for it, the card is the question. Say time, weight and colours after slicing.',
                '- **Astrophotos** (sky pictures: stacked TIFF or FITS from a telescope): `astro_list`, `astro_look` (the picture now, its settings and its numbers), `astro_edit` (change the '
                'settings: background gradient, colour calibration, stretch, noise, stars, sharpening, colour, curves, framing), `astro_import` (a picture file), `astro_stack` (a video of a planet, the Moon or the Sun, tracked or not, or a folder of them → one sharp picture). The picture itself is never changed and the user can '
-               'undo each edit. When asked to treat a picture, look first, change a few settings, look at the result and correct it; say in a sentence what you did.']
+               'undo each edit. When asked to treat a picture, look first, change a few settings, look at the result and correct it; say in a sentence what you did.',
+               '- **Telescope** (a motorised mount and the camera or phone that looks through it): `telescope_look` (its state and what the camera sees now), `telescope_targets` (what can be seen tonight), '
+               '`telescope_point` (go to an object, move a little, centre, follow, stop), `telescope_camera` (exposure, gain, zoom, record), `telescope_mosaic`, `telescope_stack` (captures added up in a project). '
+               'Look before you change something and after it. Moving to an object and starting a mosaic show the user a card: call the tool directly, the card is the question. Never suggest looking at the Sun '
+               'without a filter over the front of the telescope; only the user can confirm the filter, on the page. ' + self._telescope_line()]
         tabs = d.get('tabs') or []
         if tabs:
             out.append('Open now: ' + '; '.join(f"{t['kind']} “{t['title'] or t['ref']}”" + (' (in front)' if t['id'] == d.get('active') and d.get('open') else '') for t in tabs) + '.')
@@ -443,7 +447,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         shutil.move(str(f), str(bin_ / (time.strftime('%Y%m%d-%H%M%S ') + f.name)))
 
     # ================================================================ Mona's tools
-    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look'}
+    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look', 'telescope_look', 'telescope_targets'}
 
     def tool(self, chat_id: str, name: str, a: dict) -> list[dict]:
         chat = self.engine.call(lambda: self.engine.store.get_chat(chat_id)) if chat_id else None
@@ -469,7 +473,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         if front or tabs:
             return (front or tabs[-1])['ref']
         raise DeskError({'model': 'no 3D model is open beside this chat', 'app': 'no app is open beside this chat', 'terminal': 'no terminal is open beside this chat (the user opens one with + › Terminal)',
-                         'board': 'no board is open beside this chat', 'printers': '', 'astro': ''}[kind])
+                         'board': 'no board is open beside this chat', 'printers': '', 'astro': '', 'telescope': ''}[kind])
 
     def _roots(self, chat: dict) -> list[Path]:
         def get():
@@ -504,6 +508,173 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
                 raise DeskError('the turn ended before the user answered')
         if box.get('behavior') != 'allow':
             raise DeskError(box.get('message') or 'The user said no.')
+
+    # ---- the telescope (0.31)
+    def _rig(self):
+        from .telescope_api import rig
+        return rig(self.engine)
+
+    def _telescope_line(self) -> str:
+        r = getattr(self.engine, '_telescope', None)
+        if r is None or r.link['state'] == 'off' and not r.camera.there():
+            return 'No telescope is connected now.'
+        try:
+            d = r.state()
+        except Exception:                               # never in the way of a chat
+            return ''
+        return 'Now: ' + json.dumps(self._telescope_brief(d), ensure_ascii=False)
+
+    @staticmethod
+    def _telescope_brief(d: dict) -> dict:
+        c = d['camera']
+        out = {'mount': d['link']['state'], 'doing': d['doing'], 'alignment': d['align']['quality'], 'place': (d['place'] or {}).get('name') or d['place'] and 'set' or 'not set',
+               'target': d.get('target'), 'looks_at': d.get('look'), 'off_target_arcmin': d['off_by'], 'solar_filter_confirmed': d['filter'], 'message': (d['said'] or {}).get('text'),
+               'camera': c and {k: c.get(k) for k in ('name', 'state', 'fps', 'width', 'height', 'settings', 'can', 'light', 'seen', 'format', 'free', 'battery', 'last') if c.get(k) is not None}}
+        if d['mosaic']:
+            m = d['mosaic']
+            out['mosaic'] = {'state': m['state'], 'done': sum(p['state'] == 'done' for p in m['panels']), 'panels': len(m['panels']), 'step': m['step'], 'id': m['id']}
+        return {k: v for k, v in out.items() if v is not None}
+
+    def _telescope_seen(self, chat, note: str = '', look: bool = True) -> list[dict]:
+        r = self._rig()
+        self._show(chat, 'telescope', '', 'Telescope')
+        out = [text(note)] if note else []
+        out.append(text(self._telescope_brief(r.state())))
+        if look and r.camera.there():
+            got = r.camera.get_frame('mona', r.camera.frame[0], 6)
+            out.append(picture(got[1], 'image/jpeg') if got else text('(the camera sent no picture)'))
+        return out
+
+    def _telescope_target(self, a: dict) -> dict:
+        from ..telescope import sky
+        if a.get('ra') is not None and a.get('dec') is not None:
+            return {'ra': sky.parse_angle(a['ra'], True), 'dec': sky.parse_angle(a['dec']), 'name': str(a.get('object') or 'This place in the sky')[:80]}
+        got = sky.lookup(str(a.get('object') or ''))
+        if not got:
+            raise DeskError(f"“{a.get('object')}” is not in the catalogue: give its ra and dec (J2000)")
+        return {'id': got['id']}
+
+    def do_telescope_look(self, chat, a):
+        return self._telescope_seen(chat)
+
+    def do_telescope_targets(self, chat, a):
+        from ..telescope import sky
+        r = self._rig()
+        if not r.place:
+            raise DeskError('the telescope page does not know where the user is yet: ask them to set the place there')
+        lat, lon, t = r.place['lat'], r.place['lon'], r.clock()
+        if a.get('object'):
+            target = self._telescope_target(a)
+            o, v = sky.resolve(target, lat, lon, t), sky.visit(target, lat, lon, t)
+            hour = lambda x: x and time.strftime('%a %H:%M', time.localtime(x))              # noqa: E731
+            return [text({**{k: o.get(k) for k in ('name', 'kind', 'az', 'alt', 'magnitude', 'size', 'lit')}, **{k: hour(v[k]) if k in ('best', 'rises', 'sets') else v[k] for k in v}})]
+        got = sky.tonight(lat, lon, t)
+        seen = [{'name': o['name'], 'kind': o['kind'], 'az': round(o['az']), 'alt': round(o['alt']), 'magnitude': o.get('magnitude'), 'size_arcmin': round((o.get('size') or 0) * 60, 1)}
+                for o in got['targets'] if o['up'] and o['seen'] and (not a.get('kind') or a['kind'] in o['kind'])][:int(a.get('count') or 25)]
+        return [text({'light': got['light'], 'sun_altitude': got['sun_alt'], 'targets_up_now': seen})]
+
+    def do_telescope_point(self, chat, a):
+        r, do = self._rig(), str(a.get('do') or 'goto')
+        if do == 'stop':
+            r.stop()
+            return self._telescope_seen(chat, 'Stopped.', look=False)
+        if do == 'goto':
+            target = self._telescope_target(a)
+            r._need(aligned=True)
+            from ..telescope import sky
+            o = sky.resolve(target, r.place['lat'], r.place['lon'], r.clock())
+            self._show(chat, 'telescope', '', 'Telescope')
+            self._ask(chat, 'telescope.goto', f"Point the telescope at {o['name']}?", f"{o['alt']:.0f}° above the horizon", 'The telescope starts moving at once: check that nothing is in its way.')
+            r.goto(target)
+            end = time.time() + 150
+            while time.time() < end and r.doing == 'slewing':
+                time.sleep(0.3)
+            return self._telescope_seen(chat, 'There, and following it.' if r.doing == 'tracking' else f"It did not arrive: {(r.said or {}).get('text', '')}")
+        if do == 'move':
+            if r.doing != 'tracking':
+                raise DeskError('it is not following an object: go to one first')
+            dx, dy = (max(-60.0, min(60.0, float(a.get(k) or 0))) / 60 for k in ('right', 'up'))
+            with r.cond:
+                r.offset[0] += dx
+                r.offset[1] += dy
+        elif do == 'centre':
+            r.centre()
+            end = time.time() + 110
+            while time.time() < end and r.job and r.job['kind'] == 'centre' and r.job['state'] == 'running':
+                time.sleep(0.3)
+            return self._telescope_seen(chat, r.job['step'] if r.job else '')
+        elif do == 'follow':
+            r.track(True)
+        else:
+            raise DeskError('goto, move, centre, follow or stop')
+        time.sleep(2)
+        return self._telescope_seen(chat, 'Done.')
+
+    def do_telescope_camera(self, chat, a):
+        r = self._rig()
+        r.camera.need()
+        do = str(a.get('do') or 'set')
+        if do not in ('set', 'auto', 'record', 'stop'):
+            raise DeskError('set, auto, record or stop')
+        n = r.camera.order(do, **{k: a[k] for k in ('settings', 'seconds', 'settle') if a.get(k) is not None})
+        end = time.time() + (float(a['seconds']) * 1.5 + float(a.get('settle') or 3) + 40 if do == 'record' and a.get('seconds') else 8)
+        while time.time() < end and not r.camera.taken(n):
+            time.sleep(0.2)
+        got = r.camera.taken(n) or {}
+        return self._telescope_seen(chat, got.get('error') or json.dumps({k: got[k] for k in ('take', 'note') if got.get(k)} or 'Done.', ensure_ascii=False, default=str))
+
+    def do_telescope_mosaic(self, chat, a):
+        r, do = self._rig(), str(a.get('do') or 'plan')
+        if do in ('plan', 'start'):
+            d = {k: a[k] for k in ('overlap', 'width', 'height', 'seconds', 'settle') if a.get(k) is not None}
+            if a.get('object') or a.get('ra') is not None:
+                d['target'] = self._telescope_target(a)
+            p = r.plan(d)
+            if do == 'plan':
+                return [text({k: v for k, v in p.items() if k != 'panels'} | {'panels': len(p['panels'])})]
+            self._ask(chat, 'telescope.mosaic', f"Take a mosaic of {p['name']}?", f"{len(p['panels'])} panels · about {p['minutes']:.0f} min", 'The telescope moves from panel to panel by itself.')
+            r.start_mosaic(d)
+        elif do == 'stitch':
+            from .telescope_api import Panels
+            P = Panels(self.engine)
+            have = [m for m in P.list() if m['have']]
+            if not have:
+                raise DeskError('no mosaic has pictures yet')
+            done = P.lib.job_wait(P.stitch(have[0]['id'])['id'])
+            if done.get('state') != 'done':
+                raise DeskError(done.get('error') or 'the panels could not be joined')
+            self._show(chat, 'astro', done['pictures'][0], done['pictures'][0])
+            return self._astro_seen(done['pictures'][0], 'Joined into one picture.')
+        else:
+            r.mosaic_do(do)
+        return self._telescope_seen(chat, 'Done.', look=False)
+
+    def do_telescope_stack(self, chat, a):
+        P, r = self._astro().projects, self._rig()
+        if not a.get('capture'):
+            return [text({'captures': [{k: t.get(k) for k in ('id', 'name', 'target', 'seconds', 'frames', 'format', 'device', 'alt')} for t in r.camera.takes[::-1][:20]], 'projects': P.list()[:20]})]
+        take = r.camera.last if a['capture'] == 'last' else next((t for t in r.camera.takes if t['id'] == a['capture']), None)
+        if not take:
+            raise DeskError('there is no such capture')
+        if not r.camera.there() or r.camera.client != take['client']:
+            raise DeskError(f"this capture is on {take['device'] or 'another device'}: open Astrophoto › Telescope there first")
+        pid = str(a.get('project') or '')
+        known = next((p for p in P.list() if pid and pid in (p['id'], p['title'])), None)
+        p = known or P.new(pid or take.get('target') or 'Planet', take.get('target') or '')
+        n = r.camera.order('stack', take=take['id'], project=p['id'], options={k: a[k] for k in ('keep',) if a.get(k)})
+        end = time.time() + 900
+        while time.time() < end and not r.camera.taken(n):
+            r.camera.need()
+            time.sleep(0.5)
+        got = r.camera.taken(n) or {}
+        if got.get('error') or not got.get('job'):
+            raise DeskError(got.get('error') or 'the frames did not arrive')
+        done = self._astro().job_wait(got['job'])
+        if done.get('state') != 'done':
+            raise DeskError(done.get('error') or 'the stacking stopped')
+        self._show(chat, 'astro', done['pictures'][-1], done['pictures'][-1])
+        v = P.get(p['id'])['versions'][-1]
+        return self._astro_seen(done['pictures'][-1], f"Version {v['n']} of “{p['title']}”: {len(v['runs'])} runs, {v['stacked']} frames. {v['warning']}")
 
     # ---- astrophotos (0.29)
     def _astro(self):

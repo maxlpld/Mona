@@ -10,6 +10,8 @@ LIMIT = 6000
 MCP = {'model_create': 'Making a 3D model', 'model_build': 'Building the 3D model', 'model_state': 'Looking at the 3D model', 'models_list': 'Looking at your models', 'app_show': 'Opening the app',
        'app_check': 'Checking the app', 'app_state': 'Using the app', 'terminal_read': 'Reading the terminal', 'terminal_run': 'Running a command in the terminal', 'board_draw': 'Drawing on the board', 'board_read': 'Reading the board',
        'printers_list': 'Looking at the printers', 'printer_camera': 'Looking through the camera', 'printer_control': 'Talking to the printer', 'slice': 'Slicing the model', 'print_start': 'Starting the print',
+       'telescope_look': 'Looking through the telescope', 'telescope_targets': 'Seeing what is up tonight', 'telescope_point': 'Pointing the telescope', 'telescope_camera': 'Adjusting the camera',
+       'telescope_mosaic': 'Working on the mosaic', 'telescope_stack': 'Adding the capture to a project',
        'astro_list': 'Looking at your sky pictures', 'astro_look': 'Looking at the picture', 'astro_edit': 'Editing the picture', 'astro_import': 'Bringing in the picture', 'astro_stack': 'Stacking the video',
        'zotero_search': 'Searching your Zotero library', 'zotero_item': 'Reading a Zotero item', 'zotero_fulltext': 'Reading a paper', 'consensus_search': 'Searching Consensus',
        'notes_list': 'Looking at your notes', 'note_read': 'Reading a note', 'note_create': 'Writing a note', 'note_update': 'Changing a note'}

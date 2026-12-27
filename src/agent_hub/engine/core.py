@@ -1647,6 +1647,11 @@ class Engine:
 
     def shutdown(self):
         try:
+            if getattr(self, '_telescope', None):       # 0.31: a mount never goes on turning by itself
+                self._telescope.shutdown()
+        except Exception:
+            pass
+        try:
             self.desk.stop()
         except Exception:
             pass

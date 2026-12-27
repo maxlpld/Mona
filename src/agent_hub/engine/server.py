@@ -412,6 +412,8 @@ class Server:
                 if isinstance(result, tuple) and len(result) == 3 and isinstance(result[1], bytes):
                     status, data, rtype = result
                     return self._send(status, data, rtype)
+                if isinstance(result, tuple) and len(result) == 4 and isinstance(result[1], bytes):      # 0.31: with headers
+                    return self._send(result[0], result[1], result[2], result[3])
                 self._send(200, dumps(result if result is not None else {'ok': True}))
 
             # ---- WebSocket (RFC 6455): first message {"type":"auth","token":…,"since":n,"epoch":e}

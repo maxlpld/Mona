@@ -260,6 +260,13 @@ def resolve(target, lat, lon, t: float | None = None) -> dict:
     return dict(o, ra_now=ra, dec_now=dec, az=az, alt=alt + refraction(alt))
 
 
+def field_angle(target, lat, lon, t: float) -> float:
+    """How far a camera on a mount that turns in azimuth and altitude is turned against the sky (parallactic angle)."""
+    o = resolve(target, lat, lon, t)
+    H = sidereal(t, lon) - o['ra_now']
+    return math.degrees(math.atan2(sin(H), tan(lat) * cos(o['dec_now']) - sin(o['dec_now']) * cos(H)))
+
+
 def visit(target, lat, lon, t: float, floor: float = 10.0) -> dict:
     """When it is up over the next 24 hours: {best (time), best_alt, rises, sets, up_minutes}."""
     step, alts = 600, []

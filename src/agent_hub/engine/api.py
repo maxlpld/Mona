@@ -26,6 +26,7 @@ from .desk_api import DeskRoutes
 from .notes_api import NotesFileRoutes
 from .learn_api import LearnRoutes
 from .astro_api import AstroRoutes
+from .telescope_api import TelescopeRoutes
 
 
 class Route:
@@ -37,7 +38,7 @@ class Route:
         self.local = local
 
 
-class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes, LearnRoutes, AstroRoutes):
+class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes, LearnRoutes, AstroRoutes, TelescopeRoutes):
     def __init__(self, server):
         self.server = server
         self.engine = server.engine
@@ -221,6 +222,7 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         self.cad_routes(r)                      # 0.25: the CAD page
         self.desk_routes(r)                     # 0.26: the desk beside a chat, the Workshop
         self.learn_routes(r)                    # 0.28: Purrsuit
+        self.telescope_routes(r)                # 0.31: Astrophoto › Telescope (before the pictures: /astro/{id})
         self.astro_routes(r)                    # 0.29: Astrophoto
 
     def add(self, method, pattern, fn, public=False, local=False):

@@ -80,6 +80,22 @@ TOOLS = [
            'max_frames': {'type': 'integer'}, 'debayer': {'type': 'string', 'enum': ['auto', 'none', 'RGGB', 'BGGR', 'GRBG', 'GBRG']},
            'sharpen': {'type': 'array', 'items': {'type': 'number'}, 'description': 'starting Detail gains, finest first (default 1.8, 1.45, 1.15, 1)'},
            'together': {'type': 'boolean'}, 'title': {'type': 'string'}}, ['path']),
+    _tool('telescope_look', 'The telescope now: mount, alignment, target, camera settings and a picture of what the camera sees.'),
+    _tool('telescope_targets', 'What can be seen from the user\'s place now, best first; or one object: how high it is, when it is best, rises and sets.',
+          {'object': {'type': 'string', 'description': 'M42, NGC 7000, Jupiter, Vega …'}, 'kind': {'type': 'string', 'description': 'planet, moon, galaxy, nebula, cluster, star …'}, 'count': {'type': 'integer'}}),
+    _tool('telescope_point', 'Move the telescope. goto: to an object (the user confirms on a card), it then follows it; move: a little, in arcminutes, while it follows; centre: brings what the camera sees to the '
+          'middle and improves the alignment; follow: what it looks at now; stop: stops everything at once.',
+          {'do': {'type': 'string', 'enum': ['goto', 'move', 'centre', 'follow', 'stop']}, 'object': {'type': 'string'}, 'ra': {'type': 'string', 'description': 'J2000, e.g. 5h35m17s'},
+           'dec': {'type': 'string', 'description': 'J2000, e.g. -5d23m28s'}, 'right': {'type': 'number'}, 'up': {'type': 'number'}}, ['do']),
+    _tool('telescope_camera', 'The camera on the telescope: auto (sets itself from the live picture), set (only what telescope_look lists under "can": exposure in seconds, iso or gain, focus, zoom, white balance in '
+          'kelvin, torch), record (seconds; settle = seconds of rest before), stop. Recordings stay on the device that made them.',
+          {'do': {'type': 'string', 'enum': ['set', 'auto', 'record', 'stop']}, 'settings': {'type': 'object'}, 'seconds': {'type': 'number'}, 'settle': {'type': 'number'}}, ['do']),
+    _tool('telescope_mosaic', 'A large object (the Moon, the Sun with a filter, a wide field) in overlapping panels: plan, start (the user confirms on a card), pause, resume, stitch (joins the latest into one picture).',
+          {'do': {'type': 'string', 'enum': ['plan', 'start', 'pause', 'resume', 'stitch']}, 'object': {'type': 'string'}, 'overlap': {'type': 'number', 'description': '% shared by neighbours, 15-30'},
+           'width': {'type': 'number', 'description': 'degrees (default: the object)'}, 'height': {'type': 'number'}, 'seconds': {'type': 'number', 'description': 'recorded per panel'}, 'settle': {'type': 'number'}}, ['do']),
+    _tool('telescope_stack', 'Stack a planet capture in a project, where the runs of one object add up. Without "capture": the captures and projects there are.',
+          {'capture': {'type': 'string', 'description': 'its id, or "last"'}, 'project': {'type': 'string', 'description': 'an existing project (name or id), or the name of a new one'},
+           'keep': {'type': 'number', 'description': '% of the frames kept'}}),
     _tool('print_start', 'Start a sliced model on a printer. The user confirms on a card first: call it as soon as they ask for the print.', {'slice': {'type': 'string', 'description': 'id from slice (default: the last one)'}, 'printer': _P}),
 ]
 

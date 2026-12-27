@@ -115,13 +115,17 @@ class Bridge:
 
     def run(self):
         threading.Thread(target=self._watch, daemon=True).start()
-        conn, answers, wait = None, [], 1
+        conn, answers, wait, told = None, [], 1, []
         while not self.stopped.is_set():
+            here = self.list_ports()
+            if not here and not told and not self.port:           # nothing is plugged in: nothing to say
+                self.stopped.wait(3)
+                continue
             try:
                 if conn is None:
                     u = urllib.parse.urlsplit(self.url)
                     conn = (http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection)(u.netloc, timeout=20)
-                body = json.dumps({'pipe': self.id, 'name': self.name, 'kind': self.kind, 'ports': self.list_ports(), 'answers': answers})
+                body = json.dumps({'pipe': self.id, 'name': self.name, 'kind': self.kind, 'ports': here, 'answers': answers})
                 conn.request('POST', '/api/v1/astro/telescope/pipe', body, {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.token})
                 r = conn.getresponse()
                 data = r.read()
@@ -130,7 +134,7 @@ class Bridge:
                     return 'unpaired'
                 if r.status != 200:
                     raise OSError(f'Mona answered {r.status}')
-                answers = []
+                answers, told = [], here
                 got = json.loads(data)
                 self.heard, self.guard, wait = time.monotonic(), got.get('guard'), 1
                 for q in got.get('asks', []):

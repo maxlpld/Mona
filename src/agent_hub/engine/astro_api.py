@@ -71,7 +71,7 @@ class AstroRoutes:
         r('GET', '/sessions/{id}/cutouts', lambda q: S(q).cutouts(num(q, 'video'), [int(x) for x in (q.q('frames') or '').split(',') if x.strip().isdigit()]))
         r('POST', '/sessions/{id}/search', self.astro_search)
         r('POST', '/sessions/{id}/show', lambda q: S(q).teach(int(q.get('frame') or 0), q.get('video') or 0, q.get('shape'), q.get('box')))
-        r('POST', '/sessions/{id}/stack', lambda q: L().studio.stack(q.params['id'], str(q.get('title') or ''), bool(q.get('alone'))))
+        r('POST', '/sessions/{id}/stack', lambda q: L().studio.stack(q.params['id'], str(q.get('title') or ''), bool(q.get('alone')), str(q.get('project') or '')))
         r('GET', '/jobs', lambda q: {'jobs': L().job_list()})
         r('DELETE', '/jobs/{id}', lambda q: L().job_cancel(q.params['id']))
         r('POST', '/upload', lambda q: L().upload(q.q('upload'), int(q.q('offset') or 0), _raw(q)))

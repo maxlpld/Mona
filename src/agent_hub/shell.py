@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QIODevice, QObject, Qt, QTimer, QUrl, Signal, Slot
@@ -163,11 +164,13 @@ class EngineLink:
         self.remote = remote.rstrip('/')
         self.url = ''
         self.token = ''
+        self.usb = None
 
     def open(self) -> 'EngineLink':
         if self.remote:
             self.url = self.remote
             self.token = server_token(self.remote)       # paired once: the app and SPM Studio share it (0.9.2)
+            self.lend_usb()
             return self
         from .engine.runner import open_shared, start_embedded
         shared = open_shared()                       # one engine per data folder: connect when one runs
@@ -192,6 +195,14 @@ class EngineLink:
         self.url, self.token = self.handle.url, self.handle.token()
         return self
 
+    def lend_usb(self):
+        """0.31: a telescope mount plugged into this computer can be used from Mona on the server."""
+        if self.usb is None and self.token and sys.platform.startswith(('linux', 'darwin')):
+            import threading
+            from .telescope.bridge import Bridge as UsbBridge
+            self.usb = UsbBridge(self.url, self.token)
+            threading.Thread(target=self.usb.run, daemon=True, name='telescope-usb').start()
+
     def _engine_notify(self, kind, title, text, data):
         """Engine thread: a meeting reminder becomes the desktop popup (unless a native notifier shows them)."""
         if kind != 'meeting' or not (data or {}).get('reminder'):
@@ -209,6 +220,9 @@ class EngineLink:
                                                     if r.busy or r.state == 'queued']))
 
     def close(self):
+        if self.usb is not None:
+            self.usb.stop()
+            self.usb = None
         if self.handle is not None:
             self.handle.stop()
             self.handle = None
@@ -437,6 +451,7 @@ class Bridge(QObject):
         if not link.remote or not page.startswith(link.url):
             return False
         link.token = token or ''
+        link.lend_usb()
         return remember_server_token(link.remote, link.token)
 
     @Slot(result=str)
