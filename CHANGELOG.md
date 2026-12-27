@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.2 — Astrophoto: Undo is never missed
+
+- **Fixed**: a click on Undo or Redo right after a change could be lost, or take back the step before it: two changes made
+  close together were sometimes saved in the wrong order.
+
 ## 0.31.1 — Telescope: the USB button works in the Mona app
 
 - **Fixed**: in the Mona app, *This computer's USB* did nothing: the app's web view has no window to choose a port. The

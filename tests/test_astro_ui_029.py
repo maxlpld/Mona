@@ -65,6 +65,23 @@ def test_the_page_lists_pictures_and_imports_more(page, served, tmp_path):  # no
     assert not page.errors
 
 
+def test_undo_at_once_takes_back_the_last_change(page, served):  # noqa: F811
+    """0.31.2: pressed before the change was saved, and while the picture is made again."""
+    handle, api = served
+    pid = add(api)
+    page.goto(f'{handle.url}/#/astro/{pid}')
+    page.wait_for_selector('.astro-img[src^="blob:"]')
+    page.click('.astro-group[data-step="colour"] .astro-switch')
+    wait(lambda: recipe(api, pid)['colour']['on'])
+    wait(lambda: page.locator('.astro-head [aria-label="Undo"]').is_enabled())
+    page.evaluate("""() => { const el = document.querySelector('.astro-group[data-step="colour"] input[type="range"]');
+      window.undoButton = document.querySelector('.astro-head [aria-label="Undo"]');
+      el.value = 2.2; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); window.undoButton.click(); }""")
+    wait(lambda: api.get(f'{B}/{pid}')['can_redo'])
+    got = recipe(api, pid)['colour']
+    assert got['on'] and got['saturation'] == 1.0
+
+
 def test_steps_sliders_undo_and_crop(page, served):  # noqa: F811
     handle, api = served
     pid = add(api)

@@ -294,7 +294,10 @@ class AstroEditor {
     this.sending = (this.sending || 0) + 1;
     this.busy.hidden = false;
     try {
-      const r = await api.request('PUT', url(this.id), { change: p.change, group: p.group, client: CLIENT });
+      // 0.31.2: one after the other: sent together, they could be saved in the wrong order, and undone so
+      const before = this.flying, put_ = (async () => { await before; return api.request('PUT', url(this.id), { change: p.change, group: p.group, client: CLIENT }); })();
+      this.flying = put_.catch(() => {});
+      const r = await put_;
       if (r.changed !== false) {
         this.info.rev = r.rev;
         if (r.histogram) this.drawHist(r.histogram);
@@ -309,6 +312,7 @@ class AstroEditor {
 
   async act(path, body = {}) {
     this.busy.hidden = false;
+    this.flushNow(); await this.flying;                         // 0.31.2: what was just moved is saved first, so it is what Undo takes back
     try { await api.post(url(this.id) + path, Object.assign(body, { client: CLIENT })); await this.reload(); } catch (e) { toast(e.message, 'error'); }
     this.busy.hidden = true;
   }
@@ -325,11 +329,14 @@ class AstroEditor {
   // ---- the tools
   renderHead() {
     if (!this.head) return;
+    const [u, r] = this.steps || [];
+    if (u && u.parentElement === this.head) { u.disabled = !this.info.can_undo; r.disabled = !this.info.can_redo; return; }      // never replaced under a finger
     put(this.head,
       button('Automatic', { icon: 'sparkle', kind: 'small', title: 'A good start for a stacked picture: gradient, calibration, stretch, noise and colour', onclick: () => this.act('/auto') }),
       h('span', { class: 'spacer' }),
       button('Undo', { icon: 'undo', iconOnly: true, kind: 'ghost small', disabled: !this.info.can_undo, onclick: () => this.act('/undo') }),
       button('Redo', { icon: 'redo', iconOnly: true, kind: 'ghost small', disabled: !this.info.can_redo, onclick: () => this.act('/redo') }));
+    this.steps = [...this.head.querySelectorAll('button')].slice(-2);
   }
 
   renderTools() {
