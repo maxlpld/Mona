@@ -49,7 +49,9 @@ class Library:
         self.last = ''                            # the picture changed last (Mona's default)
         self.jobs: list[dict] = []                # 0.30: stacking planet videos, one at a time
         self.queue: list = []
+        self.working = False
         self.job_lock = threading.Lock()
+        self._projects = None
         self._studio = None                       # 0.30.1: the videos open on the stacking screen
 
     # ------------------------------------------------------------ places
@@ -394,6 +396,13 @@ class Library:
         return {'path': str(p), 'videos': vids, 'pictures': pics}
 
     @property
+    def projects(self):                           # 0.31: the runs of one object, added up
+        if self._projects is None:
+            from .projects import Projects
+            self._projects = Projects(self)
+        return self._projects
+
+    @property
     def studio(self):
         if self._studio is None:
             from .studio import Studio
@@ -415,7 +424,7 @@ class Library:
         return dst
 
     def stack(self, sources: list, options: dict | None = None, together: bool = False, title: str = '', uploads: list | None = None,
-              plans: list | None = None, session: str = '') -> dict:
+              plans: list | None = None, session: str = '', project: dict | None = None) -> dict:
         """Start stacking (one job at a time, in the background): ``sources`` paths on this computer, ``uploads``
         [{upload, name}] files sent in parts. → the job; ``astro.job`` events say how it goes."""
         from . import planetary
@@ -436,11 +445,12 @@ class Library:
             raise AstroError('nothing to stack')
         job = {'id': jid, 'state': 'queued', 'stage': 'Waiting', 'done': 0, 'total': 0, 'names': [i.name for i in items],
                'current': '', 'pictures': [], 'error': '', 'made': time.time(), 'together': bool(together and len(items) > 1),
-               'options': {k: v for k, v in vars(opts).items()}, 'title': title.strip(), 'session': session}
+               'options': {k: v for k, v in vars(opts).items()}, 'title': title.strip(), 'session': session, 'project': project}
         with self.job_lock:
             self.jobs = [j for j in self.jobs if j['state'] in ('queued', 'running') or time.time() - j['made'] < 86400][-30:] + [job]
             self.queue.append((job, items, opts, temp, plans or [None] * len(items)))
-            start = not any(j['state'] == 'running' for j in self.jobs)
+            start = not self.working
+            self.working = True
         self.publish('astro.job', job=self._job_public(job))
         if start:
             threading.Thread(target=self._worker, daemon=True, name='astro-stack').start()
@@ -476,6 +486,7 @@ class Library:
         while True:
             with self.job_lock:
                 if not self.queue:
+                    self.working = False
                     return
                 job, items, opts, temp, plans = self.queue.pop(0)
             if job.get('cancel'):
@@ -494,38 +505,73 @@ class Library:
                     job['current'] = item.name
                     out, rep = planetary.stack(item, opts, progress, lambda: job.get('cancel', False), work_dir=self.cache_root, plan=plan)
                     results.append((out, rep, item))
-                    if not job['together']:
+                    if job['project']:
+                        pic = self.projects.finish(job['project'] if len(results) == 1 else dict(job['project'], run=self.projects.adopt(job['project']['id'], item.name)), out, rep)
+                        job['pictures'] += [pic] if pic else []
+                    elif not job['together']:
                         job['pictures'].append(self._add_stack(out, rep, item, opts, job['title'] if len(items) == 1 else ''))
-                if job['together']:
+                if job['together'] and not job['project']:
                     out, rep = planetary.combine([(o, r) for o, r, _ in results])
                     job['pictures'].append(self._add_stack(out, rep, items[0], opts, job['title'] or items[0].stem + ' together'))
                 job['state'] = 'done'
                 job['stage'] = 'Done'
             except planetary.Cancelled:
                 job['state'] = 'cancelled'
+                if job['project']:
+                    self.projects.failed(job['project'], 'stopped')
             except Exception as exc:                    # said on the page and to Mona, plainly
                 job['state'] = 'failed'
                 job['error'] = str(exc) or exc.__class__.__name__
+                if job['project']:
+                    self.projects.failed(job['project'], job['error'])
             finally:
                 for t in temp:
                     shutil.rmtree(t.parent, ignore_errors=True)
             self.publish('astro.job', job=self._job_public(job))
 
     def _add_stack(self, out, rep, item: Path, opts, title: str) -> str:
-        from . import imageio
-        r = process.default_recipe()
-        gains = list(opts.sharpen) + [1.0] * 5
-        r['detail'].update(on=True, **{f'l{j + 1}': gains[j] for j in range(5)})   # sharpening as settings: change it later
         note = (f"Stacked {rep.get('stacked')} of {rep.get('frames_read')} frames"
                 + (f", {rep.get('cut_by_the_edge')} cut by the edge" if rep.get('cut_by_the_edge') else '')
                 + (f", planet {2 * rep['radius_px']:.0f} px wide" if rep.get('radius_px') else '') + f" — {item.name}")
+        return self.add_stack(out, rep, title or (item.stem if item.is_file() else item.name), note, opts.sharpen)
+
+    def add_stack(self, out, rep: dict, title: str, note: str, sharpen=None, recipe: dict | None = None) -> str:
+        """A finished stack becomes a picture, with its report; sharpening is a setting of it, to change later."""
+        from . import imageio, planetary
+        r = recipe or process.default_recipe()
+        if recipe is None:
+            gains = list(sharpen or planetary.Options().sharpen) + [1.0] * 5
+            r['detail'].update(on=True, **{f'l{j + 1}': gains[j] for j in range(5)})
         tmp = self.cache_root / '.stack' / (secrets.token_urlsafe(6) + '.tif')
         tmp.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(imageio.write(out, 'tif16'))
-        stem = title or (item.stem if item.is_file() else item.name)
-        info = self.add(tmp, safe(stem) + ' stack.tif', stem, move=True, recipe=r, note=note)
+        info = self.add(tmp, safe(title) + ' stack.tif', title, move=True, recipe=r, note=note)
         (self.folder(info['id']) / 'stack_report.json').write_text(json.dumps(rep, indent=1, default=str), encoding='utf8')
         return info['id']
+
+    def background(self, name: str, work) -> dict:
+        """Another long job (a mosaic), in the same line and list as the stackings: ``work(progress)`` → pictures."""
+        job = {'id': secrets.token_urlsafe(6), 'state': 'running', 'stage': 'Starting', 'done': 0, 'total': 0, 'names': [name], 'current': name, 'pictures': [], 'error': '', 'made': time.time(),
+               'together': False, 'options': {}, 'title': name, 'session': '', 'project': None}
+        with self.job_lock:
+            self.jobs.append(job)
+        last = [0.0]
+
+        def progress(stage, done, total):
+            job.update(stage=stage, done=int(done), total=int(total))
+            if time.time() - last[0] > 0.5:
+                last[0] = time.time()
+                self.publish('astro.job', job=self._job_public(job))
+
+        def run():
+            try:
+                job['pictures'] = work(progress)
+                job.update(state='done', stage='Done')
+            except Exception as exc:                    # said on the page
+                job.update(state='failed', error=str(exc) or exc.__class__.__name__)
+            self.publish('astro.job', job=self._job_public(job))
+        threading.Thread(target=run, daemon=True, name='astro-job').start()
+        return self._job_public(job)
 
     # ------------------------------------------------------------ for Mona
     def summary(self, pid: str) -> dict:

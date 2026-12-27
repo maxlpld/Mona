@@ -468,7 +468,7 @@ class Studio:
     def list(self) -> list[dict]:
         return [s.brief() for s in sorted(self.open.values(), key=lambda s: -s.made)]
 
-    def stack(self, sid: str, title: str = '', alone: bool = False) -> dict:
+    def stack(self, sid: str, title: str = '', alone: bool = False, project: str = '') -> dict:
         """Stack the frames that are in. ``alone``: Mona finds and chooses them by herself."""
         s = self.get(sid)
         plans = s.plans()
@@ -476,7 +476,8 @@ class Studio:
             plans = [None] * len(plans)
         if any(p is not None and not p['use'] for p in plans):
             raise StackError('no frame is chosen' + (' in one of the videos' if len(plans) > 1 else '') + ': put some back, or draw around the planet and search again')
-        job = self.lib.stack([str(v.path) for v in s.videos], dict(vars(s.options)), s.together, title or s.title, plans=plans, session=sid)
+        job = self.lib.stack([str(v.path) for v in s.videos], dict(vars(s.options)), s.together, title or s.title, plans=plans, session=sid,
+                             project={'id': project, 'run': self.lib.projects.adopt(project, s.videos[0].name)} if project else None)
         s.job = job['id']
         return job
 
