@@ -327,16 +327,27 @@ class Rig:
             if self.job and self.job['kind'] == 'mosaic' and self.job['state'] == 'running':
                 raise RigError('a mosaic is being taken: pause it first')
             if not x and not y:
+                if self.held and self.doing == 'tracking':
+                    self._let_go()
                 self.held = None
                 if self.doing == 'moving':
                     self._halt()
             else:
                 self.held = {'x': x, 'y': y, 'speed': SPEEDS.get(int(speed), 600), 'until': time.monotonic() + HOLD}
-                if self.doing != 'tracking' or self.held['speed'] > 700:
-                    self.doing, self.path = 'moving', []
-                    self.target = None if self.held['speed'] > 700 else self.target
+                if self.target and (self.doing == 'tracking' or self.doing == 'slewing' and not self.path):
+                    self.doing = 'tracking'                        # it goes on following, moved aside
+                    self.held['speed'] = min(3600, self.held['speed'])
+                else:
+                    self.doing, self.path, self.target = 'moving', [], None
             self.cond.notify_all()
         return {'doing': self.doing}
+
+    def _let_go(self):
+        """The arrows are released while it follows: it stays where it is now beside the target, it does not catch up."""
+        look = self.looks_at()
+        if look and self.held['speed'] >= 600:
+            o = sky.resolve(self.target, self.place['lat'], self.place['lon'], self.clock())
+            self.offset = [sky.half(look[0] - o['az']) * max(0.08, sky.cos(look[1])) - self.tile[0], look[1] - o['alt'] - self.tile[1]]
 
     def _halt(self):
         """Both motors to rest, and the loop with them."""
@@ -516,10 +527,7 @@ class Rig:
             if doing == 'moving':
                 h = self.held
                 if not h or time.monotonic() > h['until']:
-                    if self.target:                                # a fine move of a target it was following
-                        self.doing = 'tracking'
-                    else:
-                        self._halt()
+                    self._halt()
                     self.bump()
                     return
                 self._drive(m, h['x'] * h['speed'], h['y'] * h['speed'], look, sun)
@@ -558,6 +566,7 @@ class Rig:
         h = self.held
         if h:
             if time.monotonic() > h['until']:
+                self._let_go()
                 self.held = None
             else:                                                  # fine moves while it follows
                 self.offset[0] += h['x'] * h['speed'] / 3600 * self.tick
@@ -589,7 +598,7 @@ class Rig:
             self.near = self.near + 1 if off < 0.02 else 0
             if self.near >= 3:
                 self.doing = 'tracking'
-        elif doing == 'tracking' and off > 3:
+        elif doing == 'tracking' and off > 3 and not self.held:
             self.doing = 'slewing'
 
         def rate(e, f):

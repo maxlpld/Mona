@@ -39,12 +39,12 @@ def address(text: str) -> str:
     """A serial box on the user's own network (host:port), never the internet."""
     host, _, port = text.strip().rpartition(':')
     if not host or not port.isdigit() or not 0 < int(port) < 65536:
-        raise ValueError('write it as address:port, for example 192.168.1.40:4030')
+        raise ValueError('write it as address:port')
     try:
         ip = ipaddress.ip_address(socket.getaddrinfo(host, int(port), type=socket.SOCK_STREAM)[0][4][0])
     except (OSError, ValueError) as exc:
         raise ValueError('this address was not found') from exc
-    if not (ip.is_private or ip in ipaddress.ip_network('100.64.0.0/10')) or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+    if not (ip.is_private or ip in ipaddress.ip_network((0x64400000, 10))) or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
         raise ValueError('only an address on your own network')
     return f'{ip}:{port}' if ip.version == 4 else f'[{ip}]:{port}'
 

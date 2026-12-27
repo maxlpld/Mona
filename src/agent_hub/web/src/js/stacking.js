@@ -185,7 +185,15 @@ export class StackStudio {
     this.renderState();
   }
 
-  async reload() { const s = await live(`${this.u}?video=${this.video}`); if (!this.gone) this.take(s); return s; }
+  async reload() {
+    for (;;) {
+      const n = this.changes, s = await live(`${this.u}?video=${this.video}`);
+      if (this.gone) return s;
+      if (n !== this.changes) continue;                         // 0.31: something was changed meanwhile: this answer is older
+      this.take(s);
+      return s;
+    }
+  }
 
   async other(i) {
     if (i === this.video) return;
@@ -466,8 +474,10 @@ export class StackStudio {
 
   // ---- settings, and frames in or out
   async patch(d) {
+    this.changes = (this.changes || 0) + 1;
     try {
       const r = await api.patch(this.u, { video: this.video, ...d });
+      this.changes += 1;
       this.used = new Set(r.used); this.picks = r.picks; this.side = r.side; this.region = r.region; this.options = r.options; this.speed = r.speed;
       try { localStorage.setItem('mona-stack-options', JSON.stringify(Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, r.options[k]])))); } catch {}
       this.paint(); this.paintTime(); this.renderHead();

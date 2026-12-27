@@ -3,6 +3,7 @@ the right planet, take frames out and put them back, stack."""
 from __future__ import annotations
 
 import math
+import time
 
 from planet_helpers import ser
 from test_astro_ui_029 import page, wait  # noqa: F401
@@ -57,7 +58,9 @@ def test_find_correct_check_and_stack(page, served, tmp_path):  # noqa: F811
     page.wait_for_selector(f'button:has-text("Stack {n} frames")')
     # the square made larger from its corner
     before = done['side']
-    c = page.locator('.stack-handle.se').bounding_box()
+    box = lambda: page.locator('.stack-handle.se').bounding_box()     # noqa: E731
+    wait(lambda: box() and box() == (time.sleep(0.4), box())[1])      # the picture stands still
+    c = box()
     drag(page, [(c['x'] + 6, c['y'] + 6), (c['x'] + 20, c['y'] + 20), (c['x'] + 40, c['y'] + 40)])
     wait(lambda: state()['side'] > before)
     # a frame taken out, seen in its place, put back; then one taken out for good

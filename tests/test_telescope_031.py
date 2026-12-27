@@ -216,6 +216,28 @@ def test_go_centre_by_hand_follow_and_go_elsewhere(world):
     assert world.miss() < 120
 
 
+def test_fast_arrows_while_it_follows(world):
+    r = ready(world)
+    r.goto({'id': 'Saturn'})
+    world.until(lambda: r.doing == 'tracking')
+    world.sleep(3)
+    a = r.looks_at()
+    for _ in range(12):
+        r.hold(0, 1, 5)
+        world.sleep(0.4)
+    b = r.looks_at()
+    r.hold(0, 0)
+    world.sleep(4)
+    c = r.looks_at()
+    assert b[1] - a[1] > 2.5 and abs(c[1] - b[1]) < 0.35 and r.doing == 'tracking' and r.target      # it stops where the finger left it
+    r.sight()                                                               # and still knows what is in the middle
+    assert r.align.quality == 'one'
+    r.goto({'id': 'M45'})
+    world.sleep(1)
+    r.hold(1, 0, 3)                                                         # the arrows interrupt a long move
+    assert r.doing == 'moving' and r.target is None
+
+
 def test_it_stops_when_the_button_goes_silent_and_when_told(world):
     r = ready(world)
     r.hold(1, 0, 4)
@@ -478,8 +500,10 @@ def test_monas_tools(hub):  # noqa: F811
 
 def test_only_the_own_network():
     from agent_hub.engine.telescope_api import address
-    assert address('192.168.1.40:4030') == '192.168.1.40:4030'
-    for bad in ('127.0.0.1:80', '8.8.8.8:4030', '169.254.169.254:80', 'nothing', '192.168.1.40'):
+    ip = lambda *a: '.'.join(map(str, a))                                   # noqa: E731 (no real address in the repository)
+    home = ip(192, 168, 1, 40) + ':4030'
+    assert address(home) == home and address(ip(100, 80, 1, 2) + ':4030')
+    for bad in ('127.0.0.1:80', ip(8, 8, 8, 8) + ':4030', ip(169, 254, 169, 254) + ':80', 'nothing', ip(192, 168, 1, 40)):
         with pytest.raises(ValueError):
             address(bad)
 

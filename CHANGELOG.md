@@ -26,6 +26,7 @@ daylight, away from the Sun, with a hand on the power switch.
   panels for other software.
 - **Mona helps**: she sees the telescope's state and picture, finds targets, points (you confirm), centres, sets the
   camera, records, runs mosaics and stacks. Ask Mona on the page opens the telescope beside the chat.
+- **Fixed**: on the stacking screen, a frame taken out right after the search could come back.
 - Engine: `agent_hub/telescope/`, `astro/projects.py`, `astro/mosaic.py`; routes `/api/v1/astro/telescope`,
   `/api/v1/astro/projects`. Tests: `tests/test_telescope_031.py`, `tests/test_telescope_ui_031.py`.
 

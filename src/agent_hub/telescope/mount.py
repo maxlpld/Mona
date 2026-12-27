@@ -59,7 +59,7 @@ class NetLink:
         try:
             self.s = socket.create_connection((host.strip('[]'), int(port)), timeout=5)
         except ValueError as exc:
-            raise MountError('write the address as name:port, for example 192.168.1.20:4000') from exc
+            raise MountError('write the address as address:port') from exc
         except OSError as exc:
             raise LinkLost(f'nothing answers at {address}') from exc
         self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
