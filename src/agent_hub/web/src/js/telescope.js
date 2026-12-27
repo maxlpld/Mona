@@ -256,7 +256,7 @@ export class Telescope {
   }
 
   // ---- 1. set up
-  setupSig() { const x = this.st; return JSON.stringify([x.link.state, x.link.error, x.link.name, x.place, x.align.quality, x.align.sights.length, this.ways, x.camera && x.camera.name, this.found, this.asking, x.target && x.target.name, x.doing, x.filter]); }
+  setupSig() { const x = this.st; return JSON.stringify([x.link.state, x.link.error, x.link.name, x.place, x.align.quality, x.align.sights.length, this.ways, x.camera && x.camera.name, this.found, this.asking, x.target && x.target.name, x.doing, x.filter, !!(x.sun && x.sun.up)]); }
   setupTab() {
     const x = this.st, on = x.link.state === 'on', lost = x.link.state === 'lost', al = x.align.quality;
     if (!on && !this.waysTimer) { const look = async () => { if (this.gone || (this.st.link.state === 'on')) { clearInterval(this.waysTimer); this.waysTimer = 0; return; } try { this.ways = (await tel.get('/ways')).ways; if (this.tab === 'setup') this.draw(); } catch {} }; look(); this.waysTimer = setInterval(look, 4000); }
@@ -317,7 +317,7 @@ export class Telescope {
   }
   alignBody() {
     const x = this.st, q = x.align.quality;
-    if (q === 'none') return [h('p', {}, 'Turn and tilt the telescope with the arrows until the tube is level and points to true north. A few degrees off is fine.'), this.pad(), button('Done', { icon: 'check', kind: 'primary', onclick: async () => { if (await this.act('north')) { this.sig.setup = ''; this.draw(); } } })];
+    if (q === 'none') return [x.sun && x.sun.up ? h('p', { class: 'tele-error' }, 'The Sun is up, and Mona cannot know where the telescope looks until this step is done: keep the cap on its front.') : null, h('p', {}, 'Turn and tilt the telescope with the arrows until the tube is level and points to true north. A few degrees off is fine.'), this.pad(), button('Done', { icon: 'check', kind: 'primary', onclick: async () => { if (await this.act('north')) { this.sig.setup = ''; this.draw(); } } })];
     const bright = ((this.night && this.night.targets) || []).filter((t) => t.up && t.seen && t.alt > 18 && t.alt < 70 && (t.kind === 'star' && t.magnitude < 1.8 || ['planet', 'moon'].includes(t.kind) && t.magnitude < 2)).filter((t) => !x.align.sights.some((a) => a.name === t.name)).slice(0, 5);
     return [h('p', {}, { rough: 'It can now go to objects, a few degrees off. To make it exact, go to a bright one, bring it to the middle with the arrows and press “It is centred”.', one: 'Exact around ' + x.align.sights.filter((a) => !a.rough).map((a) => a.name).join(', ') + '. A second object in another part of the sky makes it exact everywhere.', good: `Exact over the whole sky${x.align.error ? ` (about ${Math.max(1, Math.round(x.align.error))}′)` : ''}.` }[q]),
       q !== 'good' ? h('div', { class: 'row tele-actions' }, bright.map((t) => button(t.name, { kind: 'small', onclick: () => { this.pick(t); this.act('goto', { target: { id: t.id } }).then((r) => r && this.go('point')); } }))) : null,

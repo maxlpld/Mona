@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.31.0 — Telescope: point, follow, record and make mosaics from any device
+
+**Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not
+supported by this release (README).
+
+**Not yet tried on a real telescope**: tested on a simulated mount and a filmed planet. Make the first connection by
+daylight, away from the Sun, with a hand on the power switch.
+
+- **Astrophoto › Telescope** (asked for), for a NexStar 8SE and mounts with the same hand controller. Setup, permissions
+  and what to do when something goes wrong: [docs/TELESCOPE.md](docs/TELESCOPE.md).
+- **Connect** through the computer the USB cable goes to: the Mona app there (by itself), a Chromium browser, a small
+  script on any other computer, or the server. iPhone and iPad then control it over the network: they cannot use the
+  cable themselves.
+- **Guided alignment**: place (location, address or coordinates), north and level, Done. One centred object makes it
+  exact there, a second one everywhere, even when the base is not level.
+- **Point**: what is up tonight, a map of the sky, names or coordinates, arrows that move while they are held, following
+  the stars, the Moon, the Sun and planets. *Centre it* brings the object to the middle by watching the camera.
+- **The Sun**: Mona keeps 15° away from it, on the way too, until you confirm a filter over the front.
+- **Camera**: an iPhone on the eyepiece or a USB webcam-type camera, with the controls it allows, Automatic, a focus aid,
+  lossless frames, and a rest before each recording. An iPad or a laptop sees and controls it, without a touch.
+- **Recordings stay on the device.** Only the sharpest cut-outs are sent when you stack.
+- **Projects**: runs of one planet are added up; every change makes a new version, earlier ones stay.
+- **Mosaics** of the Moon, the Sun or a field: panels from your optics, pause, continue, take one again, join, or save the
+  panels for other software.
+- **Mona helps**: she sees the telescope's state and picture, finds targets, points (you confirm), centres, sets the
+  camera, records, runs mosaics and stacks. Ask Mona on the page opens the telescope beside the chat.
+- Engine: `agent_hub/telescope/`, `astro/projects.py`, `astro/mosaic.py`; routes `/api/v1/astro/telescope`,
+  `/api/v1/astro/projects`. Tests: `tests/test_telescope_031.py`, `tests/test_telescope_ui_031.py`.
+
 ## 0.30.1 — Planetary stacking you can watch, correct and check
 
 **Linux only for now** (server, desktop app, and iPhone and iPad through the browser): Windows and macOS are not

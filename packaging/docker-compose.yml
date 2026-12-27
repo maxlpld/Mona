@@ -83,6 +83,10 @@ services:
     volumes:
       - agent-hub-home:/home/agenthub    # chats, settings, skills, agent sign-ins, ~/github
       - /run/cups:/run/cups:ro           # the server's CUPS socket (printing Purrview)
+    # 0.31: a telescope mount plugged into this server itself (docs/TELESCOPE.md; not needed when it is plugged into
+    # another computer). The group is the one that owns the port: `stat -c %g /dev/ttyUSB0`.
+    # devices: ["/dev/ttyUSB0:/dev/ttyUSB0"]
+    # group_add: ["20"]
 
 volumes:
   agent-hub-home:

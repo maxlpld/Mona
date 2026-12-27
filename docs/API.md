@@ -644,3 +644,40 @@ Events on the stream: `newspaper.progress` (`edition`, `stage`, `index` of `stag
 | GET | `/api/v1/diagnose` | checks: engine, local-only, Tailscale, Serve, Funnel off, names, agents, push |
 | GET | `/api/v1/service` | background service installed? |
 | POST | `/api/v1/service` | *(engine computer)* `{enable}` |
+
+## Telescope (0.31)
+
+How it works, states and setup: docs/TELESCOPE.md. Event: `astro.projects`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/astro/telescope` | the state (`link`, `place`, `align`, `doing`, `target`, `look`, `off_by`, `camera`, `job`, `mosaic`, `view`, `mail` …); `?rev=` waits up to 10 s for a change, `?client=` also brings signalling meant for that page |
+| GET | `/api/v1/astro/telescope/ways` | USB ports that can be reached: `{ways: [{where, name, on, allowed}]}` |
+| POST | `/api/v1/astro/telescope/connect` | `{where: {kind: usb, port} | {kind: pipe, pipe, port} | {kind: net, address} | {kind: try}}` → the state |
+| POST | `/api/v1/astro/telescope/do` | `{do}`: `hold {x, y, speed 1-5}` (again at least every second), `stop`, `goto {target: {id} | {ra, dec, name}}`, `track {on}`, `centre`, `north`, `sight {target?}`, `unalign`, `filter {on}`, `place {lat, lon, name}`, `settings {settings}`, `pause`, `resume`, `redo {panel}`, `close` (mosaic), `disconnect` |
+| POST | `/api/v1/astro/telescope/pipe` | a device that lends a USB port: `{pipe, name, kind, ports, answers}` → `{asks, guard}`; waits up to 8 s |
+| GET | `/api/v1/astro/telescope/bridge` | `mona-bridge.py` |
+| GET | `/api/v1/astro/telescope/tonight` | objects with their direction now, best first; `?id=` one object: when it is best, rises, sets; `?time=` |
+| GET | `/api/v1/astro/telescope/find` | `?q=` a name or coordinates → `{found: [object]}` |
+| GET | `/api/v1/astro/telescope/places` | `?q=` a town or address → `{places: [{name, lat, lon}]}` (OpenStreetMap) |
+| POST | `/api/v1/astro/telescope/camera` | the camera's device says how it is and gets its orders: `{client, done, results, state, settings, can, seen, …}` → `{orders, relay, n}` |
+| POST | `/api/v1/astro/telescope/order` | an order for the camera: `{do: set, auto, focus, record, stop, device, format, stack, delete, …}` → `{n}` |
+| POST | `/api/v1/astro/telescope/signal` | WebRTC signalling: `{client, to, data}` |
+| POST | `/api/v1/astro/telescope/frame` | `?client=`: a JPEG of the live picture, when a device cannot get it directly |
+| GET | `/api/v1/astro/telescope/frame` | `?client=&after=`: the next one (JPEG, its number in `X-Frame`), or 204 |
+| GET | `/api/v1/astro/telescope/takes` | what was recorded, on which device (the recordings stay there) |
+| DELETE | `/api/v1/astro/telescope/takes/{id}` | take one off the list |
+| GET | `/api/v1/astro/telescope/mosaics` | `{mosaics: [{id, name, made, panels, have, picture}]}` |
+| POST | `/api/v1/astro/telescope/mosaics` | `{target?, overlap, width?, height?, seconds, settle?, keep?, only_plan?}` → the plan, or the state once started |
+| POST | `/api/v1/astro/telescope/mosaics/{id}/pictures` | `?panel=&n=`: a sharp picture of a panel (JPEG) |
+| POST | `/api/v1/astro/telescope/mosaics/{id}/stitch` | join them → the job |
+| GET | `/api/v1/astro/telescope/mosaics/{id}/zip` | the panels |
+| DELETE | `/api/v1/astro/telescope/mosaics/{id}` | delete the panels |
+| GET | `/api/v1/astro/projects` | `{projects: [{id, title, target, runs, frames, picture}]}` |
+| POST | `/api/v1/astro/projects` | `{title, target?}` → the project |
+| GET | `/api/v1/astro/projects/{id}` | with `runs` (settings, counts, sharpness) and `versions` |
+| PATCH | `/api/v1/astro/projects/{id}` | `{title?, use?: {run: true or false}}`: another choice of runs makes a new version |
+| DELETE | `/api/v1/astro/projects/{id}` | to `.trash` |
+| POST | `/api/v1/astro/projects/{id}/runs` | `{upload, name}` or `{path}`, `options?`, `meta?` → the job |
+| POST | `/api/v1/astro/projects/{id}/runs/{run}/stack` | `{options}`: stack a run again → the job |
+| GET | `/api/v1/astro/projects/{id}/runs/{run}/thumb` | JPEG |

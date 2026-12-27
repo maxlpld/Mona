@@ -495,3 +495,23 @@ def test_an_address(monkeypatch):
     monkeypatch.setattr(A.urllib.request, 'urlopen', fake)
     assert A.geocode('Basel') == [{'name': 'Basel, Schweiz', 'lat': 47.5581, 'lon': 7.5878}]
     assert 'Mona' in seen[0].headers['User-agent']
+
+
+def test_runs_are_added_up_turned_as_the_sky_was(tmp_path):
+    from agent_hub.astro import planetary
+    from agent_hub.astro.projects import combine
+    rng = np.random.default_rng(4)
+    yy, xx = np.mgrid[0:120, 0:120].astype(np.float32)
+    r = np.hypot(yy - 59.5, xx - 59.5)
+    disc = 1 / (1 + np.exp((r - 40) / 1.5))
+    clean = (disc * (.55 + .2 * np.sin(yy / 4) + .15 * np.exp(-((xx - 75) ** 2 + (yy - 50) ** 2) / 40)))[..., None].repeat(3, 2).astype(np.float32)
+    k, s = math.cos(math.radians(12)), math.sin(math.radians(12))
+    turned = planetary.sample(clean, 59.5 + (yy - 59.5) * k - (xx - 59.5) * s, 59.5 + (yy - 59.5) * s + (xx - 59.5) * k)
+    noisy = lambda a: np.clip(a + rng.normal(0, .05, a.shape).astype(np.float32), 0, 1)       # noqa: E731
+    a, b = {'stacked': 100, 'meta': {'angle': 5}}, {'stacked': 100, 'meta': {'angle': 17}}
+    one, two_ = noisy(clean), noisy(turned)
+    out, turns = combine([(one, a), (two_, b)], a)
+    assert abs(turns[1]) == 12
+    inside = r < 34
+    err = lambda p: float(np.sqrt(((p - clean)[inside] ** 2).mean()))                      # noqa: E731
+    assert err(out) < 0.8 * err(one), (err(out), err(one))

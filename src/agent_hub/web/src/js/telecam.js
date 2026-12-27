@@ -148,6 +148,7 @@ export class Camera extends EventTarget {
     this.state = 'live'; this.note = '';
     for (const p of this.peers.values()) for (const s of p.getSenders()) if (s.track !== undefined) s.replaceTrack(this.track).catch(() => {});
     wake.on();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});      // captures are not cleared to make room
     this.run = (this.run || 0) + 1;
     this.watch(this.run);
     if (!this.reporting) this.report();

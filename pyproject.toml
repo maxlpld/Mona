@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-hub"
-version = "0.30.1"
+version = "0.31.0"
 description = "Mona — your AI agents (Claude Code, Codex, APIs, local models) on your own engine: app window, browser and iPhone web app, approvals, skills, worktrees, calendar, to-do, e-mail, a daily newspaper of papers, sky pictures"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,7 +30,7 @@ mona-stack = "agent_hub.astro.planetary:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_hub = ["resources/*.svg", "resources/*.png", "resources/*.desktop", "resources/document_templates/*", "resources/document_templates/*/*", "resources/document_templates/*/*/*", "resources/document_templates/*/*/*/*", "resources/document_templates/*/*/*/.keep", "resources/scientific_graphics/*", "resources/scientific_graphics/*/*", "resources/fonts/*", "resources/fonts/*/*", "web/src/*", "web/src/*/*", "web/src/*/*/*", "web/src/*/*/*/*", "web/dist/*", "web/dist/*/*", "web/dist/*/*/*", "web/dist/*/*/*/*"]
+agent_hub = ["telescope/*.json", "resources/*.svg", "resources/*.png", "resources/*.desktop", "resources/document_templates/*", "resources/document_templates/*/*", "resources/document_templates/*/*/*", "resources/document_templates/*/*/*/*", "resources/document_templates/*/*/*/.keep", "resources/scientific_graphics/*", "resources/scientific_graphics/*/*", "resources/fonts/*", "resources/fonts/*/*", "web/src/*", "web/src/*/*", "web/src/*/*/*", "web/src/*/*/*/*", "web/dist/*", "web/dist/*/*", "web/dist/*/*/*", "web/dist/*/*/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

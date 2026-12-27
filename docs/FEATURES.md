@@ -388,3 +388,17 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Resize or move the square, draw around the planet; go on from there or search the whole video with it | ✓ | ✓ | — | |
 | Cut-outs: see large, take out, put back; exactly the frames left in are stacked | ✓ | ✓ | — | |
 | Several videos, together or apart; continue on another device; stack without checking | ✓ | ✓ | — | |
+
+## 0.31: Telescope
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Astrophoto › Telescope: connect a mount by USB through the Mona app, a Chromium browser, `mona-bridge.py`, the server, or a network adapter; simulator | ✓ | ✓ | — | `#/astro/sky:`, `agent_hub/telescope/`, docs/TELESCOPE.md |
+| Place (device, address, coordinates), north-and-level alignment, objects centred as sights, reconnecting | ✓ | ✓ | — | `telescope/align.py` |
+| Objects up now, sky map, search by name or coordinates, GoTo, following, held arrows, limits, cable and gear slack, Sun kept 15° away without a confirmed filter | ✓ | ✓ | — | `telescope/sky.py`, `telescope/rig.py` |
+| Camera of a phone or computer: its own controls, Automatic, focus aid, rest before recording, video or lossless frames kept on the device | ✓ | ✓ | — | `web/src/js/telecam.js` |
+| Another device sees and controls the camera (WebRTC, or through Mona) | ✓ | ✓ | — |  |
+| Centre it: small moves watched by the camera, which also measure the size of the picture | ✓ | ✓ | — |  |
+| Projects: runs of a planet added up, versions, a run off or stacked again | ✓ | ✓ | — | `astro/projects.py` |
+| Mosaics: panels from the optics, pause, continue, one again, joined or saved as ZIP | ✓ | ✓ | — | `astro/mosaic.py` |
+| Mona's tools: `telescope_look`, `telescope_targets`, `telescope_point`, `telescope_camera`, `telescope_mosaic`, `telescope_stack`; desk tab `telescope` | ✓ | ✓ | — | `engine/desk.py` |
