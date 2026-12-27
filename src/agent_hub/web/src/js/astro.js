@@ -8,6 +8,7 @@ import { Home, byChanged, byName, imageThumb } from './home.js';
 import { pickFiles } from './latex.js';
 import { saveAs } from './save.js';
 import { sendFile, StackStudio } from './stacking.js';
+import { TelescopePage } from './telescope.js';
 
 const B = '/api/v1/astro';
 const url = (id) => `${B}/${encodeURIComponent(id)}`;
@@ -68,11 +69,12 @@ export class AstroView {
       await this.studio.mount();
       return;
     }
+    if (id.startsWith('sky:')) { this.telescope = new TelescopePage(this.container, this.hooks); this.telescope.mount(); return; }     // 0.31
     if (id) { await this.open(id); return; }
     await this.home();
   }
 
-  away() { if (this.editor) { this.editor.destroy(); this.editor = null; } if (this.studio) { this.studio.destroy(); this.studio = null; } this.homeEl = null; }
+  away() { if (this.editor) { this.editor.destroy(); this.editor = null; } if (this.studio) { this.studio.destroy(); this.studio = null; } if (this.telescope) { this.telescope.destroy(); this.telescope = null; } this.homeEl = null; }
   goHome() { location.hash = '#/astro'; }
 
   async home() {
@@ -83,6 +85,7 @@ export class AstroView {
       choices: [
         { title: 'Import a picture', text: 'A stacked TIFF or FITS from your telescope, or a PNG or JPEG.', icon: 'import', onclick: () => this.importFiles() },
         { title: 'Stack a planet video', text: 'From a video of a planet, the Moon or the Sun to one sharp picture — tracked or not.', icon: 'saturn', onclick: () => this.stackVideo() },
+        { title: 'Telescope', text: 'Point it, follow the sky, record through it and make mosaics, from any of your devices.', icon: 'telescope', onclick: () => { location.hash = '#/astro/sky:'; } },
         { title: 'Ask Mona', text: 'Tell her what you want to see or to do with a picture.', icon: 'ai', onclick: () => this.hooks.newChat('About my astrophotos: ') },
       ],
       afterChoices: this.jobsEl = h('div', { class: 'astro-jobs' }),
@@ -175,6 +178,7 @@ export class AstroView {
   }
 
   onEvent(e) {
+    if (this.telescope) this.telescope.onEvent(e);
     if (e.type === 'astro.job' && e.job) {
       const j = e.job;
       this.jobs = [j, ...(this.jobs || []).filter((x) => x.id !== j.id)];
@@ -187,7 +191,7 @@ export class AstroView {
       if (j.state === 'failed' && !(this.announced || (this.announced = new Set())).has(j.id)) { this.announced.add(j.id); toast(`Stacking failed: ${j.error}`, 'error'); }
     }
     if (this.editor) { this.editor.onEvent(e); return; }
-    if (this.studio) return;
+    if (this.studio || this.telescope) return;
     if (e.type === 'astro.sessions' || e.type === 'astro.search') { if (this.homeEl && this.homeEl.isConnected) this.loadSessions(); return; }
     if (this.homeEl && this.homeEl.isConnected && (e.type === 'astro.list' || e.type === 'astro.changed')) {
       clearTimeout(this.timer); this.timer = setTimeout(() => { if (this.homeEl && this.homeEl.isConnected) this.home(); }, 400);

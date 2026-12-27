@@ -766,7 +766,7 @@ class Rig:
         sec = float(d.get('seconds') or 8)
         settle = float(d['settle']) if d.get('settle') is not None else self.settings['settle']
         return {'target': target, 'name': o['name'], 'overlap': round(over * 100), 'width': round(w, 4), 'height': round(h_, 4), 'view': v, 'rows': ny, 'cols': nx, 'turn': round(turn, 1),
-                'panels': panels, 'seconds': sec, 'settle': settle, 'send': d.get('send', True) is not False, 'minutes': round(len(panels) * (sec + settle + 6) / 60, 1)}
+                'panels': panels, 'seconds': sec, 'settle': settle, 'send': d.get('send', True) is not False, 'keep': bool(d.get('keep')), 'minutes': round(len(panels) * (sec + settle + 6) / 60, 1)}
 
     def start_mosaic(self, d: dict) -> dict:
         self._need(aligned=True)
@@ -835,7 +835,7 @@ class Rig:
                     return
                 p['state'] = 'taking'
                 self._stage(m, job, 'Taking')
-                n = self.camera.order('record', seconds=m['seconds'], settle=m['settle'], mosaic=m['id'], panel=p['i'], send=m['send'], target=m['name'])
+                n = self.camera.order('record', seconds=m['seconds'], settle=m['settle'], mosaic=m['id'], panel=p['i'], send=m['send'], keep=m['keep'], target=m['name'])
                 end = time.monotonic() + m['settle'] + m['seconds'] * 2 + 60
                 while self._going(job):
                     t = self.camera.taken(n)
@@ -952,6 +952,11 @@ class Camera:
 
     def order(self, do: str, **more) -> int:
         self.need()
+        if do == 'stack':                                          # how the picture was turned then, to add runs up
+            t = next((t for t in self.takes if t['id'] == more.get('take')), {})
+            more['options'] = {**(more.get('options') or {}), **({'angle': t['angle']} if 'angle' in t else {})}
+        if do == 'record' and not more.get('target') and self.rig.target and self.rig.place:
+            more['target'] = sky.resolve(self.rig.target, self.rig.place['lat'], self.rig.place['lon'], self.rig.clock())['name']
         with self.rig.cond:
             self.n += 1
             self.orders = (self.orders + [dict(more, n=self.n, do=do)])[-40:]
