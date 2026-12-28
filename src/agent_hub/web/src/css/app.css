@@ -2571,6 +2571,9 @@ html.frameless body { border-radius: 0; }
 .astro-choice select { grid-column: 1 / -1; max-width: none; width: 100%; min-height: 32px; padding: 3px 8px; margin-top: 2px; }
 .astro-bool { cursor: pointer; }
 .astro-frame { padding: 4px 0 4px 19px; gap: 4px; }
+/* 0.31.3: which star removal is used, and the program to choose */
+.astro-star-tools { padding: 4px 0 4px 19px; gap: 8px; align-items: center; flex-wrap: wrap; }
+.astro-star-line { margin: 0; flex: 1 1 160px; }
 .btn.flip-x .icon { transform: scaleX(-1); }
 .astro-curves { padding: 4px 0 8px 19px; }
 .astro-curve { width: 100%; max-width: 280px; aspect-ratio: 1; display: block; margin: 6px 0 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); touch-action: none; cursor: crosshair; }

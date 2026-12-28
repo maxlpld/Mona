@@ -6,12 +6,14 @@ A picture's settings are a *recipe*: one entry per step, always applied in this 
     background remove the gradient of the sky (light pollution, the Moon, vignetting)
     calibrate  neutral grey sky and white balance
     stretch    from the dark linear data to a visible picture
+    starless   take the stars out (0.31.3): the next steps work on the nebula alone, the stars are kept aside
     noise      reduce noise in brightness and in colour
     stars      make the stars smaller
     sharpen    bring out fine detail in the bright parts
     detail     detail by size (wavelet layers of 1, 2, 4, 8, 16 pixels): planets, the Moon, the Sun (0.30)
     colour     saturation, vibrance, hue, temperature, tint, green removal
     curves     black and white points, brightness, contrast, shadows, highlights, a curve per channel
+    recombine  put the stars kept aside back (0.31.3), with their own brightness, size and colour
 
 Steps that measure the whole picture (background, calibrate, stretch) are *fitted* once on the preview and the numbers
 are kept, so the 1:1 view of a corner and the full-size export look exactly like the preview. Sizes (radii) are in
@@ -25,13 +27,14 @@ import math
 import numpy as np
 
 F32 = np.float32
-ORDER = ('frame', 'background', 'calibrate', 'stretch', 'noise', 'stars', 'sharpen', 'detail', 'colour', 'curves')
+ORDER = ('frame', 'background', 'calibrate', 'stretch', 'starless', 'noise', 'stars', 'sharpen', 'detail', 'colour', 'curves', 'recombine')
 
 DEFAULTS = {
     'frame': {'on': True, 'rotate': 0, 'flip_h': False, 'flip_v': False, 'crop': [0.0, 0.0, 1.0, 1.0]},
     'background': {'on': False, 'degree': 2, 'samples': 24, 'tolerance': 1.0, 'strength': 1.0},
     'calibrate': {'on': False, 'neutral': True, 'white': 'stars', 'strength': 1.0},
     'stretch': {'on': False, 'mode': 'auto', 'target': 0.22, 'shadows': -2.8, 'linked': True, 'factor': 40.0, 'black': 0.0},
+    'starless': {'on': False, 'method': 'auto', 'size': 3, 'sensitivity': 0.6},
     'noise': {'on': False, 'strength': 0.5, 'colour': 0.5},
     'stars': {'on': False, 'amount': 0.5, 'size': 2},
     'sharpen': {'on': False, 'amount': 0.6, 'radius': 2.0},
@@ -39,11 +42,14 @@ DEFAULTS = {
     'colour': {'on': False, 'saturation': 1.0, 'vibrance': 0.0, 'hue': 0.0, 'temperature': 0.0, 'tint': 0.0, 'green': 0.0},
     'curves': {'on': False, 'black': 0.0, 'white': 1.0, 'brightness': 0.0, 'contrast': 0.0, 'shadows': 0.0, 'highlights': 0.0,
                'points': {'all': [[0, 0], [1, 1]], 'r': [[0, 0], [1, 1]], 'g': [[0, 0], [1, 1]], 'b': [[0, 0], [1, 1]]}},
+    'recombine': {'on': False, 'brightness': 1.0, 'reduce': 0.0, 'saturation': 1.0, 'blend': 'screen', 'show': 'all'},
 }
 LIMITS = {                                   # number → (low, high)
     ('background', 'degree'): (1, 4), ('background', 'samples'): (8, 48), ('background', 'tolerance'): (0.3, 3.0), ('background', 'strength'): (0.0, 1.0),
     ('calibrate', 'strength'): (0.0, 1.0),
     ('stretch', 'target'): (0.05, 0.5), ('stretch', 'shadows'): (-6.0, 0.0), ('stretch', 'factor'): (1.0, 1000.0), ('stretch', 'black'): (0.0, 0.5),
+    ('starless', 'size'): (1, 10), ('starless', 'sensitivity'): (0.0, 1.0),
+    ('recombine', 'brightness'): (0.0, 2.0), ('recombine', 'reduce'): (0.0, 1.0), ('recombine', 'saturation'): (0.0, 3.0),
     ('noise', 'strength'): (0.0, 1.0), ('noise', 'colour'): (0.0, 1.0),
     ('stars', 'amount'): (0.0, 1.0), ('stars', 'size'): (1, 6),
     ('sharpen', 'amount'): (0.0, 3.0), ('sharpen', 'radius'): (0.5, 12.0),
@@ -54,7 +60,8 @@ LIMITS = {                                   # number → (low, high)
     ('curves', 'black'): (0.0, 0.6), ('curves', 'white'): (0.4, 1.0), ('curves', 'brightness'): (-1.0, 1.0), ('curves', 'contrast'): (-1.0, 1.0),
     ('curves', 'shadows'): (-1.0, 1.0), ('curves', 'highlights'): (-1.0, 1.0),
 }
-CHOICES = {('calibrate', 'white'): ('stars', 'average', 'none'), ('stretch', 'mode'): ('auto', 'asinh')}
+CHOICES = {('calibrate', 'white'): ('stars', 'average', 'none'), ('stretch', 'mode'): ('auto', 'asinh'),
+           ('starless', 'method'): ('auto', 'builtin', 'program'), ('recombine', 'blend'): ('screen', 'add'), ('recombine', 'show'): ('all', 'stars')}
 
 
 def default_recipe() -> dict:
@@ -543,6 +550,118 @@ def fit_sky(a, p, ctx):
     return {'sky': float(np.median(_sample(a).mean(axis=1)))}
 
 
+# ================================================================ stars out, stars back (0.31.3)
+def _grain(shape, x0: int, y0: int) -> np.ndarray:
+    """Even noise in -1..1 that depends only on where a pixel is (the same in a 1:1 view and the export)."""
+    h, w = shape[:2]
+    y, x = np.mgrid[y0:y0 + h, x0:x0 + w].astype(np.float64)
+    v = np.sin(x * 12.9898 + y * 78.233) * 43758.5453
+    return ((v - np.floor(v)) * 2 - 1).astype(F32)
+
+
+def star_cores(L: np.ndarray, size: float, sensitivity: float) -> np.ndarray:
+    """Where the stars are (0..1): small bright points above what is around them, grown to their whole disc. Long
+    filaments of a nebula are bright too, but not points: they are kept."""
+    r = max(1, int(round(size)))
+    scales = int(min(5, max(2, math.ceil(math.log2(2 * r + 1)) + 1)))
+    layers, _ = wavelets(L, scales)
+    detail = sum(layers)
+    s = 1.4826 * mad(_sample(detail, 300_000), 0.0) + 1e-6
+    k = F32(3.0 + 9.0 * (1.0 - float(sensitivity)))                      # high sensitivity: fainter stars too
+    high = detail > k * s
+    peak = high & (L >= _sliding(L, r, np.maximum) - F32(1e-6))         # the top of each star
+    # a point: fainter than its top a little further out in at least 7 of 8 directions (a close pair of stars
+    # fails one; a filament fails two, along itself)
+    d = 2 * r + 1
+    pad = np.pad(L, d, mode='edge')
+    h, w = L.shape
+    darker = np.zeros(L.shape, np.int8)
+    for dy, dx in ((-d, 0), (d, 0), (0, -d), (0, d), (-d, -d), (-d, d), (d, -d), (d, d)):
+        darker += (L - pad[d + dy:d + dy + h, d + dx:d + dx + w]) > F32(2.0) * (k * s)
+    peak &= darker >= 7
+    low = detail > F32(0.35) * k * s
+    m = peak
+    for _ in range(3 * r + 2):                                          # grown over the star, not over the nebula
+        grown = _sliding(m.astype(F32), 1, np.maximum) > 0.5
+        grown &= low
+        if (grown == m).all():
+            break
+        m = grown
+    halo = max(1, r // 2 + 1)
+    soft = _sliding(m.astype(F32), halo, np.maximum)
+    return np.clip(blur(soft, max(0.6, halo * 0.6)) * 1.5, 0, 1).astype(F32)
+
+
+def starless_builtin(a: np.ndarray, p: dict, ctx: dict) -> np.ndarray:
+    """The stars taken out by Mona herself: found, then each one filled with the sky and nebula around it."""
+    size = max(1.0, float(p['size']) * ctx['scale'])
+    mask = star_cores(lum(a), size, float(p['sensitivity']))
+    hard = mask > 0.02
+    if not hard.any():
+        return a
+    keep = (~hard).astype(F32)
+    est = np.zeros_like(a)
+    got = np.zeros(hard.shape, bool)
+    rad = max(1.5, size)
+    for _ in range(7):                                                 # wider each time, until every star is filled
+        den = blur(keep, rad)
+        e = blur(a * keep[..., None], rad) / np.maximum(den, 1e-4)[..., None]
+        take = hard & ~got & (den > 0.12)
+        est[take] = e[take]
+        got |= take
+        if got[hard].all():
+            break
+        rad *= 2
+    rest = hard & ~got
+    if rest.any():
+        est[rest] = e[rest]
+    layers, _ = wavelets(lum(a), 1)
+    sigma = 1.4826 * mad(_sample(layers[0] * keep, 300_000), 0.0) / NOISE_SCALE[0]
+    grain = _grain(a.shape, int(ctx.get('x0', 0)), int(ctx.get('y0', 0)))[..., None] * F32(sigma * 1.2)
+    filled = np.minimum(est + grain, a)                                 # never brighter than it was
+    w = mask[..., None]
+    return np.clip(a * (1 - w) + filled * w, 0, 1).astype(F32)
+
+
+def remove_stars(a: np.ndarray, p: dict, ctx: dict) -> np.ndarray:
+    """``ctx['remover']`` (given by the library) runs a star-removal program when there is one; else Mona's own."""
+    fn = ctx.get('remover')
+    if p['method'] != 'builtin' and fn is not None:
+        out = fn(a, p, ctx)
+        if out is not None:
+            ctx['star_method'] = 'program'
+            return np.clip(np.asarray(out, dtype=F32), 0, 1)
+    ctx['star_method'] = 'builtin'
+    return starless_builtin(a, p, ctx)
+
+
+def unscreen(a: np.ndarray, starless: np.ndarray) -> np.ndarray:
+    """The stars alone, so that ``screen(starless, stars)`` gives the picture again."""
+    return np.clip((a - starless) / np.maximum(1 - starless, F32(1e-4)), 0, 1).astype(F32)
+
+
+def recombine(a, p, ctx, layer):
+    """The stars put back over the edited nebula."""
+    if layer is None:
+        return a
+    s = layer
+    red = float(p['reduce'])
+    if red > 0:
+        r = max(1, int(round(1 + 2 * red * ctx['scale'] * 2)))
+        small = _sliding(s, r, np.minimum)
+        s = s + F32(red) * (small - s)
+    sat = float(p['saturation'])
+    if sat != 1:
+        L = s.mean(axis=2, keepdims=True)
+        s = np.clip(L + (s - L) * F32(sat), 0, 1)
+    s = np.clip(s * F32(p['brightness']), 0, 1).astype(F32)
+    if p.get('show') == 'stars':
+        return s
+    if p.get('blend') == 'add':
+        return np.clip(a + s, 0, 1).astype(F32)
+    return (1 - (1 - a) * (1 - s)).astype(F32)
+
+
 FIT = {'background': fit_background, 'calibrate': fit_calibrate, 'stretch': fit_stretch, 'sharpen': fit_sky, 'colour': fit_sky}
 STEP = {'background': background, 'calibrate': calibrate, 'stretch': stretch, 'noise': noise, 'stars': stars, 'sharpen': sharpen, 'detail': detail,
         'colour': colour, 'curves': curves}
@@ -555,13 +674,14 @@ def _key(before: str, step: str, p: dict) -> str:
 
 
 def run(a: np.ndarray, recipe: dict, full_size: tuple[int, int], fitted: dict | None = None, region: tuple | None = None,
-        memo: dict | None = None) -> tuple[np.ndarray, dict]:
+        memo: dict | None = None, extra: dict | None = None) -> tuple[np.ndarray, dict]:
     """Apply a recipe to ``a`` (the whole picture, or a smaller copy of it).
 
     ``full_size``: (width, height) of the full picture before framing. ``fitted``: the numbers measured on the
     preview (given for a 1:1 region or the export, so they look the same). ``region``: (x0, y0, x1, y1) in pixels of the
     framed full picture — only that part is computed (with a margin), at full size. ``memo``: a dict kept between
     calls on the same preview: the result of each step is kept, so moving a slider recomputes from that step on.
+    ``extra``: more for the steps (0.31.3: ``remover``, the star-removal program of the library).
     → (picture, fitted numbers)."""
     r = clean(recipe)
     key = _key('', 'frame', r['frame'])
@@ -569,7 +689,7 @@ def run(a: np.ndarray, recipe: dict, full_size: tuple[int, int], fitted: dict | 
         a = memo[key][0]
     else:
         a = frame(a, r['frame'])
-    chain = {key: (a, None)}
+    chain = {key: (a, None, None)}
     W, H = framed_size(full_size[0], full_size[1], r['frame'])
     scale = a.shape[1] / float(W)
     x0 = y0 = 0
@@ -578,6 +698,8 @@ def run(a: np.ndarray, recipe: dict, full_size: tuple[int, int], fitted: dict | 
         memo = None
         rx0, ry0, rx1, ry1 = [int(v) for v in region]
         margin = 48
+        if r['starless'].get('on'):                     # a star is filled from further around it
+            margin = max(margin, 48 * int(r['starless']['size']))
         X0, Y0 = max(0, rx0 - margin), max(0, ry0 - margin)
         X1, Y1 = min(a.shape[1], rx1 + margin), min(a.shape[0], ry1 + margin)
         a = np.ascontiguousarray(a[Y0:Y1, X0:X1])
@@ -585,24 +707,35 @@ def run(a: np.ndarray, recipe: dict, full_size: tuple[int, int], fitted: dict | 
         cut = (ry0 - Y0, ry1 - Y0, rx0 - X0, rx1 - X0)
         scale = 1.0
     ctx = {'W': W, 'H': H, 'scale': scale, 'x0': x0, 'y0': y0}
+    ctx.update(extra or {})
     fitted = dict(fitted or {})
+    layer = None                                        # the stars kept aside by "starless"
     for step in ORDER[1:]:
         p = r[step]
         if not p.get('on'):
             continue
         key = _key(key, step, p)
         if memo is not None and key in memo:
-            a, st = memo[key]
+            a, st, layer = memo[key]
             if st is not None:
                 fitted[step] = st
-            chain[key] = (a, st)
+            chain[key] = (a, st, layer)
             continue
         st = fitted.get(step)
         if step in FIT and st is None:                 # measured here (preview), or given (1:1 region, export)
             st = FIT[step](a, p, ctx)
             fitted[step] = st
-        a = STEP[step](a, p, ctx, st)
-        chain[key] = (a, st if step in FIT else None)
+        if step == 'starless':
+            clean_ = remove_stars(a, p, ctx)
+            layer = unscreen(a, clean_)
+            a = clean_
+            st = {'method': ctx.get('star_method', 'builtin')}       # which one did it (said to the page and Mona)
+            fitted[step] = st
+        elif step == 'recombine':
+            a = recombine(a, p, ctx, layer)
+        else:
+            a = STEP[step](a, p, ctx, st)
+        chain[key] = (a, st if step in FIT or step == 'starless' else None, layer)
     if memo is not None:                                # only the steps of this recipe are kept
         memo.clear()
         memo.update(chain)

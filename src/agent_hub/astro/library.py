@@ -53,6 +53,7 @@ class Library:
         self.job_lock = threading.Lock()
         self._projects = None
         self._studio = None                       # 0.30.1: the videos open on the stacking screen
+        self.star_notes: dict[str, str] = {}      # 0.31.3: picture → why the star-removal program was not used
 
     # ------------------------------------------------------------ places
     def root(self) -> Path:
@@ -202,15 +203,18 @@ class Library:
             m = self.meta(pid)
             r = recipe or m['recipe']
             memo = self.memos.setdefault(pid, {})
-            out, fitted = process.run(self._work(pid), r, (m['width'], m['height']), memo=memo)
+            out, fitted = process.run(self._work(pid), r, (m['width'], m['height']), memo=memo, extra=self._extra(pid, m, r))
             c = self.cache(pid)
             (c / 'preview.jpg').write_bytes(imageio.jpeg(out, 90))
             (c / 'thumb.jpg').write_bytes(imageio.jpeg(imageio.shrink(out, THUMB), 82))
             hist = process.histogram(out)
             stats = process.describe(out)
             self.fits[pid] = {'rev': m['rev'], 'fitted': fitted, 'size': [int(out.shape[1]), int(out.shape[0])]}
-            (c / 'state.json').write_text(json.dumps({'rev': m['rev'], 'histogram': hist, 'stats': stats, 'size': [int(out.shape[1]), int(out.shape[0])]}), encoding='utf8')
-            return {'rev': m['rev'], 'histogram': hist, 'stats': stats, 'size': [int(out.shape[1]), int(out.shape[0])]}
+            method = (fitted.get('starless') or {}).get('method', '') if r['starless'].get('on') else ''
+            (c / 'state.json').write_text(json.dumps({'rev': m['rev'], 'histogram': hist, 'stats': stats, 'size': [int(out.shape[1]), int(out.shape[0])],
+                                                      'star_method': method}), encoding='utf8')
+            return {'rev': m['rev'], 'histogram': hist, 'stats': stats, 'size': [int(out.shape[1]), int(out.shape[0])], 'star_method': method,
+                    'star_note': self.star_notes.get(pid, '') if method else ''}
 
     def state(self, pid: str) -> dict:
         m = self.meta(pid)
@@ -222,7 +226,8 @@ class Library:
             st = self.render(pid)
         W, H = process.framed_size(m['width'], m['height'], m['recipe']['frame'])
         return dict(self.public(pid, m), recipe=m['recipe'], histogram=st['histogram'], stats=st['stats'], preview_size=st.get('size'),
-                    framed_size=[W, H], formats={k: v[2] for k, v in imageio.FORMATS.items()}, defaults=process.DEFAULTS)
+                    framed_size=[W, H], formats={k: v[2] for k, v in imageio.FORMATS.items()}, defaults=process.DEFAULTS,
+                    stars=self.star_state(pid, st))
 
     def preview(self, pid: str) -> bytes:
         f = self.cache(pid) / 'preview.jpg'
@@ -253,7 +258,7 @@ class Library:
                 r = process.default_recipe()
                 r['frame'] = fr
                 r['stretch']['on'] = True
-            out, _ = process.run(self._work(pid), r, (m['width'], m['height']))
+            out, _ = process.run(self._work(pid), r, (m['width'], m['height']))      # only to choose a crop: Mona's own star removal is enough
             f.write_bytes(imageio.jpeg(out, 88))
             k.write_text(key, encoding='utf8')
             return f.read_bytes()
@@ -282,7 +287,8 @@ class Library:
             if Y1 - Y0 > longest:
                 Y0 = (Y0 + Y1 - longest) // 2
                 Y1 = Y0 + longest
-            out, _ = process.run(arr, m['recipe'], (m['width'], m['height']), fitted=fitted, region=(X0, Y0, min(X1, W), min(Y1, H)))
+            out, _ = process.run(arr, m['recipe'], (m['width'], m['height']), fitted=fitted, region=(X0, Y0, min(X1, W), min(Y1, H)),
+                                 extra=self._extra(pid, m, m['recipe'], fitted))
             return imageio.jpeg(out, 92)
 
     def export(self, pid: str, fmt: str) -> tuple[bytes, str, str]:
@@ -292,9 +298,102 @@ class Library:
             m = self.meta(pid)
             fitted = self._fitted(pid, m)
             arr, _ = self._source(pid)
-            out, _ = process.run(arr, m['recipe'], (m['width'], m['height']), fitted=fitted)
+            out, _ = process.run(arr, m['recipe'], (m['width'], m['height']), fitted=fitted, extra=self._extra(pid, m, m['recipe'], fitted))
             ext, mime, _label = imageio.FORMATS[fmt]
             return imageio.write(out, fmt), safe(m.get('title') or pid) + ext, mime
+
+    # ------------------------------------------------------------ stars out, stars back (0.31.3)
+    def star_program(self) -> dict:
+        from . import starless
+        return starless.find(self.root())
+
+    def choose_star_program(self, value: str) -> dict:
+        """Where the star-removal program is (a file, its folder, or a command with {input} and {output}); '' to look
+        for it again by itself."""
+        from . import starless
+        starless.choose(self.root(), value)
+        info = starless.find(self.root())
+        if str(value or '').strip() and not info['found']:
+            raise AstroError('nothing that can be run was found there')
+        self.memos.clear()                          # every picture's stars are taken out again with it
+        self.star_notes.clear()
+        for f in self.cache_root.glob('*/starless-*.npy'):
+            f.unlink(missing_ok=True)
+        for f in self.cache_root.glob('*/state.json'):
+            f.unlink(missing_ok=True)
+        self.publish('astro.list')
+        return info
+
+    def star_state(self, pid: str, st: dict | None = None) -> dict:
+        info = self.star_program()
+        return {'program': bool(info['found']), 'path': info['path'], 'chosen': info['chosen'],
+                'used': (st or {}).get('star_method', ''), 'note': self.star_notes.get(pid, '')}
+
+    def _extra(self, pid: str, m: dict, recipe: dict, fitted: dict | None = None) -> dict:
+        """What the steps need from the library: the star-removal program, its results kept in the cache (a program
+        takes long: it runs once for the preview and once for the full size, until a step before it changes)."""
+        r = process.clean(recipe)
+        if not r['starless'].get('on') or r['starless']['method'] == 'builtin':
+            return {}
+        from . import starless
+        info = starless.find(self.root())
+        if not info['found']:
+            if r['starless']['method'] == 'program':
+                self.star_notes[pid] = 'no star-removal program was found: Mona removed them herself'
+            return {}
+        before = process.default_recipe()
+        for step in process.ORDER[:process.ORDER.index('starless')]:
+            before[step] = r[step]
+        try:
+            stamp = (self.folder(pid) / m['source']).stat().st_mtime
+        except OSError:
+            stamp = 0
+        base = json.dumps([before, r['starless']['method'], stamp, info['path']], sort_keys=True)
+
+        def key(kind: str, shape) -> str:
+            import hashlib
+            return hashlib.sha1((base + kind + str(tuple(shape))).encode()).hexdigest()[:16]
+
+        def keep(f: Path, arr: np.ndarray, kind: str, most: int):
+            np.save(f, (np.clip(arr, 0, 1) * 65535 + 0.5).astype(np.uint16))
+            old = sorted(self.cache(pid).glob(f'starless-{kind}-*.npy'), key=lambda x: x.stat().st_mtime, reverse=True)
+            for x in old[most:]:
+                x.unlink(missing_ok=True)
+
+        def load(f: Path):
+            try:
+                return np.load(f).astype(np.float32) / 65535.0
+            except (OSError, ValueError):
+                return None
+
+        def remover(a, p, ctx):
+            try:
+                if ctx['scale'] < 0.999:                           # the preview
+                    f = self.cache(pid) / f'starless-preview-{key("preview", a.shape)}.npy'
+                    got = load(f) if f.is_file() else None
+                    if got is None or got.shape != a.shape:
+                        got = starless.run(info, a)
+                        keep(f, got, 'preview', 2)
+                    self.star_notes.pop(pid, None)
+                    return got
+                W, H = ctx['W'], ctx['H']                             # a 1:1 view or the export: the full size, once
+                f = self.cache(pid) / f'starless-full-{key("full", (H, W))}.npy'
+                whole = load(f) if f.is_file() else None
+                if whole is None or whole.shape[:2] != (H, W):
+                    if a.shape[:2] == (H, W) and not ctx['x0'] and not ctx['y0']:
+                        src = a
+                    else:
+                        arr, _ = self._source(pid)
+                        src, _ = process.run(arr, before, (m['width'], m['height']), fitted=fitted or self._fitted(pid, m))
+                    whole = starless.run(info, src)
+                    keep(f, whole, 'full', 1)
+                self.star_notes.pop(pid, None)
+                x0, y0 = int(ctx['x0']), int(ctx['y0'])
+                return whole[y0:y0 + a.shape[0], x0:x0 + a.shape[1]]
+            except starless.ProgramError as exc:
+                self.star_notes[pid] = f'{exc}: Mona removed them herself'
+                return None
+        return {'remover': remover}
 
     # ------------------------------------------------------------ changing the settings
     def set_recipe(self, pid: str, recipe: dict | None = None, change: dict | None = None, by: str = 'you', client: str = '',
@@ -579,4 +678,5 @@ class Library:
         on = {s: {k: v for k, v in st['recipe'][s].items() if k != 'on'} for s in process.ORDER if s == 'frame' or st['recipe'][s].get('on')}
         return {'picture': pid, 'title': st['title'], 'size': [st['width'], st['height']], 'source': st['source'], 'format': st['format'],
                 'steps_on': on, 'steps_off': [s for s in process.ORDER[1:] if not st['recipe'][s].get('on')],
-                'numbers_of_the_result': st['stats'], 'can_undo': st['can_undo']}
+                'numbers_of_the_result': st['stats'], 'can_undo': st['can_undo'],
+                'star_removal': {'program_on_this_computer': st['stars']['program'], 'used_now': st['stars']['used'] or None, 'note': st['stars']['note'] or None}}

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.31.3 — Astrophoto: take the stars out, edit the nebula, put them back
+
+- **Remove the stars** (asked for), a new step right after the stretch: the stars are set aside, so Noise, Stars,
+  Sharpen, Detail, Colour and Curves then work on the nebula alone, without blurring or bloating the stars.
+- **Put the stars back**, the last step, when the nebula is done: their brightness, smaller stars, their colour, blended
+  as screen (natural) or added, and *The stars alone* to check them.
+- **Two ways to remove them** (How): Mona does it herself (stars found as points, never the filaments of a nebula, filled
+  from what is around them), or a **star-removal program on the computer that runs Mona**, which does it better. *Best
+  available* uses the program when there is one. Put a command-line one in `Astrophoto/.tools/` (kept by updates), or
+  choose its place with *Choose a program*; it runs once for the preview and once at full size, then is kept. If it
+  fails, Mona removes them herself and says why.
+- **Mona does it too**: ask her to remove the stars, denoise the nebula and put the stars back (`astro_edit`).
+- Engine: `astro/starless.py`, steps `starless` and `recombine` in `astro/process.py`; routes `GET`/`PUT
+  /api/v1/astro/settings/stars`. Tests: `tests/test_starless_0313.py`, `tests/test_astro_ui_029.py`.
+
 ## 0.31.2 — Astrophoto: Undo is never missed
 
 - **Fixed**: a click on Undo or Redo right after a change could be lost, or take back the step before it: two changes made

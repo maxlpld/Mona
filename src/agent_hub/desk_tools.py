@@ -64,10 +64,14 @@ TOOLS = [
           'background {on, degree 1-4, samples 8-48, tolerance 0.3-3, strength 0-1} (sky gradient removal, before the stretch); '
           'calibrate {on, neutral, white "stars"|"average"|"none", strength} (grey sky, white balance); '
           'stretch {on, mode "auto"|"asinh", target 0.05-0.5 (sky brightness after the stretch), shadows -6..0, linked, factor 1-1000 (asinh), black 0-0.5}; '
+          'starless {on, method "auto"|"builtin"|"program", size 1-10 px (star radius), sensitivity 0-1} (takes the stars out after the stretch and keeps them aside: '
+          'noise, stars, sharpen, detail, colour and curves then work on the nebula alone; "program" is the star-removal program of this computer, "auto" uses it when there is one); '
           'noise {on, strength 0-1, colour 0-1}; stars {on, amount 0-1, size 1-6 px}; sharpen {on, amount 0-3, radius 0.5-12 px}; '
           'detail {on, l1 … l5 0-5 (gain of the detail of 1, 2, 4, 8, 16 px; 1 = unchanged; planets: about 1.8, 1.5, 1.2, 1, 1), noise 0-1 (in the finest layer)}; '
           'colour {on, saturation 0-3 (1 = unchanged), vibrance -1..1, hue -180..180, temperature -1..1, tint -1..1, green 0-1 (green cast removal)}; '
-          'curves {on, black 0-0.6, white 0.4-1, brightness -1..1, contrast -1..1, shadows -1..1, highlights -1..1, points {all|r|g|b: [[x,y],…]}}. '
+          'curves {on, black 0-0.6, white 0.4-1, brightness -1..1, contrast -1..1, shadows -1..1, highlights -1..1, points {all|r|g|b: [[x,y],…]}}; '
+          'recombine {on, brightness 0-2, reduce 0-1 (smaller stars), saturation 0-3, blend "screen"|"add", show "all"|"stars"} (puts the stars set aside by starless back, last). '
+          'The usual way for a nebula: starless on, then denoise, sharpen and colour the nebula, look, then recombine on. '
           '"start": "auto" first sets a good starting point (gradient, calibration, stretch, noise, colour), "none" turns every step off. "undo": true undoes the last change.',
           {'picture': _A, 'change': {'type': 'object'}, 'start': {'type': 'string', 'enum': ['auto', 'none']}, 'undo': {'type': 'boolean'}}),
     _tool('astro_import', 'Bring a picture file (TIFF, FITS, PNG, JPEG) into Astrophoto and show it beside the chat.',

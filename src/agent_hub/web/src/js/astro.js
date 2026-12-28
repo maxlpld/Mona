@@ -27,6 +27,10 @@ const STEPS = [
     params: [['mode', 'Kind', [['auto', 'Automatic'], ['asinh', 'Arcsinh (keeps star colours)']]], ['target', 'Sky brightness', 0.05, 0.5, 0.005, 'pct'],
       ['shadows', 'Shadows clipping', -6, 0, 0.05], ['factor', 'Strength', 1, 1000, 1, 'int', 'asinh'], ['black', 'Black point', 0, 0.5, 0.002, 'pct', 'asinh'],
       ['linked', 'Same for every colour', 'bool', 'auto']] },
+  // 0.31.3: the stars set aside, so the next steps work on the nebula alone; "Put the stars back" at the end
+  { key: 'starless', title: 'Remove the stars', icon: 'eye-off', tip: 'Sets the stars aside: noise, sharpening, colour and curves then work on the nebula alone',
+    params: [['method', 'How', [['auto', 'Best available'], ['builtin', 'Mona'], ['program', 'Program on this computer']]], ['size', 'Star size (px)', 1, 10, 1, 'int'],
+      ['sensitivity', 'Sensitivity', 0, 1, 0.01, 'pct']] },
   { key: 'noise', title: 'Noise', icon: 'sparkle', tip: 'Smooths the grain of the sky, keeps the detail',
     params: [['strength', 'Brightness noise', 0, 1, 0.01, 'pct'], ['colour', 'Colour noise', 0, 1, 0.01, 'pct']] },
   { key: 'stars', title: 'Stars', icon: 'star', tip: 'Makes the stars smaller so the object stands out',
@@ -42,6 +46,9 @@ const STEPS = [
   { key: 'curves', title: 'Curves', icon: 'history', tip: 'Black and white points, brightness and contrast, and a curve per colour',
     params: [['black', 'Black point', 0, 0.6, 0.002, 'pct'], ['white', 'White point', 0.4, 1, 0.002, 'pct'], ['brightness', 'Brightness', -1, 1, 0.01],
       ['contrast', 'Contrast', -1, 1, 0.01], ['shadows', 'Shadows', -1, 1, 0.01], ['highlights', 'Highlights', -1, 1, 0.01]] },
+  { key: 'recombine', title: 'Put the stars back', icon: 'star', tip: 'The stars set aside go back over the edited nebula, with their own brightness, size and colour',
+    params: [['brightness', 'Star brightness', 0, 2, 0.01, 'pct'], ['reduce', 'Smaller stars', 0, 1, 0.01, 'pct'], ['saturation', 'Star colour', 0, 3, 0.01],
+      ['blend', 'Blend', [['screen', 'Screen (natural)'], ['add', 'Add']]], ['show', 'Show', [['all', 'The picture'], ['stars', 'The stars alone']]]] },
 ];
 const fmt = (v, kind) => (kind === 'pct' ? Math.round(v * 100) + ' %' : kind === 'int' ? String(Math.round(v)) : kind === 'deg' ? Math.round(v) + '°' : (Math.round(v * 100) / 100).toFixed(2));
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -301,6 +308,7 @@ class AstroEditor {
       if (r.changed !== false) {
         this.info.rev = r.rev;
         if (r.histogram) this.drawHist(r.histogram);
+        if (r.star_method !== undefined) { this.info.stars = Object.assign(this.info.stars || {}, { used: r.star_method, note: r.star_note || '' }); if (this.starLine) this.starLine.textContent = this.starLineText(); }
         this.info.can_undo = true; this.info.can_redo = false;
         this.renderHead();
         if (!this.pending) await this.loadPicture();
@@ -356,15 +364,53 @@ class AstroEditor {
     const details = h('details', { class: 'param-group astro-group' + (s.key === 'frame' || p.on ? ' on' : ''), open: this.open.has(s.key), 'data-step': s.key });
     details.addEventListener('toggle', () => { if (details.open) this.open.add(s.key); else this.open.delete(s.key); try { localStorage.setItem('mona-astro-open', JSON.stringify([...this.open])); } catch {} });
     const sw = s.key === 'frame' ? null : h('label', { class: 'astro-switch', title: p.on ? 'On' : 'Off', onclick: (e) => e.stopPropagation() },
-      h('input', { type: 'checkbox', checked: !!p.on, 'aria-label': s.title, onchange: (e) => { this.change(s.key, 'on', e.target.checked); details.classList.toggle('on', e.target.checked); if (e.target.checked && !details.open) details.open = true; } }),
+      h('input', { type: 'checkbox', checked: !!p.on, 'aria-label': s.title, onchange: (e) => { this.change(s.key, 'on', e.target.checked); details.classList.toggle('on', e.target.checked); if (e.target.checked && !details.open) details.open = true; this.starSwitch(s.key, e.target.checked); } }),
       h('span', { class: 'switch' }));
     details.append(h('summary', { title: s.tip || '' }, icon('chevron-down'), h('span', { class: 'astro-group-title' }, s.title), h('span', { class: 'spacer' }), sw));
     const body = h('div', { class: 'astro-group-body' });
     if (s.key === 'frame') this.frameTools(body);
     else for (const spec of s.params) { const el = this.param(s.key, spec); if (el) body.append(el); }
     if (s.key === 'curves') body.prepend(this.curveEditor());
+    if (s.key === 'starless') body.append(this.starTools());
+    if (s.key === 'recombine' && !this.recipe.starless.on) body.prepend(h('p', { class: 'muted small-text' }, 'Turn on Remove the stars first: this puts back the stars it set aside.'));
     details.append(body);
     return details;
+  }
+
+  // ---- 0.31.3: stars out, edit the nebula, stars back
+  starSwitch(key, on) {
+    if (key === 'starless') {
+      if (on) notice('Stars set aside: edit the nebula, then turn on Put the stars back', { iconName: 'star', seconds: 7 });
+      this.flushNow().then(() => { if (!this.gone) this.renderTools(); });
+    } else if (key === 'recombine' && on && !this.recipe.starless.on) {
+      notice('Remove the stars first: then this puts them back', { iconName: 'info', seconds: 6 });
+    }
+  }
+
+  starLineText() {
+    const st = this.info.stars || {};
+    if (st.note) return st.note.charAt(0).toUpperCase() + st.note.slice(1) + '.';
+    if (st.used === 'program') return 'Removed with the star-removal program on this computer.';
+    if (st.program) return this.recipe.starless.method === 'builtin' ? 'Removed by Mona (a star-removal program is ready on this computer).' : 'A star-removal program is ready on this computer.';
+    return 'Removed by Mona. A dedicated star-removal program does it better: choose it if you have one.';
+  }
+
+  starTools() {
+    const st = this.info.stars || {};
+    this.starLine = h('p', { class: 'muted small-text astro-star-line' }, this.starLineText());
+    const choose = async () => {
+      const v = await promptDialog('Star-removal program', 'Its file or folder on the computer that runs Mona, or a command with {input} and {output} (empty: look for it)', st.chosen || st.path || '');
+      if (v === null || v === undefined) return;
+      this.busy.hidden = false;
+      try {
+        const r = await api.request('PUT', `${B}/settings/stars`, { program: v });
+        toast(r.found ? 'Star-removal program ready' : 'No star-removal program found: Mona removes the stars herself');
+        await this.reload();
+      } catch (e) { toast(e.message, 'error'); }
+      this.busy.hidden = true;
+    };
+    return h('div', { class: 'row astro-star-tools' }, this.starLine,
+      button(st.program ? 'Program' : 'Choose a program', { icon: 'settings', kind: 'ghost small', title: 'The star-removal program Mona uses', onclick: choose }));
   }
 
   param(step, spec) {

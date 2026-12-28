@@ -552,8 +552,10 @@ a stacking's progress, 0.30). Stacking options: `agent_hub/astro/planetary.py` (
 | GET | `/api/v1/astro` | `{pictures: [{id, title, source, width, height, format, bits, object, made, modified, rev, steps_on, edited, can_undo, can_redo, note}], root}` |
 | POST | `/api/v1/astro/upload` | `?upload=&offset=`, a part of a file as the body (at most 60 MB a part) → `{upload, size}`; the first part without `upload` |
 | POST | `/api/v1/astro/import` | `{upload, name, title?}` → the new picture (TIFF, FITS, PNG, JPEG) |
-| GET | `/api/v1/astro/{id}` | the picture with `recipe`, `histogram` (`r`, `g`, `b`, `l`, `clipped_black`, `clipped_white`), `stats`, `framed_size`, `formats`, `defaults` |
-| PUT | `/api/v1/astro/{id}` | `{recipe}` (all of it) or `{change}` (only what moves), `group?` (quick changes of one thing: one step to undo), `client?` → `{rev, histogram, stats, changed}` |
+| GET | `/api/v1/astro/{id}` | the picture with `recipe`, `histogram` (`r`, `g`, `b`, `l`, `clipped_black`, `clipped_white`), `stats`, `framed_size`, `formats`, `defaults`, `stars` (0.31.3: `{program, path, chosen, used: builtin or program, note}`) |
+| PUT | `/api/v1/astro/{id}` | `{recipe}` (all of it) or `{change}` (only what moves), `group?` (quick changes of one thing: one step to undo), `client?` → `{rev, histogram, stats, changed, star_method, star_note}` |
+| GET | `/api/v1/astro/settings/stars` | 0.31.3: the star-removal program of this computer → `{found, path, command, chosen}` |
+| PUT | `/api/v1/astro/settings/stars` | `{program}`: its file, folder, or a command with `{input}` and `{output}`; empty: looked for by itself (devices that may use the Code page) → as above |
 | POST | `/api/v1/astro/{id}/auto` · `/undo` · `/redo` · `/duplicate` | the automatic start, undo, redo, a copy |
 | PATCH | `/api/v1/astro/{id}` | `{title?}` (rename), `{note?}` |
 | DELETE | `/api/v1/astro/{id}` | to `.trash` in the Astrophoto folder |

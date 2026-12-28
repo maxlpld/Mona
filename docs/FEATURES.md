@@ -356,7 +356,7 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 |---|---|---|---|---|
 | Astrophoto page (Saturn icon, under Create): your sky pictures as cards with their preview; import a stacked TIFF, FITS, PNG or JPEG (button or drop), sent in parts so big files and phones work | ✓ | ✓ | — | `#/astro`; files in `<default folder>/Astrophoto` |
 | The picture is never changed: its settings (`astro.json`) say how it is shown and exported; undo and redo on every device; a slider moved quickly is one step to undo | ✓ | ✓ | — | |
-| Editing steps, each a switch and a few sliders, in a fixed order: framing (turn, mirror, crop with proportions), background gradient, colour calibration (grey sky, white balance from the stars), stretch (automatic or arcsinh), noise (brightness and colour), stars (smaller, no dark rings), sharpen (bright parts only), colour (saturation, vibrance, hue, temperature, tint, green removal), curves (levels, brightness, contrast, shadows, highlights, a curve per colour) | ✓ | ✓ | — | `agent_hub/astro/process.py` (numpy) |
+| Editing steps, each a switch and a few sliders, in a fixed order: framing (turn, mirror, crop with proportions), background gradient, colour calibration (grey sky, white balance from the stars), stretch (automatic or arcsinh), remove the stars (0.31.3), noise (brightness and colour), stars (smaller, no dark rings), sharpen (bright parts only), colour (saturation, vibrance, hue, temperature, tint, green removal), curves (levels, brightness, contrast, shadows, highlights, a curve per colour), put the stars back (0.31.3) | ✓ | ✓ | — | `agent_hub/astro/process.py` (numpy) |
 | Automatic start: gradient, calibration, stretch, noise and colour in one click | ✓ | ✓ | — | |
 | Histogram, Before (the picture only made visible), 1:1 view of any part at full size (drag to move), exactly as the export | ✓ | ✓ | — | the measured numbers of the preview are reused |
 | Export: TIFF 16-bit or 32-bit float, PNG 16- or 8-bit, JPEG, FITS — saved by Mona where you choose | ✓ | ✓ | — | |
@@ -402,3 +402,13 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Projects: runs of a planet added up, versions, a run off or stacked again | ✓ | ✓ | — | `astro/projects.py` |
 | Mosaics: panels from the optics, pause, continue, one again, joined or saved as ZIP | ✓ | ✓ | — | `astro/mosaic.py` |
 | Mona's tools: `telescope_look`, `telescope_targets`, `telescope_point`, `telescope_camera`, `telescope_mosaic`, `telescope_stack`; desk tab `telescope` | ✓ | ✓ | — | `engine/desk.py` |
+
+## 0.31.3: Astrophoto — stars out, nebula edited, stars back
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Remove the stars (after the stretch): the stars are set aside, so noise, stars, sharpen, detail, colour and curves work on the nebula alone | ✓ | ✓ | — | `process.py` step `starless` |
+| Removed by Mona (stars found as points, not filaments, and filled from around them), or by a star-removal program on the computer that runs Mona when there is one (Best available) | ✓ | ✓ | — | `astro/starless.py` |
+| The program: found in `<Astrophoto>/.tools`, the home folder, `/opt` or the PATH, or chosen (file, folder, or a command with `{input}` and `{output}`); run once for the preview and once at full size, kept in the cache; if it fails Mona does it and says why | ✓ | ✓ | — | `GET`/`PUT /api/v1/astro/settings/stars` |
+| Put the stars back (last): brightness, smaller stars, star colour, screen or add, the stars alone to check them | ✓ | ✓ | — | step `recombine` |
+| Mona does it too: `astro_edit` with `starless` and `recombine` | ✓ | n/a | — | |

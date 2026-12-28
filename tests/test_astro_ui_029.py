@@ -147,3 +147,30 @@ def test_beside_a_chat_the_picture_follows_mona(page, served):  # noqa: F811
     wait(lambda: page.get_attribute('.desk-pane .astro-img', 'src') != before)
     page.wait_for_selector('.toast:has-text("Mona changed the picture")')
     assert not page.errors
+
+
+def test_stars_out_edit_the_nebula_stars_back(page, served):  # noqa: F811
+    """0.31.3: Remove the stars, edit, Put the stars back; which removal is used, and the program to choose."""
+    handle, api = served
+    pid = add(api)
+    page.goto(f'{handle.url}/#/astro/{pid}')
+    page.wait_for_selector('.astro-img[src^="blob:"]')
+    steps = page.eval_on_selector_all('.astro-group', '(els) => els.map((e) => e.dataset.step)')
+    assert steps.index('stretch') < steps.index('starless') < steps.index('noise') and steps[-1] == 'recombine'
+    assert 'Remove the stars first' in page.locator('.astro-group[data-step="recombine"]').text_content()
+    first = page.get_attribute('.astro-img', 'src')
+    page.click('.astro-group[data-step="starless"] .astro-switch')
+    wait(lambda: recipe(api, pid)['starless']['on'])
+    wait(lambda: page.get_attribute('.astro-img', 'src') != first)
+    page.wait_for_selector('.toast:has-text("Stars set aside")')
+    assert 'Removed by Mona' in page.locator('.astro-star-line').inner_text()
+    assert page.locator('.astro-group[data-step="starless"] >> text=Choose a program').count() == 1
+    assert 'Remove the stars first' not in page.locator('.astro-group[data-step="recombine"]').text_content()
+    page.click('.astro-group[data-step="noise"] .astro-switch')
+    wait(lambda: recipe(api, pid)['noise']['on'])
+    page.click('.astro-group[data-step="recombine"] .astro-switch')
+    wait(lambda: recipe(api, pid)['recombine']['on'])
+    page.locator('.astro-group[data-step="recombine"] select').last.select_option('stars')
+    wait(lambda: recipe(api, pid)['recombine']['show'] == 'stars')
+    assert api.get(f'{B}/{pid}')['stars']['used'] == 'builtin'
+    assert not page.errors

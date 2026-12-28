@@ -72,6 +72,9 @@ class AstroRoutes:
         r('POST', '/sessions/{id}/search', self.astro_search)
         r('POST', '/sessions/{id}/show', lambda q: S(q).teach(int(q.get('frame') or 0), q.get('video') or 0, q.get('shape'), q.get('box')))
         r('POST', '/sessions/{id}/stack', lambda q: L().studio.stack(q.params['id'], str(q.get('title') or ''), bool(q.get('alone')), str(q.get('project') or '')))
+        # 0.31.3: the star-removal program of this computer (for "Remove the stars")
+        r('GET', '/settings/stars', lambda q: L().star_program())
+        r('PUT', '/settings/stars', lambda q: self._c(q) or L().choose_star_program(str(q.get('program') or '')))     # runs a program: Code page devices
         r('GET', '/jobs', lambda q: {'jobs': L().job_list()})
         r('DELETE', '/jobs/{id}', lambda q: L().job_cancel(q.params['id']))
         r('POST', '/upload', lambda q: L().upload(q.q('upload'), int(q.q('offset') or 0), _raw(q)))
