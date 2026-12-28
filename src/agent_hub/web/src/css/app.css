@@ -2710,3 +2710,37 @@ html.frameless body { border-radius: 0; }
 @media (max-width: 600px) { .tele-page .topbar .titles { max-width: none; flex: 1 1 auto; } .tele-page .topbar .titles .sub.tele-chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; } .tele-page .topbar .titles .sub > .tele-chip { display: inline-flex; font-size: 11.5px; padding: 1px 0; gap: 3px; margin: 0; } .tele-page .doc-actions .tele-stop { padding-left: 10px; padding-right: 12px; } }
 
 .tele-row select { max-width: 210px; font-size: 13px; text-overflow: ellipsis; }
+
+/* 0.31.4: a project's own icon and colours; work linked to a project */
+.icon.project-pic img { width: 100%; height: 100%; border-radius: 4px; object-fit: cover; display: block; }
+.project-title { display: flex; align-items: center; gap: 8px; }
+.project-title .icon { width: 22px; height: 22px; }
+.project-look-preview { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-weight: 600; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); padding: 0; cursor: pointer; }
+.swatch.on { outline: 2px solid var(--text, currentColor); outline-offset: 2px; }
+.swatch-none { background: linear-gradient(135deg, transparent 45%, var(--muted) 45%, var(--muted) 55%, transparent 55%); }
+.swatches input[type="color"] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }
+.icon-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; max-height: 168px; overflow: auto; }
+.icon-choice { display: grid; place-items: center; height: 36px; border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer; color: inherit; }
+.icon-choice:hover { border-color: var(--border); }
+.icon-choice.on { border-color: var(--text, currentColor); }
+.project-links .project-link-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.project-link { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.project-link .project-link-open { flex: 1 1 auto; min-width: 0; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-link .project-link-kind { flex: none; }
+.project-link.missing .project-link-open { opacity: .55; }
+.link-dialog { display: flex; flex-direction: column; gap: 10px; min-width: min(520px, 80vw); }
+.link-dialog .row input[type="search"] { flex: 1 1 auto; }
+.link-choices { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow: auto; }
+.link-choice { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; color: inherit; }
+.link-choice:hover { background: var(--surface-alt, rgba(127,127,127,.12)); }
+.link-choice .link-choice-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 0.31.4: the LaTeX PDF is widened by dragging its left edge (its old size is the smallest) */
+.doc-main.pdf-sized { --c-pdf: min(var(--pdf-w, 560px), max(46%, calc(100% - var(--c-side) - var(--c-chat) - 260px))); }
+.doc-pdf { position: relative; }
+.pdf-grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 3; touch-action: none; }
+.pdf-grip:hover, .doc-main.resizing .pdf-grip { background: var(--accent); opacity: .5; }
+.doc-main.resizing { user-select: none; cursor: col-resize; }
+@media (max-width: 760px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px) { .pdf-grip { display: none; } }

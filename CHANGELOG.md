@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.31.4 — Imports up to 5 GB, work linked to a project, project colours and icons, a wider LaTeX PDF
+
+- **No more "too large"** (asked for): importing a project, a LaTeX or presentation archive, a file given to a chat, a
+  note's file, a CAD file or a PDF now takes anything up to **5 GB**. A big upload is written to disk as it arrives
+  (in Mona's own data folder), never kept in memory, and removed once it is handled; an unpaired device cannot send
+  one. A big import shows its progress.
+- **Import a project from a .tar too** (.tar, .tar.gz, .tgz, .tar.xz) as well as a .zip, unpacked file by file. A
+  failed import leaves no empty project behind.
+- **Link work to a project** (asked for): on a project's page, *Linked work › Link…* lists your LaTeX documents,
+  presentations, posters and abstracts, CAD parts and Code folders (or *A folder…*). Once linked, its chat (LaTeX,
+  Poster, Presentations, CAD or Code) is in the project: it gets the project's instructions, knowledge and folder, and
+  every chat of the project is told what else is linked and where, so Mona works with the whole project in view. A
+  piece of work is linked to one project at a time; *Unlink* takes it out. Open any linked work from the list.
+- **A project's own look** (asked for): *Edit project* has an icon (one of Mona's, or **Import a picture**, made into a
+  small square icon kept with the project on every device), an **icon colour** and a **name colour**, shown in the
+  sidebar, on the project's page and on its chats.
+- **LaTeX: a wider PDF** (asked for): drag the PDF's left edge to make it wider; its old size is the smallest, and a
+  double-click on the edge goes back to it. The width is remembered. Ctrl + wheel (or a touchpad pinch) zooms the PDF,
+  beside the zoom buttons.
+- **LaTeX: the PDF shows much sooner** (asked for): only the pages in view (and one screen around) are drawn, the rest
+  as you scroll, and a new drawing (zoom, width, recompile) stops the old one instead of drawing every page each time.
+- Engine: `engine/server.py` (`SpooledBody`, `body_source`), `project_links.py`, routes `GET`/`POST`/`DELETE
+  /api/v1/projects/{id}/links`; project fields `icon`, `text_color`, `links`. Tests: `tests/test_projects_0314.py`.
+
 ## 0.31.3 — Astrophoto: take the stars out, edit the nebula, put them back
 
 - **Remove the stars** (asked for), a new step right after the stretch: the stars are set aside, so Noise, Stars,

@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-MAX_UPLOAD = 50_000_000
+MAX_UPLOAD = 5 * 1024 ** 3          # 0.31.4 (asked for): 5 GB, the engine's request limit
 MAX_TEXT = 200_000
 
 KINDS = {
@@ -73,6 +73,8 @@ def human_size(n: int) -> str:
         return f'{n} B'
     if n < 1024 * 1024:
         return f'{max(1, round(n / 1024))} kB'
+    if n >= 1024 ** 3:
+        return f'{n / 1024 ** 3:.1f} GB'
     return f'{n / 1024 / 1024:.1f} MB'
 
 
@@ -153,7 +155,8 @@ def _summary(out: dict) -> str:
 
 
 def _read_text(p: Path) -> str:
-    data = p.read_bytes()[:MAX_TEXT * 4]
+    with open(p, 'rb') as f:                       # 0.31.4: files can be gigabytes: read only the start
+        data = f.read(MAX_TEXT * 4)
     for enc in ('utf-8-sig', 'utf-16') if data[:2] in (b'\xff\xfe', b'\xfe\xff') else ('utf-8-sig',):
         try:
             return data.decode(enc)
@@ -164,7 +167,8 @@ def _read_text(p: Path) -> str:
 
 def _looks_text(p: Path) -> bool:
     try:
-        head = p.read_bytes()[:4096]
+        with open(p, 'rb') as f:
+            head = f.read(4096)
     except OSError:
         return False
     if not head:
@@ -180,7 +184,8 @@ def _looks_text(p: Path) -> bool:
 
 def _magic(p: Path) -> str:
     try:
-        head = p.read_bytes()[:16]
+        with open(p, 'rb') as f:
+            head = f.read(16)
     except OSError:
         return 'unreadable'
     known = [(b'%PDF', 'PDF data'), (b'PK\x03\x04', 'zip container'), (b'\x89PNG', 'PNG image'),
@@ -647,14 +652,19 @@ class FileStore:
                 return month / fid
         return None
 
-    def save(self, name: str, data: bytes, source: str = '') -> dict:
-        if len(data) > MAX_UPLOAD:
-            raise ValueError(f'{safe_name(name)} is too large ({human_size(len(data))}; {human_size(MAX_UPLOAD)} at most)')
+    def save(self, name: str, data, source: str = '') -> dict:
+        """``data``: the bytes, or (0.31.4) a file on disk the upload was written to (moved here, not copied)."""
+        size = Path(data).stat().st_size if isinstance(data, Path) else len(data)
+        if size > MAX_UPLOAD:
+            raise ValueError(f'{safe_name(name)} is too large ({human_size(size)}; {human_size(MAX_UPLOAD)} at most)')
         fid = 'f' + uuid.uuid4().hex[:12]
         folder = self.root / dt.date.today().strftime('%Y-%m') / fid
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / safe_name(name)
-        target.write_bytes(data)
+        if isinstance(data, Path):
+            shutil.move(str(data), str(target))
+        else:
+            target.write_bytes(data)
         return self._describe(fid, target, source)
 
     def save_path(self, path) -> dict:
@@ -666,7 +676,12 @@ class FileStore:
             raise FileNotFoundError(f'No file at {p}')
         if p.stat().st_size > MAX_UPLOAD:
             raise ValueError(f'{p.name} is too large ({human_size(p.stat().st_size)}; {human_size(MAX_UPLOAD)} at most)')
-        return self.save(p.name, p.read_bytes(), source=str(p))
+        fid = 'f' + uuid.uuid4().hex[:12]             # 0.31.4: copied on disk, never read into memory
+        folder = self.root / dt.date.today().strftime('%Y-%m') / fid
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / safe_name(p.name)
+        shutil.copyfile(p, target)
+        return self._describe(fid, target, str(p))
 
     def _describe(self, fid: str, target: Path, source: str) -> dict:
         info = extract(target)

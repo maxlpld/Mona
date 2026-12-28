@@ -123,7 +123,7 @@ class Store:
         for p in projects:
             if p['id'] == project_id:
                 for key in ('name', 'instructions', 'notes', 'folder', 'keywords', 'permissions', 'color',
-                            'archived'):
+                            'archived', 'text_color', 'icon', 'links'):      # 0.31.4: name colour, icon, linked work
                     if key in fields:
                         value = fields[key]
                         if key == 'name':

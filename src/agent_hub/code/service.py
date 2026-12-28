@@ -365,6 +365,9 @@ class CodeService:
             if chat.get('code_folder') == folder:
                 return {'id': chat['id'], 'created': False}
         project = next((p['project'] for p in self.project_folders() if p['path'] == folder), '')
+        if not project:                                     # 0.31.4: a folder linked to a project
+            from .. import project_links
+            project = (project_links.owner(store.projects(), folder) or {}).get('id', '')
         chat = store.new_chat(project=project, title='Code: ' + Path(folder).name)
         chat['code_folder'] = folder
         store.save_chat(chat)

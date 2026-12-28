@@ -21,7 +21,7 @@ import { WORDMARK, MODULE_ICONS } from './mona.js';
 import { applyTheme, applyCachedTheme, themeChoice, onHostThemeNeeded, useAppSystemDark } from './themes.js';
 import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
-import { ProjectView, importProject } from './project.js';
+import { ProjectView, importProject, projectIcon, projectName, pictureIcon, PROJECT_ICONS, PROJECT_COLORS } from './project.js';
 import { NewspaperView, startPrintAgent } from './newspaper.js';
 import { LearnView } from './learn.js';
 import { AstroView } from './astro.js';
@@ -271,7 +271,7 @@ function layout() {
     h('div', { class: 'side-search' }, els.search),
     h('div', { class: 'side-scroll' }, els.nav,
     els.listHead = h('div', { class: 'side-section' }, 'Projects',
-      button('Import a shared project (.zip)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
+      button('Import a project (.zip or .tar, up to 5 GB)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
       button('New project', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: newProject })),
     els.chatList, els.codeList), h('div', { class: 'side-bottom' }, els.sync, els.rings, els.conn));
   els.view = h('section', { class: 'view', id: 'view' });
@@ -311,7 +311,7 @@ function layout() {
   views.agents = new AgentsView(state, { menuButton, reload: async () => { const r = await api.get('/api/v1/agents').catch(() => null); if (r) state.agents = r.agents; } });
   refreshApps();
   views.project = new ProjectView(state, { menuButton, newChat, openChat, chatMenu, editProject, projectMenu, shortAgo,
-    openInCode, refreshList: renderChatList });
+    openInCode, refreshList: renderChatList, openLinked });
   views.paper = new NewspaperView(state, { menuButton, refreshBadges: loadBadges });
   views.learn = new LearnView(state, { menuButton, refreshList: renderChatList });     // 0.28: Purrsuit
   views.astro = new AstroView(state, { menuButton, deskChat, newChat: (text) => newChat('', '', { text, send: false }) });   // 0.29: Astrophoto
@@ -332,6 +332,16 @@ function openInCode(folder, chatId) {
   else location.hash = '#/code';
 }
 window.addEventListener('mona-open-folder', (e) => openInCode(e.detail, ''));
+
+// 0.31.4: open what is linked to a project on its own page
+function openLinked(kind, path) {
+  const name = String(path).split('/').filter(Boolean).pop() || '';
+  if (kind === 'latex' && views.latex) views.latex.openFromCode(path);
+  else if (kind === 'slides' && views.slides) { views.slides.path = path; location.hash = '#/slides'; }
+  else if (kind === 'poster') location.hash = '#/poster/' + encodeURIComponent(name);
+  else if (kind === 'cad') location.hash = '#/cad/' + encodeURIComponent(name);
+  else openInCode(path, '');
+}
 
 // Chat · Code: Code opens the Code page (your folders); Chat goes back to where you were
 function switchMode(mode) {
@@ -502,7 +512,7 @@ export function renderChatList() {
     const row = h('button', { class: 'chat-item project-item' + (here ? ' active' : ''), type: 'button', title: p.folder ? `${p.name} — ${p.folder}` : p.name,
       'data-project': p.id, onclick: () => { location.hash = '#/project/' + p.id; },
       oncontextmenu: (e) => { e.preventDefault(); projectMenu(row, p); } },
-    icon(here ? 'folder-open' : 'folder-closed'), h('span', { class: 'title' }, p.name), h('span', { class: 'chat-when' }, count[p.id] || ''));
+    projectIcon(p, here), projectName(p, 'span', { class: 'title' }), h('span', { class: 'chat-when' }, count[p.id] || ''));   // 0.31.4: its icon and colours
     list.append(row);
   }
   if (!projects.length && !q) list.append(h('button', { type: 'button', class: 'chat-item side-empty-action', onclick: newProject }, icon('plus'), h('span', { class: 'title' }, 'New project')));
@@ -528,7 +538,7 @@ function chatItem(c, i, all, { inProject = false } = {}) {
     type: 'button', 'data-chat': c.id, title: c.title,
     onclick: () => openChat(c.id), oncontextmenu: (e) => { e.preventDefault(); chatMenu(el, c); } },
     statusMark(st, !!state.unread[c.id]), c.mode === 'brainstorm' ? icon('brainstorm') : null,
-    h('span', { class: 'title' }, c.title || 'New chat', project ? h('small', { class: 'chat-project' }, project.name) : null),
+    h('span', { class: 'title' }, c.title || 'New chat', project ? projectName(project, 'small', { class: 'chat-project' }) : null),
     h('span', { class: 'chat-when' }, shortAgo(c.updated || c.created)));
   return el;
 }
@@ -585,7 +595,7 @@ export function projectMenu(anchor, p) {
 }
 
 function pickProjectZip() {
-  const input = h('input', { type: 'file', accept: '.zip', class: 'sr-only', onchange: async (e) => {
+  const input = h('input', { type: 'file', accept: '.zip,.tar,.tgz,.gz,.xz,.bz2', class: 'sr-only', onchange: async (e) => {   // 0.31.4: .tar too
     const file = e.target.files[0];
     input.remove();
     if (!file) return;
@@ -634,11 +644,54 @@ export async function editProject(p) {
     const f = await chooseFolder('Folder of the project', folder.value.trim());
     if (f) folder.value = f;
   } });
+  // 0.31.4: the colour of its icon and of its name, and its icon (one of Mona's, or a picture imported)
+  const look = { color: p.color || '', text_color: p.text_color || '', icon: p.icon || '' };
+  const preview = h('div', { class: 'project-look-preview' });
+  const showPreview = () => put(preview, projectIcon({ ...p, ...look, name: name.value }), projectName({ ...look, name: name.value || 'Project' }));
+  name.addEventListener('input', showPreview);
+  const swatches = (key, label) => {
+    const custom = h('input', { type: 'color', 'aria-label': label + ': another colour', value: look[key] || '#888888',
+      oninput: (e) => { look[key] = e.target.value; mark(); showPreview(); } });
+    const row = h('div', { class: 'swatches', role: 'group', 'aria-label': label });
+    const mark = () => row.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', (b.dataset.c || '') === look[key]));
+    row.append(h('button', { type: 'button', class: 'swatch swatch-none', 'data-c': '', title: 'Default', 'aria-label': 'Default colour',
+      onclick: () => { look[key] = ''; mark(); showPreview(); } }),
+    ...PROJECT_COLORS.map((c) => h('button', { type: 'button', class: 'swatch', 'data-c': c, title: c, 'aria-label': c, style: { background: c },
+      onclick: () => { look[key] = c; custom.value = c; mark(); showPreview(); } })), custom);
+    mark();
+    return h('div', { class: 'field' }, h('span', {}, label), row);
+  };
+  const iconGrid = h('div', { class: 'icon-choices', role: 'group', 'aria-label': 'Icon' });
+  const markIcon = () => iconGrid.querySelectorAll('.icon-choice').forEach((b) => b.classList.toggle('on', (b.dataset.i || '') === (look.icon.startsWith('data:') ? 'data' : look.icon)));
+  const fileIn = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', onchange: async () => {
+    const f = fileIn.files[0];
+    if (!f) return;
+    try { look.icon = await pictureIcon(f); markIcon(); showPreview(); } catch (e) { toast(e.message, 'error'); }
+    fileIn.value = '';
+  } });
+  iconGrid.append(...PROJECT_ICONS.map((n) => h('button', { type: 'button', class: 'icon-choice', 'data-i': n === 'folder-closed' ? '' : n, title: n, 'aria-label': n,
+    onclick: () => { look.icon = n === 'folder-closed' ? '' : n; markIcon(); showPreview(); } }, icon(n))),
+  h('button', { type: 'button', class: 'icon-choice icon-import', 'data-i': 'data', title: 'Import a picture', 'aria-label': 'Import a picture',
+    onclick: () => fileIn.click() }, icon('upload')), fileIn);
+  markIcon();
+  showPreview();
   const r = await dialog('Edit project', h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Name'), name),
+    h('div', { class: 'field' }, h('span', {}, 'Look'), preview),
+    h('div', { class: 'field' }, h('span', {}, 'Icon'), iconGrid),
+    swatches('color', 'Icon colour'), swatches('text_color', 'Name colour'),
     h('label', { class: 'field' }, h('span', {}, 'Folder'), h('div', { class: 'row folder-row' }, folder, pick)),
     h('label', { class: 'field' }, h('span', {}, 'Instructions for every chat'), instr)),
   [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', value: () => 'save' }]);
-  if (r === 'save') await api.patch(`/api/v1/projects/${p.id}`, { name: name.value, folder: folder.value, instructions: instr.value });
+  if (r === 'save') {
+    try {
+      const saved = await api.patch(`/api/v1/projects/${p.id}`, { name: name.value, folder: folder.value, instructions: instr.value, ...look });
+      Object.assign(p, saved);
+      const mine = state.projects.find((x) => x.id === p.id);
+      if (mine && mine !== p) Object.assign(mine, saved);
+      renderChatList();
+      if (state.view === 'project' && state.page === p.id) route();
+    } catch (e) { toast(e.message, 'error'); }
+  }
 }
 
 export async function newChat(project = '', mode = '', ask = null) {

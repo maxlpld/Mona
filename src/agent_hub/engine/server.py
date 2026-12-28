@@ -35,7 +35,9 @@ from . import API_VERSION
 WEB = Path(__file__).resolve().parents[1] / 'web'
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 LOCAL_NAMES = {'127.0.0.1', 'localhost', '::1', '[::1]'}
-MAX_BODY = 60_000_000
+MAX_BODY = 5 * 1024 ** 3                       # 0.31.4 (asked for): any upload or import up to 5 GB
+MAX_JSON = 60_000_000                          # a JSON body is read in memory
+SPOOL_AT = 32_000_000                          # 0.31.4: a bigger body goes to a file on disk, not into memory
 SESSION_COOKIE = 'agent_hub_device'
 SESSION_SECONDS = 400 * 86400                 # browsers cap cookies at about 400 days
 
@@ -83,6 +85,32 @@ class ApiError(Exception):
         self.status = status
 
 
+class SpooledBody(dict):
+    """0.31.4: a request body too big to keep in memory, written to a file (``'_path'``, ``'_size'``). Routes that
+    read ``'_raw'`` still get the bytes (read from the file only then); those made for big files use the path."""
+
+    def __getitem__(self, key):
+        if key == '_raw' and not dict.__contains__(self, '_raw'):
+            dict.__setitem__(self, '_raw', Path(dict.__getitem__(self, '_path')).read_bytes())
+        return dict.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        return self['_raw'] if key == '_raw' else dict.get(self, key, default)
+
+    def __contains__(self, key):
+        return key == '_raw' or dict.__contains__(self, key)
+
+
+def body_source(q):
+    """0.31.4: the body of an upload as a file path when it was spooled to disk, else its bytes (``None``: none)."""
+    body = getattr(q, 'body', None)
+    if isinstance(body, SpooledBody):
+        return Path(dict.__getitem__(body, '_path'))
+    if isinstance(body, dict) and body.get('_raw') is not None:
+        return body['_raw']
+    return None
+
+
 class Request:
     def __init__(self, handler, method, path, query, body, device, params):
         self.handler, self.method, self.path, self.query = handler, method, path, query
@@ -127,6 +155,10 @@ class Server:
             raise PermissionError('Refusing to listen on every network interface: choose it in Settings › Server '
                                   '(after the warning) or use Tailscale Serve.')
         handler = self._handler()
+        incoming = Path(self.engine.root) / 'engine' / 'incoming'      # 0.31.4: uploads cut off by a stop
+        if incoming.is_dir():
+            for left in incoming.glob('*.part'):
+                left.unlink(missing_ok=True)
 
         class Httpd(ThreadingHTTPServer):
             daemon_threads = True
@@ -347,8 +379,10 @@ class Server:
 
             def _session(self, method):
                 length = int(self.headers.get('Content-Length') or 0)
-                if 0 < length <= MAX_BODY:
+                if 0 < length <= MAX_JSON:
                     self.rfile.read(length)              # nothing to read in it, but the connection must stay clean
+                elif length:
+                    self.close_connection = True
                 if method == 'POST':                     # remember this device's token (it sends it in the header)
                     token = self._token()
                     if server.devices.verify(token) is None:
@@ -370,23 +404,65 @@ class Server:
                 auth = self.headers.get('Authorization', '')
                 return auth[7:].strip() if auth.lower().startswith('bearer ') else ''
 
+            def _spool(self, length: int) -> Path:
+                """0.31.4: read a big body into a file of the engine's own folder (not /tmp: a container's /tmp
+                can be small or in memory); removed when the request is answered."""
+                folder = Path(server.engine.root) / 'engine' / 'incoming'
+                folder.mkdir(parents=True, exist_ok=True)
+                target = folder / f'{os.getpid()}-{threading.get_ident()}-{time.time_ns()}.part'
+                left = length
+                with open(target, 'wb') as out:
+                    while left > 0:
+                        chunk = self.rfile.read(min(left, 1 << 20))
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        left -= len(chunk)
+                if left:
+                    target.unlink(missing_ok=True)
+                    raise ConnectionError('the upload was cut off')
+                return target
+
             def _api(self, method, path, query):
                 length = int(self.headers.get('Content-Length') or 0)
-                if length > MAX_BODY:
-                    return self._error(413, 'too large')
-                raw = self.rfile.read(length) if length else b''
                 ctype = self.headers.get('Content-Type', '')
-                body = None
-                if raw and 'json' in ctype:
-                    try:
-                        body = json.loads(raw.decode('utf8'))
-                    except ValueError:
-                        return self._error(400, 'invalid JSON')
-                elif raw:
-                    body = {'_raw': raw, '_type': ctype}
+                if length > MAX_BODY or (length > MAX_JSON and 'json' in ctype):
+                    return self._error(413, 'too large (5 GB at most)' if length > MAX_BODY else 'too large')
                 route, params = server.api.match(method, path)
                 if route is None:
+                    if length > SPOOL_AT:
+                        self.close_connection = True       # the body is not read: this connection cannot be reused
+                    else:
+                        self.rfile.read(length)
                     return self._error(404, 'unknown API path')
+                if not route.public and length > SPOOL_AT and server.devices.verify(self._token()) is None:
+                    self.close_connection = True           # never write gigabytes for a device that is not paired
+                    return self._error(401, 'pair this device first (a valid device token is required)')
+                spooled = None
+                body = None
+                if length > SPOOL_AT:
+                    try:
+                        spooled = self._spool(length)
+                    except (ConnectionError, OSError) as exc:
+                        self.close_connection = True
+                        return self._error(400, str(exc))
+                    body = SpooledBody({'_path': str(spooled), '_size': length, '_type': ctype})
+                else:
+                    raw = self.rfile.read(length) if length else b''
+                    if raw and 'json' in ctype:
+                        try:
+                            body = json.loads(raw.decode('utf8'))
+                        except ValueError:
+                            return self._error(400, 'invalid JSON')
+                    elif raw:
+                        body = {'_raw': raw, '_type': ctype}
+                try:
+                    return self._route(method, path, query, body, route, params)
+                finally:
+                    if spooled is not None:
+                        spooled.unlink(missing_ok=True)
+
+            def _route(self, method, path, query, body, route, params):
                 device = None
                 if not route.public:
                     device = server.devices.verify(self._token())

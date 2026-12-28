@@ -33,7 +33,7 @@ SCRIPT = 'model.scad'
 PARAMS = 'params.json'
 FOLDERS = ('sketches', 'imports', 'build')
 WRITABLE = ('sketches', 'imports', 'build', 'preview.png')
-MAX_FILE = 200_000_000
+MAX_FILE = 5 * 1024 ** 3        # 0.31.4: 5 GB
 GUIDE_VERSION = 3
 
 

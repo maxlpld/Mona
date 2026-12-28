@@ -30,7 +30,7 @@ from ..agents.security import atomic_json
 SKILL_DIRS = {'claude-code': ('.claude', 'skills'), 'codex': ('.codex', 'skills')}
 NATIVE = {'claude-code', 'codex'}
 MAX_FILES = 2000
-MAX_BYTES = 50_000_000
+MAX_BYTES = 5 * 1024 ** 3       # 0.31.4: 5 GB
 COPY_MARK = '.agent-hub-copy'           # a skill copied (not linked) into a tool folder: ours to remove
 TAG = re.compile(r'<hub-skill\s+install\s*=\s*"([^"]{3,400})"\s*/?>', re.I)
 GITHUB = re.compile(r'^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([^/]+)(?:/(.+?))?)?/?$')

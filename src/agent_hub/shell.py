@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QDockWidget, QFileDialog, QMainWindo
 
 from .host import current as current_host
 
-MAX_ATTACH = 50_000_000
+MAX_ATTACH = 5 * 1024 ** 3      # 0.31.4: 5 GB
 MAX_SAVE = 200_000_000
 
 

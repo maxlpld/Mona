@@ -396,6 +396,10 @@ class Run(Owner):
         library_folder = self.engine.library.folder((project or {}).get('id', '') or 'general')
         if library_folder not in roots:
             roots = list(roots) + [library_folder]
+        from .. import project_links                      # 0.31.4: the project's folder and its linked work
+        for extra_root in project_links.roots(project) if not brainstorming else []:
+            if extra_root not in roots:
+                roots = list(roots) + [extra_root]
         skills_text = self.engine.skills_text(chat, info)
         library_text = '' if brainstorming else self.engine.library_text(project, bool(info['tools']))
         # 0.24: the model version and effort the user chose in the message box (empty: the agent's own defaults)
@@ -416,6 +420,8 @@ class Run(Owner):
                     extra += self.engine.desk.instructions(chat)            # 0.26: models, apps, terminal, board, printers
             if library_text:
                 extra += '\n' + library_text
+            if not brainstorming:
+                extra += project_links.text(project)       # 0.31.4: what is linked to this project, and where
             if not brainstorming:
                 extra += self.engine.linked_text()                # 0.18: SPM Studio and other linked apps
                 extra += self.engine.documents.instructions(chat)

@@ -389,12 +389,83 @@ def read_export(data: bytes) -> tuple[dict, dict[str, bytes]]:
             if is_private(rel):
                 continue
             total += info.file_size
-            if total > 200_000_000:
+            if total > MAX_IMPORT:
                 raise ValueError('The project file is too large')
             out[rel] = z.read(info)
     if not header:
         header = {'name': 'Imported project'}
     return header, out
+
+
+MAX_IMPORT = filemod.MAX_UPLOAD                  # 0.31.4 (asked for): a project of up to 5 GB
+
+
+def _archive_members(source):
+    """``(opener, [(name, size, open_member)])`` of a .zip or (0.31.4) a .tar / .tar.gz / .tgz / .tar.xz, from bytes
+    or from a file on disk. ``ValueError`` when it is neither."""
+    import tarfile
+    fileobj = None if isinstance(source, Path) else io.BytesIO(source)
+    try:
+        z = zipfile.ZipFile(source if fileobj is None else fileobj)
+    except (zipfile.BadZipFile, OSError):
+        z = None
+    if z is not None:
+        return z, [(i.filename, i.file_size, (lambda i=i: z.open(i))) for i in z.infolist() if not i.is_dir()]
+    if fileobj is not None:
+        fileobj.seek(0)
+    try:
+        t = tarfile.open(name=None if fileobj is not None else str(source), fileobj=fileobj, mode='r:*')
+    except (tarfile.TarError, OSError):
+        raise ValueError('Not a project file (expected a .zip or a .tar archive)')
+    return t, [(m.name, m.size, (lambda m=m: t.extractfile(m))) for m in t.getmembers() if m.isfile()]
+
+
+def read_header(source) -> dict:
+    """The header of an exported project (``{}`` for a plain archive of files)."""
+    arc, members = _archive_members(source)
+    with arc:
+        for name, _size, opener in members:
+            if (name[2:] if name.startswith('./') else name) == 'agent-hub-project.json':
+                try:
+                    with opener() as f:
+                        return json.loads(f.read().decode('utf8'))
+                except ValueError:
+                    return {}
+    return {}
+
+
+def import_export(lib: Library, project_id: str, source) -> int:
+    """0.31.4: unpack an exported project, or a plain .zip / .tar of files, straight to the project folder one
+    file at a time (a project of several GB never passes through memory). Private files are dropped."""
+    lib.folder(project_id)
+    n = 0
+    arc, members = _archive_members(source)
+    with arc:
+        names = [m[0][2:] if m[0].startswith('./') else m[0] for m in members]
+        prefix = 'files/' if any(m.startswith('files/') for m in names) else ''
+        wanted = []
+        for name, (_raw, size, opener) in zip(names, members):
+            if not name.startswith(prefix) or name == 'agent-hub-project.json':
+                continue
+            try:
+                rel = _clean_rel(name[len(prefix):])
+            except ValueError:
+                continue
+            if not is_private(rel):
+                wanted.append((rel, size, opener))
+        if sum(size for _r, size, _o in wanted) > MAX_IMPORT:
+            raise ValueError('The project is too large (5 GB at most once unpacked)')
+        for rel, _size, opener in wanted:
+            p = lib.path(project_id, rel)
+            if p.is_file():
+                lib._archive(project_id, p)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            temp = p.with_name(p.name + '.part')
+            with opener() as src, open(temp, 'wb') as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+            temp.replace(p)
+            n += 1
+    return n
 
 
 def import_files(lib: Library, project_id: str, files: dict[str, bytes]) -> int:

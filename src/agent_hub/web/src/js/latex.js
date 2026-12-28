@@ -13,6 +13,7 @@ import { download } from './preview.js';
 import { linkedApps, askApp } from './linked.js';
 
 const LAST = 'mona-latex-project';
+const PDF_MIN = 560;                          // 0.31.4: the PDF's small size (it was always this wide)
 const SIZES = 'mona-latex-sizes';
 const B = '/api/v1/docs/latex';
 const BINARY = /\.(png|jpe?g|pdf|svg|gif|eps|zip)$/i;
@@ -301,7 +302,18 @@ export class LatexView {
     this.pdfBar = h('div', { class: 'pdf-bar' });
     this.pdfView = h('div', { class: 'latex-pdf-pages' }, h('p', { class: 'muted pad' }, 'Press Recompile (Ctrl+Enter) to see the PDF.'));
     this.logEl = h('div', { class: 'latex-logs' });
-    this.pdfPane = h('section', { class: 'doc-pdf' }, this.pdfBar, this.pdfView, this.logEl);
+    // 0.31.4 (asked for): drag the PDF's left edge to make it wider; the size it had is the smallest (double-click)
+    this.pdfGrip = h('div', { class: 'pdf-grip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Width of the PDF',
+      title: 'Drag to widen the PDF · double-click: back to the small size', onpointerdown: (e) => this.dragPdf(e),
+      ondblclick: () => { this.sizes.pdf = PDF_MIN; store(SIZES, this.sizes); this.applySizes(); this.refitPdf(); } });
+    this.pdfPane = h('section', { class: 'doc-pdf' }, this.pdfGrip, this.pdfBar, this.pdfView, this.logEl);
+    this.pdfView.addEventListener('wheel', (e) => {             // Ctrl + wheel (or a pinch on a touchpad): zoom
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      clearTimeout(this.wheelTimer);
+      this.wheelZoom = (this.wheelZoom || this.scale || 1) * (e.deltaY < 0 ? 1.1 : 1 / 1.1);
+      this.wheelTimer = setTimeout(() => { const z = this.wheelZoom; this.wheelZoom = 0; this.setZoom(z); }, 120);
+    }, { passive: false });
     this.chatHost = h('div', { class: 'code-chat-body' });
     this.chatPane = h('aside', { class: 'code-chat doc-chat' }, h('div', { class: 'code-chat-head' }, h('strong', {}, 'Mona'),
       h('span', { class: 'muted small-text grow' }, 'works in this project'),
@@ -335,11 +347,43 @@ export class LatexView {
   applySizes() {
     const s = this.sizes;
     this.mainEl.style.setProperty('--side-w', s.side + 'px');
-    this.mainEl.style.setProperty('--pdf-w', s.pdf + 'px');
+    this.mainEl.style.setProperty('--pdf-w', Math.max(PDF_MIN, s.pdf || PDF_MIN) + 'px');
+    this.mainEl.classList.toggle('pdf-sized', (s.pdf || 0) > PDF_MIN);   // 0.31.4: dragged wider: that width, not a share
     this.mainEl.style.setProperty('--chat-w', s.chat + 'px');
     for (const k of ['side', 'pdf', 'chat']) this.mainEl.classList.toggle('no-' + k, !s[k + 'Open']);
     this.logEl.hidden = !s.logsOpen;
   }
+
+  dragPdf(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const grip = this.pdfGrip;
+    grip.setPointerCapture(e.pointerId);
+    const main = this.mainEl.getBoundingClientRect();
+    const right = this.pdfPane.getBoundingClientRect().right;
+    const side = this.sizes.sideOpen ? this.sideEl.getBoundingClientRect().width : 0;
+    const chat = this.sizes.chatOpen ? this.chatPane.getBoundingClientRect().width : 0;
+    const most = Math.max(PDF_MIN, main.width - side - chat - 260);   // the editor keeps some room
+    this.mainEl.classList.add('resizing');
+    const move = (ev) => {
+      this.sizes.pdf = Math.round(Math.max(PDF_MIN, Math.min(most, right - ev.clientX)));
+      this.applySizes();
+    };
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      this.mainEl.classList.remove('resizing');
+      store(SIZES, this.sizes);
+      if (this.editor) this.editor.fit();
+      this.refitPdf();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  }
+
+  refitPdf() { if (this.zoom === 'width' || this.zoom === 'page') this.renderPdf(); }
 
   toggle(key) {
     this.sizes[key] = !this.sizes[key];
@@ -1061,35 +1105,65 @@ export class LatexView {
     } catch (e) { put(this.pdfView, h('p', { class: 'muted pad' }, e.message)); }
   }
 
+  // 0.31.4 (the PDF took long to show): each page is drawn only when it comes near the view, the first one at once;
+  // a newer drawing (zoom, resize, recompile) stops the older one
   async renderPdf() {
     const doc = this.pdfDoc;
     if (!doc || !this.sizes.pdfOpen) return;
+    const token = (this.pdfToken = (this.pdfToken || 0) + 1);
     const keep = this.pdfView.scrollTop / Math.max(1, this.pdfView.scrollHeight);
     const width = Math.max(200, this.pdfView.clientWidth - 24);
     const height = Math.max(200, this.pdfView.clientHeight - 24);
-    const pages = [];
     const ratio = window.devicePixelRatio || 1;
+    const first = await doc.getPage(1);
+    if (token !== this.pdfToken) return;
+    const base = first.getViewport({ scale: 1 });
+    const scale = this.zoom === 'width' ? width / base.width : this.zoom === 'page' ? Math.min(width / base.width, height / base.height) : this.zoom;
+    this.scale = scale;
+    const slots = [];
     for (let n = 1; n <= doc.numPages; n += 1) {
-      const page = await doc.getPage(n);
-      const base = page.getViewport({ scale: 1 });
-      const scale = this.zoom === 'width' ? width / base.width : this.zoom === 'page' ? Math.min(width / base.width, height / base.height) : this.zoom;
-      this.scale = scale;
-      const vp = page.getViewport({ scale: scale * ratio });
-      const canvas = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height), class: 'pdf-page' });
-      canvas.style.width = Math.floor(vp.width / ratio) + 'px';
-      pages.push(canvas);
-      page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+      const slot = h('div', { class: 'pdf-page', 'data-page': String(n), style: { flex: 'none' } });   // never shrunk to fit
+      slot.style.width = Math.floor(base.width * scale) + 'px';      // the size of page 1 until this page is drawn
+      slot.style.height = Math.floor(base.height * scale) + 'px';
+      slots.push(slot);
     }
-    put(this.pdfView, pages);
+    const draw = async (slot) => {
+      if (slot.drawn) return;
+      slot.drawn = true;
+      const page = await doc.getPage(Number(slot.dataset.page));
+      if (token !== this.pdfToken) return;
+      const vp = page.getViewport({ scale: scale * ratio });
+      const canvas = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height) });
+      canvas.style.width = Math.floor(vp.width / ratio) + 'px';
+      canvas.style.display = 'block';
+      slot.style.width = canvas.style.width;
+      slot.style.height = Math.floor(vp.height / ratio) + 'px';
+      try { await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise; } catch { slot.drawn = false; return; }
+      if (token !== this.pdfToken) return;
+      put(slot, canvas);
+    };
+    put(this.pdfView, slots);
     this.pdfView.scrollTop = keep * this.pdfView.scrollHeight;
+    const near = () => {                                 // the pages in view and one screen around them
+      if (token !== this.pdfToken) return;
+      const view = this.pdfView;
+      const top = view.scrollTop - view.clientHeight, bottom = view.scrollTop + 2 * view.clientHeight;
+      const base0 = slots[0] ? slots[0].offsetTop : 0;
+      for (const slot of slots) {
+        const y = slot.offsetTop - base0;
+        if (y + slot.offsetHeight >= top && y <= bottom) draw(slot);
+      }
+    };
     const update = () => {
-      const tops = pages.map((c) => c.offsetTop);
       const at = this.pdfView.scrollTop + 40;
       let p = 1;
-      tops.forEach((t, i) => { if (t <= at) p = i + 1; });
-      this.pageLabel.textContent = `${p} / ${pages.length}`;
+      slots.forEach((c, i) => { if (c.offsetTop - (slots[0] ? slots[0].offsetTop : 0) <= at) p = i + 1; });
+      this.pageLabel.textContent = `${p} / ${slots.length}`;
+      clearTimeout(this.nearTimer);
+      this.nearTimer = setTimeout(near, 60);
     };
     this.pdfView.onscroll = update;
+    near();
     update();
   }
 

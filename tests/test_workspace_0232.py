@@ -137,7 +137,7 @@ def test_the_live_pdf_is_shown_again_after_the_update(hub):
         assert page.locator('.doc-main.no-side, .doc-main.no-pdf').count() == 0
         assert _width(page, '.doc-pdf') > 300
         if shutil.which('latexmk') or shutil.which('pdflatex'):
-            page.wait_for_selector('canvas.pdf-page', timeout=120000)          # compiled by itself: the live PDF
+            page.wait_for_selector('.latex-pdf-pages .pdf-page canvas', timeout=120000)          # compiled by itself: the live PDF
         sizes = json.loads(page.evaluate("localStorage.getItem('mona-latex-sizes')"))
         assert sizes['layout'] == 2 and sizes['pdfOpen'] is True
         page.click('.latex-page .topbar button[aria-label="PDF"]')                  # hidden by choice: it stays hidden

@@ -27,7 +27,7 @@ answered), 421 (unknown host name), 504.
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/v1/files` | `?name=`; body: the file (any type, 50 MB at most) → `{id, name, size, kind, label, summary, error?, path, pages?, fields?, sheets?}` |
+| POST | `/api/v1/files` | `?name=`; body: the file (any type, 5 GB at most; a big one is written to disk, never kept in memory) → `{id, name, size, kind, label, summary, error?, path, pages?, fields?, sheets?}` |
 | POST | `/api/v1/files/from-path` | `{path}` of a file on the engine computer → the same (a copy; key and password files are refused, 403) |
 | GET | `/api/v1/files/search?q=&where=&limit=` | files whose name matches, newest first (hidden and program folders skipped) |
 | GET | `/api/v1/files/{id}` | description of an uploaded file |
@@ -67,7 +67,10 @@ Events: `{seq, epoch, type, time, chat?, …}` — `run.state`, `run.delta` (tex
 | POST | `/api/v1/projects` | `{name, instructions?, folder?}` |
 | PATCH | `/api/v1/projects/{id}` | name, instructions, folder, colour, icon, pinned, archived, order |
 | DELETE | `/api/v1/projects/{id}` | `?delete_chats` |
-| POST | `/api/v1/projects/import` | body: an exported project (.zip) → `{project, files, missing}` (a new project; private values are never in the file) |
+| POST | `/api/v1/projects/import` | body: an exported project, or a plain archive of files (.zip or .tar, 5 GB at most) → `{project, files, missing}` (a new project; private values are never in the file) |
+| GET | `/api/v1/projects/{id}/links` | 0.31.4: `{links: [{kind, path, name, exists}], candidates: [{kind, path, name, modified, linked_to}], kinds}` — work linked to the project (kind `latex`, `slides`, `poster`, `cad` or `folder`) and what could be |
+| POST | `/api/v1/projects/{id}/links` | `{kind, path, name?}` → `{project, chats_moved}`: links it (taken from any other project); its chats join this project |
+| DELETE | `/api/v1/projects/{id}/links` | `?path=` → `{project}` |
 | GET | `/api/v1/projects/{id}/export` | the shared part of the project as .zip: instructions, playbooks, templates, `profile.schema.json` (value names only) |
 | GET | `/api/v1/chats` | `?project=&q=&archived=1|all` |
 | POST | `/api/v1/chats` | `{project?, backend?, title?, mode?: "brainstorm"}` |

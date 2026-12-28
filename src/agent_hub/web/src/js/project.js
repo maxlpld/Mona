@@ -6,6 +6,52 @@ import { ChatView } from './chat.js';
 import { h, icon, button, clear, toast, dialog, confirmDialog, promptDialog, put } from './ui.js';
 import { fileCard, upload, openUrl, humanSize } from './files.js';
 
+// 0.31.4: a project's own icon (one of Mona's, or a picture of the user's) and colours, to tell them apart at a glance
+export const PROJECT_ICONS = ['folder-closed', 'code', 'tex', 'slides', 'poster', 'cube', 'printer3d', 'atom', 'book',
+  'library', 'notes', 'pen', 'chart', 'table', 'telescope', 'saturn', 'moon', 'sun', 'star', 'sparkle', 'light', 'flag',
+  'briefcase', 'home', 'users', 'mail', 'camera', 'server', 'shell', 'tools', 'palette', 'board', 'sigma', 'omega',
+  'shield', 'key'];
+export const PROJECT_COLORS = ['#e5484d', '#f76b15', '#ffb224', '#46a758', '#12a594', '#0090ff', '#3e63dd', '#8e4ec6',
+  '#d6409f', '#a18072', '#8b8d98', '#ffffff'];
+
+export function projectIcon(p, open = false) {
+  const pic = typeof p.icon === 'string' && p.icon.startsWith('data:');
+  const el = pic ? h('span', { class: 'icon project-pic', 'aria-hidden': 'true' }, h('img', { src: p.icon, alt: '' }))
+    : icon(p.icon || (open ? 'folder-open' : 'folder-closed'));
+  el.classList.add('project-icon');
+  if (p.color && !pic) el.style.color = p.color;
+  return el;
+}
+
+export function projectName(p, tag = 'span', attrs = {}) {
+  const el = h(tag, attrs, p.name);
+  if (p.text_color) el.style.color = p.text_color;
+  return el;
+}
+
+// A picture from this device made into a small square icon (kept in the project itself, so every device has it)
+export function pictureIcon(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const n = 96;
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const g = c.getContext('2d');
+      const side = Math.min(img.naturalWidth || n, img.naturalHeight || n);
+      const sx = ((img.naturalWidth || n) - side) / 2, sy = ((img.naturalHeight || n) - side) / 2;
+      g.drawImage(img, sx, sy, side, side, 0, 0, n, n);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This picture cannot be read')); };
+    img.src = url;
+  });
+}
+
+const LINK_ICON = { latex: 'tex', slides: 'slides', poster: 'poster', cad: 'cube', folder: 'folder' };
+
 const SECTIONS = [
   ['playbooks', 'playbook', 'Playbooks', 'One file per repeatable task: when it applies, the steps, which field gets which value, the e-mails. The assistant writes one the first time it does a task with you, and asks you before changing it.'],
   ['templates', 'form', 'Templates and kept files', 'Blank forms and files used again and again. Drop a newer version with the same name to replace the old one (the old one is archived).'],
@@ -24,7 +70,7 @@ export class ProjectView {
     this.page = h('div', { class: 'project-page project-side-body' });
     this.chatsEl = h('div', { class: 'project-chats' });
     const top = h('div', { class: 'topbar' }, this.hooks.menuButton(),
-      h('div', { class: 'titles' }, h('h1', {}, this.project.name),
+      h('div', { class: 'titles' }, h('h1', { class: 'project-title' }, real ? projectIcon(this.project, true) : null, projectName(this.project)),
         h('div', { class: 'sub' }, this.project.folder ? h('span', { title: this.project.folder }, icon('folder'), ' ', this.project.folder) : 'Project')),
       h('div', { class: 'row' },
         real ? button('Edit the project', { icon: 'edit', iconOnly: true, kind: 'ghost', onclick: async () => { await this.hooks.editProject(this.project); } }) : null,
@@ -38,13 +84,14 @@ export class ProjectView {
     this.starterView.mountStarter(composer, real ? this.pid : '');
     this.input = this.starterView.input;
     this.input.placeholder = `Start a chat in ${this.project.name}`;
-    const main = h('div', { class: 'project-main' }, h('div', { class: 'project-head' }, h('h2', {}, this.project.name),
+    const main = h('div', { class: 'project-main' }, h('div', { class: 'project-head' }, h('h2', { class: 'project-title' }, real ? projectIcon(this.project, true) : null, projectName(this.project)),
       this.project.instructions ? h('p', { class: 'muted project-intro' }, this.project.instructions.split('\n')[0].slice(0, 200)) : null),
     composer, this.chatsEl);
     this.side = h('aside', { class: 'project-side', 'aria-label': 'Project knowledge' },
-      h('div', { class: 'project-side-head' }, h('strong', {}, 'Project knowledge')), this.folderBox(), this.page);
+      h('div', { class: 'project-side-head' }, h('strong', {}, 'Project knowledge')), this.folderBox(), this.linksEl = real ? h('div', { class: 'lib-section project-links' }) : null, this.page);
     container.append(h('div', { class: 'chat' }, top, h('div', { class: 'project-split' }, main, this.side)));
     this.renderChats();
+    this.loadLinks();
     if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) this.input.focus();
     await this.load();
   }
@@ -78,6 +125,75 @@ export class ProjectView {
         catch (e) { toast(e.message, 'error'); }
       } }), /^(\/|~|[A-Za-z]:[\\/])/.test(p.folder || '') ? button('Open in Code', { kind: 'small', icon: 'code', onclick: () => { location.hash = '#/code'; setTimeout(() => window.dispatchEvent(new CustomEvent('mona-open-folder', { detail: p.folder })), 50); } }) : null),
       p.instructions !== undefined ? this.projectInstructions() : null);
+  }
+
+  // 0.31.4: the LaTeX documents, presentations, posters, CAD parts and folders that are part of this project.
+  // Their chats are in the project: they get its instructions, knowledge and folder, and see the rest of the work.
+  async loadLinks() {
+    if (!this.linksEl) return;
+    let r;
+    try { r = await api.get(`/api/v1/projects/${this.pid}/links`); } catch (e) { put(this.linksEl, h('p', { class: 'muted small-text' }, e.message)); return; }
+    this.linkInfo = r;
+    const kinds = r.kinds || {};
+    put(this.linksEl, h('h3', {}, icon('link'), 'Linked work'),
+      r.links.length ? h('div', { class: 'project-link-list' }, r.links.map((l) => h('div', { class: 'project-link' + (l.exists ? '' : ' missing') },
+        button(l.name, { icon: LINK_ICON[l.kind] || 'folder', kind: 'ghost small project-link-open', onclick: () => this.openLink(l) }),
+        h('span', { class: 'muted small-text project-link-kind', title: l.path }, (kinds[l.kind] || 'Folder') + (l.exists ? '' : ' · not found')),
+        button('Unlink ' + l.name, { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: async () => {
+          try { await api.request('DELETE', `/api/v1/projects/${this.pid}/links?path=${encodeURIComponent(l.path)}`); this.afterLinks(); }
+          catch (e) { toast(e.message, 'error'); }
+        } }))))
+        : h('p', { class: 'muted small-text' }, 'Link a LaTeX document, a presentation, a poster, a CAD part or a folder: its chat is then in this project and knows the whole project.'),
+      h('div', { class: 'row' }, button('Link…', { kind: 'small', icon: 'plus', onclick: () => this.linkDialog() })));
+  }
+
+  async afterLinks() {
+    try { const p = await api.get('/api/v1/projects'); if (p && p.projects) this.state.projects = p.projects; } catch {}
+    this.project = this.state.projects.find((x) => x.id === this.pid) || this.project;
+    this.loadLinks();
+    if (this.hooks.refreshList) this.hooks.refreshList();
+  }
+
+  openLink(l) {
+    if (!l.exists) { toast('This is not there any more: unlink it, or link it again where it is now.', 'error'); return; }
+    if (this.hooks.openLinked) this.hooks.openLinked(l.kind, l.path);
+  }
+
+  async linkDialog() {
+    const r = this.linkInfo || { candidates: [], kinds: {} };
+    const kinds = r.kinds || {};
+    let filter = '';
+    let kind = '';
+    const list = h('div', { class: 'link-choices' });
+    const fill = () => {
+      const items = (r.candidates || []).filter((c) => (!kind || c.kind === kind) && (!filter || c.name.toLowerCase().includes(filter)));
+      put(list, items.length ? items.slice(0, 200).map((c) => h('button', { type: 'button', class: 'link-choice', title: c.path,
+        onclick: () => add(c) }, icon(LINK_ICON[c.kind] || 'folder'), h('span', { class: 'link-choice-name' }, c.name),
+      h('span', { class: 'muted small-text' }, (kinds[c.kind] || 'Folder') + (c.linked_to ? ` · now in ${c.linked_to}` : ''))))
+        : h('p', { class: 'muted small-text' }, 'Nothing to link here yet. Make it on its page first, or choose a folder.'));
+    };
+    const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', oninput: (e) => { filter = e.target.value.toLowerCase(); fill(); } });
+    const sel = h('select', { 'aria-label': 'Kind', onchange: (e) => { kind = e.target.value; fill(); } },
+      h('option', { value: '' }, 'Everything'), Object.entries(kinds).map(([k, label]) => h('option', { value: k }, label)));
+    let done = null;
+    const add = async (c) => {
+      try {
+        const res = await api.post(`/api/v1/projects/${this.pid}/links`, { kind: c.kind, path: c.path, name: c.name });
+        toast(`Linked: ${c.name}` + (res.chats_moved ? ` (its chat is now in ${this.project.name})` : ''));
+        if (done) done();
+        this.afterLinks();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    fill();
+    const folderBtn = button('A folder…', { kind: 'small', icon: 'folder-open', onclick: async () => {
+      const { chooseFolder } = await import('./home.js');
+      const f = await chooseFolder('Folder to link', '');
+      if (f) add({ kind: 'folder', path: f, name: f.split('/').filter(Boolean).pop() || f });
+    } });
+    const body = h('div', { class: 'link-dialog' }, h('div', { class: 'row' }, search, sel, folderBtn), list);
+    const closing = dialog(`Link to ${this.project.name}`, body, [{ label: 'Close' }]);
+    done = () => { const b = body.closest('.dialog') && body.closest('.dialog').querySelector('.dialog-actions button'); if (b) b.click(); };
+    await closing;
   }
 
   projectInstructions() {
@@ -270,7 +386,14 @@ export class ProjectView {
 }
 
 // Import a shared project (.zip) as a new project; returns it.
+// 0.31.4: up to 5 GB (.zip or .tar), with the upload's progress shown for a big file
 export async function importProject(file) {
-  const r = await api.request('POST', `/api/v1/projects/import?name=`, file, { type: 'application/zip' });
-  return r;
+  if (file.size < 20e6) return api.request('POST', `/api/v1/projects/import?name=`, file, { type: 'application/octet-stream' });
+  const box = document.getElementById('toasts');
+  const t = h('div', { class: 'toast', role: 'status' }, `Importing ${file.name}…`);
+  if (box) box.append(t);
+  try {
+    return await upload(file, (f) => { t.textContent = f < 1 ? `Importing ${file.name}: ${Math.round(f * 100)} % (${humanSize(file.size)})` : `Unpacking ${file.name}…`; },
+      '/api/v1/projects/import?name=');
+  } finally { t.remove(); }
 }

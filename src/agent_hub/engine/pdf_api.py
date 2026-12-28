@@ -20,7 +20,7 @@ from pathlib import Path
 
 PICTURES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
 TEXTS = {'.md', '.markdown', '.txt'}
-MAX_FILE = 300_000_000
+MAX_FILE = 5 * 1024 ** 3        # 0.31.4: 5 GB
 
 
 def pdf_root(documents) -> Path:

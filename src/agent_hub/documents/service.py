@@ -326,12 +326,19 @@ class Documents:
         self.changed('latex', str(folder))
         return self.latex_info(str(folder))
 
-    def latex_import(self, data: bytes, name: str = '') -> dict:
+    def latex_import(self, data, name: str = '') -> dict:
         """A project from what the user gave: an archive of a project (.zip), or one file (a .tex, mostly) that
-        becomes a new project; more files follow with ``latex_upload``. 0.20: one Import for everything."""
+        becomes a new project; more files follow with ``latex_upload``. 0.20: one Import for everything.
+        0.31.4: ``data`` can be a file on disk (a big upload), which is then unpacked from there."""
         self.ensure()
         root = settings.latex_root(self.conf())
-        if not data[:2] == b'PK':                          # not an archive: a project around this one file
+        on_disk = isinstance(data, Path)
+        if on_disk:
+            with open(data, 'rb') as f:
+                head = f.read(2)
+        else:
+            head = data[:2]
+        if not head == b'PK':                          # not an archive: a project around this one file
             file_name = Path(name or 'main.tex').name or 'main.tex'
             stem = re.sub(r'[^\w .-]+', '_', Path(file_name).stem).strip(' .') or 'Imported'
             folder = Path(root) / stem
@@ -342,15 +349,21 @@ class Documents:
             folder.mkdir(parents=True)
             if '.' not in file_name:
                 file_name += '.tex'
-            (folder / file_name).write_bytes(data)
+            if on_disk:
+                shutil.copyfile(data, folder / file_name)
+            else:
+                (folder / file_name).write_bytes(data)
             settings.add_recent('latex', folder)
             self.changed('latex', str(folder))
             return self.latex_info(str(folder))
         name = re.sub(r'\.zip$', '', name or '', flags=re.I)
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / ((name or 'project') + '.zip')
-            archive.write_bytes(data)
-            folder = latex_project.import_zip(archive, settings.latex_root(self.conf()), name or None)
+        if on_disk:
+            folder = latex_project.import_zip(data, settings.latex_root(self.conf()), name or 'project')
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / ((name or 'project') + '.zip')
+                archive.write_bytes(data)
+                folder = latex_project.import_zip(archive, settings.latex_root(self.conf()), name or None)
         settings.add_recent('latex', folder)
         self.changed('latex', str(folder))
         return self.latex_info(str(folder))
@@ -882,12 +895,15 @@ class Documents:
         self.changed('slides', str(file))
         return self.slides_get(str(file))
 
-    def slides_import(self, data: bytes, name: str, kind: str) -> dict:
+    def slides_import(self, data, name: str, kind: str) -> dict:
         self.ensure()
         root = settings.slides_root(self.conf())
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=root, prefix='.import-') as tmp:   # 0.31.4: a big upload moves here
             source = Path(tmp) / Path(name or ('import.' + kind)).name
-            source.write_bytes(data)
+            if isinstance(data, Path):
+                shutil.move(str(data), str(source))
+            else:
+                source.write_bytes(data)
             if source.suffix.lower() == '.pptx' or kind == 'pptx':
                 from .pptx_io import import_pptx, PptxUnavailable
                 try:
@@ -1346,7 +1362,7 @@ class Documents:
         return result
 
     # ================================================================ templates and migration
-    def import_project(self, kind: str, name: str, data: bytes) -> dict:
+    def import_project(self, kind: str, name: str, data) -> dict:
         """A project sent by SPM Studio (its LaTeX editor's and presentation editor's projects, 0.18)."""
         if kind == 'latex':
             return self.latex_import(data, name)
@@ -1369,7 +1385,10 @@ class Documents:
             doc = chat.get('doc_project') or {}
             if doc.get('path') == target and doc.get('kind') == kind:
                 return {'id': chat['id'], 'created': False}
-        chat = store_.new_chat(title={'latex': 'LaTeX: ', 'poster': 'Poster: ', 'cad': 'CAD: '}.get(kind, 'Slides: ') + Path(target).name)
+        from .. import project_links                       # 0.31.4: linked to a project: the chat is in it
+        linked = project_links.owner(store_.projects(), target) or {}
+        chat = store_.new_chat(project=linked.get('id', ''),
+                               title={'latex': 'LaTeX: ', 'poster': 'Poster: ', 'cad': 'CAD: '}.get(kind, 'Slides: ') + Path(target).name)
         chat['doc_project'] = {'kind': kind, 'path': target}
         store_.save_chat(chat)
         self.engine.chats_changed()

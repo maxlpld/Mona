@@ -10,6 +10,15 @@ def _raw(q) -> bytes:
     raise ValueError('send the file as the request body')
 
 
+def _src(q):
+    """0.31.4: an imported archive as a file on disk when it was big (up to 5 GB), else its bytes."""
+    from .server import body_source
+    src = body_source(q)
+    if src is None:
+        raise ValueError('send the file as the request body')
+    return src
+
+
 class DocsRoutes:
     def docs_routes(self, r):
         b = '/api/v1/docs'
@@ -18,13 +27,13 @@ class DocsRoutes:
         r('PATCH', b + '/settings', lambda q: d().update_settings(q.body or {}))
         r('PUT', b + '/open/{kind}', lambda q: d().report_open(q.params['kind'], q.body or {}) or {'ok': True})
         r('POST', b + '/chat', lambda q: d().chat_for(str(q.get('kind', '')), str(q.get('path', ''))))
-        r('POST', b + '/import/{kind}', lambda q: d().import_project(q.params['kind'], self._dq(q, 'name'), _raw(q)))
+        r('POST', b + '/import/{kind}', lambda q: d().import_project(q.params['kind'], self._dq(q, 'name'), _src(q)))
         # ---- LaTeX
         r('GET', b + '/latex', lambda q: d().latex_overview())
         r('GET', b + '/latex/status', lambda q: d().latex_status())             # 0.22
         r('POST', b + '/latex', lambda q: d().latex_create(str(q.get('name', '')), str(q.get('template', '')),
                                                           str(q.get('folder', '') or '')))
-        r('POST', b + '/latex/import', lambda q: d().latex_import(_raw(q), self._dq(q, 'name')))
+        r('POST', b + '/latex/import', lambda q: d().latex_import(_src(q), self._dq(q, 'name')))
         r('POST', b + '/latex/open', lambda q: d().latex_open_folder(str(q.get('path', ''))), local=True)
         r('GET', b + '/latex/project', lambda q: d().latex_info(self._dq(q, 'path')))
         r('PATCH', b + '/latex/project', lambda q: d().latex_meta(str(q.get('path', '')), str(q.get('main', '')),
@@ -84,7 +93,7 @@ class DocsRoutes:
         r('GET', b + '/slides', lambda q: d().slides_overview())
         r('POST', b + '/slides', lambda q: d().slides_create(str(q.get('name', '')), str(q.get('template', '')),
                                                             str(q.get('size', '')), str(q.get('folder', '') or '')))
-        r('POST', b + '/slides/import', lambda q: d().slides_import(_raw(q), self._dq(q, 'name'), self._dq(q, 'kind')))
+        r('POST', b + '/slides/import', lambda q: d().slides_import(_src(q), self._dq(q, 'name'), self._dq(q, 'kind')))
         r('GET', b + '/slides/deck', lambda q: d().slides_get(self._dq(q, 'path')))
         r('PUT', b + '/slides/deck', lambda q: d().slides_save(str(q.get('path', '')), q.get('deck') or {},
                                                               q.get('base_mtime')))

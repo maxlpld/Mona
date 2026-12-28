@@ -13,7 +13,7 @@ import shutil
 import threading
 from pathlib import Path
 
-MAX_FILE = 55_000_000          # just under the engine's request limit
+MAX_FILE = 5 * 1024 ** 3        # 0.31.4 (asked for): 5 GB, the engine's request limit
 KEEP = 5                       # earlier versions kept for Undo
 TEXT_LIMIT = 400_000
 
@@ -82,7 +82,7 @@ class NoteFiles:
 
     def put(self, note_id: str, name: str, data: bytes) -> dict:
         if len(data) > MAX_FILE:
-            raise ValueError('the file is too large (at most 55 MB)')
+            raise ValueError('the file is too large (at most 5 GB)')
         with self._lock:
             folder = self.folder(note_id)
             folder.mkdir(parents=True, exist_ok=True)
@@ -95,7 +95,7 @@ class NoteFiles:
     def replace(self, note_id: str, name: str, data: bytes, rev: int) -> dict:
         """A new version of the file; the one before stays for Undo."""
         if len(data) > MAX_FILE:
-            raise ValueError('the file is too large (at most 55 MB)')
+            raise ValueError('the file is too large (at most 5 GB)')
         with self._lock:
             folder = self.folder(note_id)
             current = self.path(note_id)

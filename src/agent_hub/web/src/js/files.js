@@ -14,7 +14,7 @@ const EXT = {
   video: ['mp4', 'mov', 'mkv', 'webm'], code: ['py', 'js', 'ts', 'json', 'xml', 'yaml', 'yml', 'toml', 'sh', 'tex', 'ipynb'],
   text: ['txt', 'md', 'log', 'html', 'htm'],
 };
-export const MAX_UPLOAD = 50_000_000;
+export const MAX_UPLOAD = 5 * 1024 ** 3;     // 0.31.4 (asked for): 5 GB
 
 export function kindOf(name) {
   const ext = String(name || '').split('.').pop().toLowerCase();
@@ -26,6 +26,7 @@ export function humanSize(n) {
   n = Number(n || 0);
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} kB`;
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
@@ -62,7 +63,7 @@ export function fileCard(f, opts = {}) {
 // Upload one browser File; onProgress(fraction). Resolves to the engine's description of the file.
 export function upload(file, onProgress, path = '/api/v1/files') {
   return new Promise((resolve, reject) => {
-    if (file.size > MAX_UPLOAD) { reject(new Error(`${file.name} is too large (${humanSize(file.size)}; 50 MB at most)`)); return; }
+    if (file.size > MAX_UPLOAD) { reject(new Error(`${file.name} is too large (${humanSize(file.size)}; 5 GB at most)`)); return; }
     const xhr = new XMLHttpRequest();
     const sep = path.includes('?') ? '&' : '?';
     xhr.open('POST', `${api.base}${path}${sep}name=${encodeURIComponent(file.name)}`);

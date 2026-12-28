@@ -345,7 +345,7 @@ def test_latex_and_presentations_pages_in_the_browser(served):
         _wait(page, api, '.ed-ta')
         assert page.locator('.nav-item[data-view="latex"].active').count() == 1
         if shutil.which('latexmk') or shutil.which('pdflatex'):
-            _wait(page, api, 'canvas.pdf-page', timeout=120000)     # compiled by itself: the live PDF
+            _wait(page, api, '.latex-pdf-pages .pdf-page canvas', timeout=120000)     # compiled by itself: the live PDF
             page.wait_for_timeout(1500)
             starts = []
             page.on('request', lambda r: starts.append(r.url) if r.method == 'POST' and r.url.endswith('/latex/compile') else None)

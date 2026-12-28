@@ -58,6 +58,9 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         r('GET', '/api/v1/projects', lambda q: {'projects': self.call(self.engine.store.projects)})
         r('POST', '/api/v1/projects', self.add_project)
         r('PATCH', '/api/v1/projects/{id}', self.update_project)
+        r('GET', '/api/v1/projects/{id}/links', self.project_links)               # 0.31.4
+        r('POST', '/api/v1/projects/{id}/links', self.project_link_add)
+        r('DELETE', '/api/v1/projects/{id}/links', self.project_link_remove)
         r('DELETE', '/api/v1/projects/{id}', self.delete_project)
         r('POST', '/api/v1/projects/import', self.import_project)
         r('GET', '/api/v1/projects/{id}/export', self.export_project)
@@ -346,10 +349,89 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
 
     def update_project(self, q):
         fields = {k: v for k, v in (q.body or {}).items() if k in ('name', 'instructions', 'folder', 'color', 'icon',
-                                                                   'pinned', 'archived', 'order')}
+                                                                   'pinned', 'archived', 'order', 'text_color')}
+        for key in ('color', 'text_color'):              # 0.31.4: the colour of its icon and of its name
+            if key in fields:
+                value = str(fields[key] or '').strip()
+                if value and not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+                    raise ValueError('a colour is written #rrggbb')
+                fields[key] = value.lower()
+        if 'icon' in fields:                              # 0.31.4: one of Mona's icons, or a picture of the user's
+            value = str(fields['icon'] or '').strip()
+            if value.startswith('data:'):
+                if not re.fullmatch(r'data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+', value) or len(value) > 400_000:
+                    raise ValueError('the icon must be a small PNG, JPEG, WebP or GIF picture')
+            elif value and not re.fullmatch(r'[a-z0-9-]{1,40}', value):
+                raise ValueError('unknown icon')
+            fields['icon'] = value
         p = self.call(lambda: self.engine.store.update_project(q.params['id'], **fields))
         self.engine.chats_changed()
         return p
+
+    # ---- 0.31.4: LaTeX, presentations, posters, CAD parts and folders linked to a project
+    def project_links(self, q):
+        from .. import project_links
+        pid = q.params['id']
+        projects = self.call(self.engine.store.projects)
+        project = next((p for p in projects if p['id'] == pid), None)
+        if project is None:
+            raise KeyError('no such project')
+        here = {link['path'] for link in project.get('links') or []}
+        elsewhere = {}
+        for p in projects:
+            if p['id'] != pid:
+                for link in p.get('links') or []:
+                    elsewhere[link['path']] = p['name']
+        links = [dict(link, exists=Path(link['path']).exists()) for link in project.get('links') or []]
+        found = [dict(c, linked_to=elsewhere.get(c['path'], '')) for c in project_links.candidates(self.engine)
+                 if c['path'] not in here]
+        return {'links': links, 'candidates': found, 'kinds': project_links.KINDS}
+
+    def project_link_add(self, q):
+        from .. import project_links
+        pid = q.params['id']
+        item = project_links.clean([{'kind': q.get('kind', 'folder'), 'path': q.get('path', ''), 'name': q.get('name', '')}])
+        if not item:
+            raise ValueError('choose what to link (a kind and a path)')
+        item = item[0]
+        if not Path(item['path']).exists():
+            raise FileNotFoundError(f"nothing at {item['path']}")
+
+        def go():
+            store = self.engine.store
+            if store.project(pid) is None:
+                raise KeyError('no such project')
+            for p in store.projects():                # linked to one project at a time
+                if p['id'] != pid and any(link['path'] == item['path'] for link in p.get('links') or []):
+                    store.update_project(p['id'], links=[link for link in p['links'] if link['path'] != item['path']])
+            project = store.project(pid)
+            project = store.update_project(pid, links=project_links.clean((project.get('links') or []) + [item]))
+            moved = 0                                     # its chats (LaTeX, Poster, … or Code chat) join the project
+            for chat in store.chats(archived=None):
+                path = project_links.chat_path(chat)
+                if path and chat.get('project', '') != pid and (project_links.owner([project], path) or {}).get('id') == pid:
+                    store.move_chat(chat['id'], pid)
+                    moved += 1
+            return project, moved
+        project, moved = self.call(go)
+        self.engine.chats_changed()
+        return {'project': project, 'chats_moved': moved}
+
+    def project_link_remove(self, q):
+        from .. import project_links
+        pid = q.params['id']
+        target = project_links.clean([{'kind': 'folder', 'path': q.q('path')}])
+        path = target[0]['path'] if target else ''
+
+        def go():
+            project = self.engine.store.project(pid)
+            if project is None:
+                raise KeyError('no such project')
+            return self.engine.store.update_project(pid, links=[link for link in project.get('links') or []
+                                                                if link['path'] != path and link['path'] != q.q('path')])
+        project = self.call(go)
+        self.engine.chats_changed()
+        return {'project': project}
 
     def delete_project(self, q):
         n = self.call(self.engine.store.delete_project, q.params['id'], bool(q.get('delete_chats', False)))
@@ -534,7 +616,8 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
 
     # ====================================================================== files
     def file_upload(self, q):
-        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        from .server import body_source
+        raw = body_source(q)                              # 0.31.4: a big file stays on disk (moved, not read)
         if raw is None:
             raise ValueError('send the file as the request body')
         return self.engine.files.save(q.q('name', 'file'), raw)
@@ -655,11 +738,12 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         return 200, export_zip(self.engine.library, project), 'application/zip'
 
     def import_project(self, q):
-        from ..library import import_files, read_export
-        raw = q.body.get('_raw') if isinstance(q.body, dict) else None
+        from ..library import import_export, read_header
+        from .server import body_source
+        raw = body_source(q)                              # 0.31.4: up to 5 GB, read from disk, never in memory
         if not raw:
             raise ValueError('send the exported project (.zip)')
-        header, files = read_export(raw)
+        header = read_header(raw)
         name = q.q('name') or str(header.get('name') or 'Imported project')[:80]
 
         def make():
@@ -669,7 +753,11 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
                 final, n = f'{name} ({n})', n + 1
             return self.engine.store.add_project(final, str(header.get('instructions', ''))[:20000], '')
         project = self.call(make)
-        count = import_files(self.engine.library, project['id'], files)
+        try:
+            count = import_export(self.engine.library, project['id'], raw)
+        except Exception:
+            self.call(lambda: self.engine.store.delete_project(project['id']))   # nothing half-imported is kept
+            raise
         self.engine.chats_changed()
         return {'project': project, 'files': count, 'missing': self.engine.library.missing(project['id'])}
 
