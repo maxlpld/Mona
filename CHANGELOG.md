@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.31.7 — Working without a connection in the desktop app
+
+- **The desktop app opens without the server** (asked for: on a train it did not even open). It keeps an
+  **offline copy** of your documents on this computer — LaTeX, presentations, posters and abstracts, CAD parts,
+  boards, astrophotos, and the LaTeX projects and presentations opened from elsewhere on the server (a project in
+  `~/github` …) — fresh in the background while the server answers. Without the server (at start, or after ~20 s
+  without it while you work) the window changes to a Mona of its own on that copy, at the same page: you keep
+  writing, compiling and editing.
+- **Back online, it syncs by itself**: what you did goes to the server, what changed there comes here, file by
+  file. A file changed on both sides is kept twice (`name (offline copy, date).ext` beside the server's version),
+  nothing is lost; a deleted file goes to a trash folder (`.Trash-sync`, kept 30 days), never straight away. When
+  the sync is done and you are not typing, the window goes back to the server, at the same page.
+- **Ready for the train**: LaTeX projects that changed are compiled once on this computer while online, so their
+  PDF is there and every package they need is already here (if this computer has no LaTeX, Mona's own engine is
+  installed by itself, once).
+- **You see it** (asked for): at the bottom of the sidebar a crossed-out Wi-Fi with the changes waiting while
+  offline, and a ring that fills while it syncs. A click shows when it last synced, the space used, the files changed
+  on both sides, and buttons: Sync now, Back to the server, Work offline now, Open the folder — and what to keep on
+  this computer (leave out Astrophoto to spare space and a phone's data, for example).
+- Raw planet videos never travel (they stay on the device that filmed them), nor build files.
+- Engine: `engine/sync_api.py` (routes `/api/v1/sync/roots|manifest|file`, files streamed both ways),
+  `agent_hub/travel/` (rules, three-way plan, background sync), the desktop window's switch in `shell.py`.
+  Tests: `tests/test_offline_0317.py` (also the real window: server stopped → offline copy → edit → server back →
+  synced and back to the server).
+
 ## 0.31.6 — The LaTeX editor, much nearer the online editors
 
 - **Text ↔ PDF with a double-click** (asked for): double-click a word in a .tex file and the PDF scrolls to it and

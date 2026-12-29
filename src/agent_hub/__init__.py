@@ -8,4 +8,4 @@
 
 Run standalone with ``agent-hub`` (or ``python -m agent_hub``).
 """
-__version__ = '0.31.6'
+__version__ = '0.31.7'

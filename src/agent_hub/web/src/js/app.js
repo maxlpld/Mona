@@ -21,6 +21,7 @@ import { WORDMARK, MODULE_ICONS } from './mona.js';
 import { applyTheme, applyCachedTheme, themeChoice, onHostThemeNeeded, useAppSystemDark } from './themes.js';
 import { MailView } from './mail.js';
 import { SettingsView } from './settings.js';
+import { setupTravel } from './travel.js';
 import { ProjectView, importProject, projectIcon, projectName, pictureIcon, PROJECT_ICONS, PROJECT_COLORS } from './project.js';
 import { NewspaperView, startPrintAgent } from './newspaper.js';
 import { LearnView } from './learn.js';
@@ -123,6 +124,7 @@ async function boot() {
     await loadAll();
   }
   layout();
+  setupTravel(els.travel);                                 // 0.31.7: the desktop app's offline copy
   api.addEventListener('event', (e) => onEvent(e.detail));
   api.addEventListener('status', (e) => onStatus(e.detail));
   api.addEventListener('unauthorized', () => { forgetSignIn(b); pairScreen(''); });
@@ -256,6 +258,7 @@ function layout() {
   els.nav = h('div', { class: 'nav' });
   els.rings = h('div', { class: 'rings', 'aria-label': 'Usage' });
   els.conn = h('div', { class: 'conn', role: 'status' });
+  els.travel = h('button', { type: 'button', class: 'travel', hidden: true, 'aria-label': 'Offline copy' });   // 0.31.7
   els.sync = h('div', { class: 'sync-bar', role: 'status', hidden: true });
   els.banner = h('div');
   els.modeSwitch = h('div', { class: 'mode-switch', role: 'tablist', 'aria-label': 'Chat or Code' },
@@ -273,7 +276,7 @@ function layout() {
     els.listHead = h('div', { class: 'side-section' }, 'Projects',
       button('Import a project (.zip or .tar, up to 5 GB)', { icon: 'import', iconOnly: true, kind: 'ghost small', onclick: pickProjectZip }),
       button('New project', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: newProject })),
-    els.chatList, els.codeList), h('div', { class: 'side-bottom' }, els.sync, els.rings, els.conn));
+    els.chatList, els.codeList), h('div', { class: 'side-bottom' }, els.sync, els.rings, els.travel, els.conn));
   els.view = h('section', { class: 'view', id: 'view' });
   els.main = h('main', { class: 'main' }, els.banner, els.view);
   els.app = h('div', { id: 'app', class: state.settings.sidebar === false ? 'no-sidebar' : '' }, els.sidebar, els.main);

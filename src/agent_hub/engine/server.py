@@ -19,6 +19,7 @@ import functools
 import json
 import mimetypes
 import os
+import shutil
 import re
 import socket
 import struct
@@ -99,6 +100,15 @@ class SpooledBody(dict):
 
     def __contains__(self, key):
         return key == '_raw' or dict.__contains__(self, key)
+
+
+class FileReply:
+    """0.31.7: a route's answer that is a file on disk, sent in pieces (a file of several GB never in memory)."""
+
+    def __init__(self, path, ctype: str = 'application/octet-stream', headers: dict | None = None):
+        self.path = Path(path)
+        self.ctype = ctype
+        self.headers = dict(headers or {})
 
 
 def body_source(q):
@@ -270,6 +280,28 @@ class Server:
                 self.end_headers()
                 if self.command != 'HEAD':
                     self.wfile.write(body)
+
+            def _send_file(self, reply):
+                try:
+                    f = open(reply.path, 'rb')
+                except OSError as exc:
+                    return self._error(404, str(exc))
+                with f:
+                    size = os.fstat(f.fileno()).st_size
+                    self.send_response(200)
+                    self.send_header('Content-Type', reply.ctype)
+                    self.send_header('Content-Length', str(size))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('X-Content-Type-Options', 'nosniff')
+                    for k, v in reply.headers.items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    if self.command == 'HEAD':
+                        return
+                    try:
+                        shutil.copyfileobj(f, self.wfile, 1 << 20)
+                    except (BrokenPipeError, ConnectionResetError):
+                        self.close_connection = True
 
             def _error(self, status, message):
                 self._send(status, dumps({'error': message}))
@@ -485,6 +517,8 @@ class Server:
                     return self._error(504, str(exc))
                 except RuntimeError as exc:
                     return self._error(409, str(exc))
+                if isinstance(result, FileReply):
+                    return self._send_file(result)
                 if isinstance(result, tuple) and len(result) == 3 and isinstance(result[1], bytes):
                     status, data, rtype = result
                     return self._send(status, data, rtype)

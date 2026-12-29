@@ -170,6 +170,8 @@ class EngineLink:
         if self.remote:
             self.url = self.remote
             self.token = server_token(self.remote)       # paired once: the app and SPM Studio share it (0.9.2)
+            self.mode = 'remote'
+            self.make_travel()
             self.lend_usb()
             return self
         from .engine.runner import open_shared, start_embedded
@@ -193,6 +195,78 @@ class EngineLink:
         self.handle.engine.ui = self.dispatcher.run.emit
         self.handle.engine.notifiers.append(self._engine_notify)
         self.url, self.token = self.handle.url, self.handle.token()
+        return self
+
+    # ---- 0.31.7: the offline copy (a train, a plane, a hotspot that drops) ----------------------------------
+    OFFLINE_PORT = 47817                 # the local Mona of the offline copy keeps one address (its saved settings)
+
+    def offline_root(self) -> Path:
+        from .engine.runner import data_root
+        return Path(data_root()) / 'offline' / 'engine'
+
+    def make_travel(self):
+        from .engine.runner import data_root
+        from .travel.agent import Travel
+        root = self.offline_root()
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            from .documents import settings as dsettings
+            dsettings.configure(root)                # its LaTeX engine (and the one Mona may install) live there
+        except Exception:
+            pass
+        self.travel = Travel(self.remote, self.token, data_root())
+
+    def prepare_offline(self):
+        """The local Mona's settings: its documents folder is the offline copy, the LaTeX projects and decks opened
+        from elsewhere on the server are in its recent lists, and it never shows the first-start screens."""
+        from . import settings as hubsettings
+        from .documents import settings as dsettings
+        from .travel.agent import documents_mirror
+        from .engine.runner import data_root
+        root = self.offline_root()
+        mirror = documents_mirror(data_root())
+        mirror.mkdir(parents=True, exist_ok=True)
+        dsettings.configure(root)
+        conf = dsettings.load()
+        linked = self.travel.linked_roots() if getattr(self, 'travel', None) else []
+        changes = {'documents_root': str(mirror)}
+        for kind, key in (('latex', 'recent_latex'), ('slides', 'recent_slides')):
+            mine = [r['path'] for r in linked if r['kind'] == kind and Path(r['path']).is_dir()]
+            changes[key] = list(dict.fromkeys(mine + [p for p in conf.get(key) or [] if p not in mine]))[:24]
+        dsettings.save(changes)
+        hconf = hubsettings.load(root)
+        if not hconf.get('first_run_done') or hconf.get('mode') != 'local':
+            hubsettings.save(root, dict(hconf, first_run_done=True, mode='local'))
+
+    def use_local(self):
+        """Show the local Mona of the offline copy (the server cannot be reached)."""
+        if getattr(self, 'mode', '') == 'local':
+            return self
+        self.prepare_offline()
+        from .engine.runner import start
+        try:
+            self.handle = start(self.offline_root(), host='127.0.0.1', port=self.OFFLINE_PORT)
+        except OSError:
+            self.handle = start(self.offline_root(), host='127.0.0.1', port=0)
+        self.dispatcher = _UiDispatcher()
+        self.handle.engine.ui = self.dispatcher.run.emit
+        self.url, self.token = self.handle.url, self.handle.token()
+        self.mode = 'local'
+        return self
+
+    def use_remote(self):
+        """Back to the server (the local Mona of the offline copy stops: its work is synced)."""
+        if getattr(self, 'mode', '') != 'local':
+            return self
+        handle, self.handle = self.handle, None
+        self.url = self.remote
+        self.token = server_token(self.remote)
+        if getattr(self, 'travel', None):
+            self.travel.token = self.token or self.travel.token
+        self.mode = 'remote'
+        if handle is not None:
+            import threading
+            threading.Thread(target=handle.stop, daemon=True).start()
         return self
 
     def lend_usb(self):
@@ -223,6 +297,8 @@ class EngineLink:
                                                     if r.busy or r.state == 'queued']))
 
     def close(self):
+        if getattr(self, 'travel', None) is not None:
+            self.travel.stop()
         if self.usb is not None:
             self.usb.stop()
             self.usb = None
@@ -292,6 +368,44 @@ class Bridge(QObject):
     def setSaveFolder(self, folder: str):
         """0.24: the default folder (Settings › General): every Save dialog of this window opens there first."""
         _DEFAULT_SAVE_FOLDER[0] = str(folder or '').strip()
+
+    travelChanged = Signal(str)          # 0.31.7: the offline copy's state (JSON) for the indicator
+
+    @Slot(result=str)
+    def travelState(self) -> str:
+        return json.dumps(self.view.travel_info())
+
+    @Slot()
+    def touch(self):
+        import time as _time
+        self.view.last_activity = _time.time()
+
+    @Slot(str, str, result=bool)
+    def travelAction(self, action: str, arg: str) -> bool:
+        travel = getattr(self.view.link, 'travel', None)
+        if travel is None:
+            return False
+        if action == 'sync':
+            travel.wake()
+        elif action == 'server':
+            if travel.snapshot().get('online'):
+                travel.wake()
+                self.view.back_wanted = True
+                import time as _time
+                self.view.last_activity = 0
+                self.view._maybe_back()
+        elif action == 'local':
+            self.view.switch_engine(local=True)
+        elif action == 'areas':
+            try:
+                travel.set_areas(list(json.loads(arg or '[]')))
+            except ValueError:
+                return False
+        elif action == 'folder':
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(travel.home)))
+        else:
+            return False
+        return True
 
     def __init__(self, view: 'HubWebView'):
         super().__init__(view)
@@ -830,6 +944,87 @@ class HubWebView(QWidget):
         self.page.setWebChannel(self.channel)
         layout.addWidget(self.view)
         self.load()
+        self._setup_travel()
+
+    # ---- 0.31.7: the offline copy: switch to the local Mona when the server is gone, back when it returns
+    travelState = Signal(str)
+    OFFLINE_AFTER = 20.0                 # seconds without the server before the window changes to the offline copy
+    IDLE_BEFORE_BACK = 12.0              # seconds without typing before it goes back to the server
+
+    def _setup_travel(self):
+        import time as _time
+        self.last_activity = _time.time()
+        self.back_wanted = False
+        travel = getattr(self.link, 'travel', None)
+        if travel is None:
+            return
+        self.travelState.connect(self._travel_changed, Qt.ConnectionType.QueuedConnection)
+        travel.on_change = lambda st: self.travelState.emit(json.dumps(st))
+        travel.start()
+        self._travel_timer = QTimer(self)
+        self._travel_timer.timeout.connect(self._travel_tick)
+        self._travel_timer.start(2000)
+
+    def travel_info(self) -> dict:
+        travel = getattr(self.link, 'travel', None)
+        if travel is None:
+            return {}
+        info = travel.snapshot()
+        info['mode'] = getattr(self.link, 'mode', 'remote')
+        info['back_wanted'] = self.back_wanted
+        return info
+
+    def _travel_changed(self, _text: str):
+        info = self.travel_info()
+        self.bridge.travelChanged.emit(json.dumps(info))
+        if info.get('mode') == 'local' and self.back_wanted and info.get('phase') == 'synced':
+            self._maybe_back()
+
+    def _travel_tick(self):
+        import time as _time
+        travel = getattr(self.link, 'travel', None)
+        if travel is None:
+            return
+        st = travel.snapshot()
+        mode = getattr(self.link, 'mode', 'remote')
+        if mode == 'remote' and st.get('online') is False and travel.offline_since and \
+                _time.time() - travel.offline_since >= self.OFFLINE_AFTER:
+            self.switch_engine(local=True)
+        elif mode == 'local' and st.get('online') and not self.back_wanted:
+            self.back_wanted = True              # first a sync of what was done offline, then back
+            travel.wake()
+            self._travel_changed('')
+        elif mode == 'local' and self.back_wanted and st.get('phase') == 'synced':
+            self._maybe_back()
+
+    def _maybe_back(self):
+        import time as _time
+        if _time.time() - self.last_activity < self.IDLE_BEFORE_BACK:
+            return                               # still typing: later (the ring says the server is back)
+        travel = self.link.travel
+        st = travel.snapshot()
+        if st.get('pending'):
+            travel.wake()
+            return
+        if _time.time() - (st.get('last_sync') or 0) > 30:
+            travel.wake()                        # a fresh sync first: what was saved meanwhile goes too
+            return
+        self.switch_engine(local=False)
+
+    def switch_engine(self, local: bool):
+        fragment = self.view.url().fragment()
+        try:
+            if local:
+                self.link.use_local()
+            else:
+                self.link.use_remote()
+                self.back_wanted = False
+        except Exception as exc:                  # the local Mona could not start: stay on this page
+            self.bridge.travelChanged.emit(json.dumps(dict(self.travel_info(), message=f'Offline copy: {exc}')))
+            return
+        self.page_ready = False
+        self.view.setUrl(QUrl(self.link.url + '/' + (('#' + fragment) if fragment else '')))
+        self._travel_changed('')
 
     def _download(self, item):
         """A download a page asked for: the Save dialog, then the page is told where the file went."""
@@ -1203,6 +1398,8 @@ def run_app(app, connect: str | None = None) -> int:
     remote = connect or hubsettings.load(current_host().data_dir()).get('remote_url', '') or ''
     try:
         link = EngineLink(remote).open()
+        if link.remote and getattr(link, 'travel', None) is not None and not link.travel.probe():
+            link.use_local()                     # 0.31.7: no server (a train …): the offline copy opens
     except RuntimeError as exc:
         QMessageBox.warning(None, 'Agent Hub', str(exc))
         return 1

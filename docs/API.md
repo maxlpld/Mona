@@ -241,6 +241,11 @@ Projects are folders in `<documents>/LaTeX/` and `<documents>/Presentations/` (`
 | POST | `/api/v1/docs/latex/figure-text` | the text with a figure inserted at the cursor |
 | POST | `/api/v1/docs/latex/packages` | the text with packages added to the preamble, and those not installed |
 | POST | `/api/v1/docs/latex/table` | a table snippet |
+| GET | `/api/v1/sync/roots` | 0.31.7: the folders of the desktop app's offline copy: `{roots: [{id, name, path, kind}], areas}` — the documents folder and the LaTeX projects / presentations opened from elsewhere |
+| GET | `/api/v1/sync/manifest` | `?root=` → `{root, files: {path: [size, mtime, sha1]}}` (build files and raw videos left out) |
+| GET | `/api/v1/sync/file` | `?root=&path=` → the file, streamed |
+| PUT | `/api/v1/sync/file` | `?root=&path=&mtime=`, body: the content (up to 5 GB, written to disk as it arrives; the version it replaces goes to `.Trash-sync`) → `{path, size, mtime, sha1}`; raw videos refused (403) |
+| DELETE | `/api/v1/sync/file` | `?root=&path=` → the file moves to `.Trash-sync/<date>/` of the documents folder (kept 30 days) |
 | GET | `/api/v1/docs/latex/synctex/forward` | 0.31.6: `?path=&file=&line=` → `{boxes: [{page, x, y, w, h}]}` — where a line of a .tex is in the PDF (points from the page's top left) |
 | GET | `/api/v1/docs/latex/synctex/inverse` | `?path=&page=&x=&y=` → `{file, line}` — the line of the project that made that point of the PDF (`file` '' when none) |
 | POST | `/api/v1/docs/latex/check` | `{text, language?}` → `{matches: [{offset, length, message, short, rule, kind, replacements}], language}` — spelling (`kind` spelling), grammar and style mistakes of a piece of LaTeX, offsets in that piece; `{off: true}` when turned off, `{retry: s}` when the server asks to wait |

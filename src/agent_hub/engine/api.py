@@ -222,7 +222,10 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         self.docs_routes(r)                     # 0.18: LaTeX and presentations
         self.agents_routes(r)                   # 0.24: the specialist agents
         self.pdf_routes(r)                      # 0.24: the PDF page
-        self.cad_routes(r)                      # 0.25: the CAD page
+        self.cad_routes(r)
+        from .sync_api import SyncRoutes             # 0.31.7: the desktop app's offline copy
+        self.sync_routes = SyncRoutes(self)
+        self.sync_routes.register(r)                      # 0.25: the CAD page
         self.desk_routes(r)                     # 0.26: the desk beside a chat, the Workshop
         self.learn_routes(r)                    # 0.28: Purrsuit
         self.telescope_routes(r)                # 0.31: Astrophoto › Telescope (before the pictures: /astro/{id})
