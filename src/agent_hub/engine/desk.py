@@ -18,7 +18,7 @@ from pathlib import Path
 from ..documents import cad, versions
 from .terminals import Terminals, readable
 
-KINDS = ('model', 'app', 'terminal', 'board', 'printers', 'astro', 'telescope')          # 0.29: astro, a sky picture; 0.31: telescope
+KINDS = ('model', 'app', 'terminal', 'board', 'printers', 'astro', 'telescope', 'image')          # 0.29: astro, a sky picture; 0.31: telescope; 0.32: image, the picture editor
 APP_CSP = ("sandbox allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads; default-src http: https: data: blob: 'unsafe-inline' "
            "'unsafe-eval'; frame-ancestors 'self'")
 BOARD_LIMIT = 40_000_000
@@ -171,6 +171,13 @@ class Desk:
                '- **Astrophotos** (sky pictures: stacked TIFF or FITS from a telescope): `astro_list`, `astro_look` (the picture now, its settings and its numbers), `astro_edit` (change the '
                'settings: background gradient, colour calibration, stretch, star removal and putting the stars back, noise, stars, sharpening, colour, curves, framing), `astro_import` (a picture file), `astro_stack` (a video of a planet, the Moon or the Sun, tracked or not, or a folder of them → one sharp picture). The picture itself is never changed and the user can '
                'undo each edit. When asked to treat a picture, look first, change a few settings, look at the result and correct it; say in a sentence what you did.',
+               '- **Pictures** (the picture editor: a figure of a LaTeX document, a picture of a slide or a poster, a photo the user drew on): `image_look` (the picture, '
+               'its layers and — when the user sketched what they want — their sketch over a pale copy), `image_edit` (steps: draw clean SVG shapes and text, heal a region so '
+               'something disappears, adjust, filter, crop, rotate, resize, fill, place or replace with a picture you made in Python, hide the sketches), `image_open` '
+               '(a picture file → beside the chat), `images_list`. Each edit is written back into the file at once (the LaTeX PDF, the slide or the poster updates) and the '
+               'user can undo it. When the user sketched over a picture and asks you to do it properly: look, do it with clean shapes, text or real pixels on the other '
+               'layers, hide the sketches, look again and correct. For what needs real pixel work (a background removed, a photo retouched), write a short Python script '
+               'with Pillow or numpy on the file, then `replace` or `place` its result.',
                '- **Telescope** (a motorised mount and the camera or phone that looks through it): `telescope_look` (its state and what the camera sees now), `telescope_targets` (what can be seen tonight), '
                '`telescope_point` (go to an object, move a little, centre, follow, stop), `telescope_camera` (exposure, gain, zoom, record), `telescope_mosaic`, `telescope_stack` (captures added up in a project). '
                'Look before you change something and after it. Moving to an object and starting a mosaic show the user a card: call the tool directly, the card is the question. Never suggest looking at the Sun '
@@ -447,7 +454,8 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         shutil.move(str(f), str(bin_ / (time.strftime('%Y%m%d-%H%M%S ') + f.name)))
 
     # ================================================================ Mona's tools
-    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look', 'telescope_look', 'telescope_targets'}
+    READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look', 'telescope_look', 'telescope_targets',
+             'image_look', 'images_list'}
 
     def tool(self, chat_id: str, name: str, a: dict) -> list[dict]:
         chat = self.engine.call(lambda: self.engine.store.get_chat(chat_id)) if chat_id else None
@@ -473,7 +481,8 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         if front or tabs:
             return (front or tabs[-1])['ref']
         raise DeskError({'model': 'no 3D model is open beside this chat', 'app': 'no app is open beside this chat', 'terminal': 'no terminal is open beside this chat (the user opens one with + › Terminal)',
-                         'board': 'no board is open beside this chat', 'printers': '', 'astro': '', 'telescope': ''}[kind])
+                         'board': 'no board is open beside this chat', 'printers': '', 'astro': '', 'telescope': '',
+                         'image': 'no picture is open in the picture editor beside this chat (image_open opens one)'}[kind])
 
     def _roots(self, chat: dict) -> list[Path]:
         def get():
@@ -675,6 +684,71 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
         self._show(chat, 'astro', done['pictures'][-1], done['pictures'][-1])
         v = P.get(p['id'])['versions'][-1]
         return self._astro_seen(done['pictures'][-1], f"Version {v['n']} of “{p['title']}”: {len(v['runs'])} runs, {v['stacked']} frames. {v['warning']}")
+
+    # ---- the picture editor (0.32)
+    def _images(self):
+        from .images_api import images
+        return images(self.engine)
+
+    def _image_pick(self, chat, wanted: str) -> str:
+        lib = self._images()
+        if wanted:
+            for p in lib.list():
+                if wanted in (p['id'], p['title'], p['file']):
+                    return p['id']
+            raise DeskError(f'there is no picture “{wanted}” (images_list gives their names)')
+        try:
+            return self._tab(chat, 'image')
+        except DeskError:
+            items = lib.list()
+            if not items:
+                raise
+            return items[0]['id']
+
+    def _image_seen(self, pid: str, note: str = '') -> list[dict]:
+        words, pics = self._images().look(pid)
+        out = ([text(note)] if note else []) + [text(words)]
+        return out + [picture(data, mime) for data, mime in pics]
+
+    def do_images_list(self, chat, a):
+        return [text([{k: p.get(k) for k in ('id', 'title', 'file', 'width', 'height', 'source')} for p in self._images().list()[:60]] or 'no picture yet')]
+
+    def do_image_look(self, chat, a):
+        pid = self._image_pick(chat, str(a.get('image') or ''))
+        if a.get('region'):
+            words, pics = self._images().look(pid, region=[float(v) for v in a['region']][:4])
+            return [text(f'1:1 view of {a["region"]} (pixels)')] + [picture(pics[0][0], pics[0][1])]
+        return self._image_seen(pid)
+
+    def do_image_open(self, chat, a):
+        from .images_api import open_source
+        p = Path(str(a.get('file') or '')).expanduser()
+        if not p.is_absolute():
+            raise DeskError('give the full path of the picture')
+        doc = open_source(self.engine, {'kind': 'path', 'path': str(p)}, str(a.get('title') or ''), roots=self._roots(chat))
+        self._show(chat, 'image', doc['id'], doc['title'])
+        return self._image_seen(doc['id'], 'Opened beside the chat; every edit is written back into this file.')
+
+    def do_image_edit(self, chat, a):
+        lib = self._images()
+        pid = self._image_pick(chat, str(a.get('image') or ''))
+        self._show(chat, 'image', pid, lib.get(pid)['title'])
+        if a.get('undo'):
+            lib.undo(pid)
+            note = 'Undone.'
+        else:
+            from ..imaging.library import ImageError
+            try:
+                r = lib.edit(pid, a.get('steps') or [], by='mona', roots=self._roots(chat) + [Path(self.engine.root) / 'files'])
+            except ImageError as exc:
+                raise DeskError(str(exc)) from exc
+            drawn = lib.wait_drawn(pid, r['rev'], 10)
+            note = 'Changed (the user can undo it). ' + '; '.join(r['notes'])
+            if r['written']:
+                note += ' Written into the file.'
+            elif not drawn:
+                note += ' The file is written as soon as the picture is open on a device.'
+        return self._image_seen(pid, note.strip())
 
     # ---- astrophotos (0.29)
     def _astro(self):

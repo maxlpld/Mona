@@ -12,6 +12,7 @@ import { ChatView } from './chat.js';
 import { openPdf } from './pdfreader.js';
 import { download } from './preview.js';
 import { linkedApps, askApp } from './linked.js';
+import { openImageEditor, EDITABLE as EDITABLE_PICTURE, graphicsAt, graphicsPaths, resolveGraphic } from './imageedit.js';
 
 const LAST = 'mona-latex-project';
 const PDF_MIN = 560;                          // 0.31.4: the PDF's small size (it was always this wide)
@@ -333,15 +334,19 @@ export class LatexView {
       this.checker = new GrammarChecker(this);                     // 0.31.6: spelling and grammar
       this.editor.el.addEventListener('contextmenu', (e) => this.editorMenu(e));
       // 0.31.6 (asked for): double-click a word of the .tex: the PDF shows where it is
-      this.editor.ta.addEventListener('dblclick', () => setTimeout(() => this.syncToPdf(true), 0));
+      this.editor.ta.addEventListener('dblclick', () => setTimeout(() => { if (!this.pictureUnderCursor(true)) this.syncToPdf(true); }, 0));
     }
     // 0.31.6: double-click the PDF: the .tex opens at that line
     this.pdfView.addEventListener('dblclick', (e) => {
       const slot = e.target.closest && e.target.closest('.pdf-page');
       if (!slot || !this.scale) return;
       const r = slot.getBoundingClientRect();
+      clearTimeout(this.pdfClickTimer);
       this.syncToSource(Number(slot.dataset.page), (e.clientX - r.left) / this.scale, (e.clientY - r.top) / this.scale);
     });
+    // 0.32: a click on a picture of the PDF opens it in the picture editor
+    this.pdfView.addEventListener('click', (e) => this.clickPdf(e));
+    this.pdfView.addEventListener('mousemove', (e) => { if (!this.hoverPending) { this.hoverPending = true; requestAnimationFrame(() => { this.hoverPending = false; this.hoverPdf(e); }); } });
     this.fillRibbon();
     this.renderPdfBar();
     this.renderLogs();
@@ -681,7 +686,7 @@ export class LatexView {
     const fileRow = (f, depth) => {
       const isMain = f.path === info.main;
       return h('button', { type: 'button', class: 'doc-file' + (f.path === this.active ? ' active' : ''), title: f.path,
-        style: { paddingLeft: depth * 14 + 22 + 'px' }, onclick: () => this.openFile(f.path),
+        style: { paddingLeft: depth * 14 + 22 + 'px' }, onclick: () => (EDITABLE_PICTURE.test(f.path) ? this.editPicture(f.path) : this.openFile(f.path)),
         oncontextmenu: (e) => { e.preventDefault(); this.fileMenu(e, f.path, false); } },
       icon(/\.tex$/.test(f.path) ? 'tex' : IMAGE.test(f.path) ? 'image' : /\.pdf$/i.test(f.path) ? 'file-pdf' : 'file'),
       h('span', { class: 'grow' }, baseName(f.path)), isMain ? h('span', { class: 'muted small-text' }, 'main') : null,
@@ -719,6 +724,8 @@ export class LatexView {
       !folder && /\.tex$/.test(path) ? { label: 'Set as main document', onclick: async () => { this.info = await api.patch(`${B}/project`, { path: this.path, main: path }); this.renderTop(); this.renderTree(); this.compile(); } } : null,
       !folder && IMAGE.test(path) || /\.pdf$/i.test(path) && !folder ? { label: 'Insert as figure', icon: 'image', onclick: () => this.insertFigureText(path) } : null,
       !folder && IMAGE.test(path) ? { label: 'Add to a presentation…', icon: 'slides', onclick: () => this.toPresentation(path) } : null,
+      !folder && (EDITABLE_PICTURE.test(path) || /\.pdf$/i.test(path)) ? { label: 'Edit the picture…', icon: 'brush', onclick: () => this.editPicture(path) } : null,
+      !folder && EDITABLE_PICTURE.test(path) ? { label: 'Show it (no editing)', icon: 'eye', onclick: () => this.openFile(path) } : null,
       '-',
       { label: 'Rename…', icon: 'rename', onclick: () => this.rename(path) },
       !folder ? { label: 'Download', icon: 'download', onclick: () => download({ key: 'l:' + path + Date.now(), url: `${B}/raw${qs({ path: this.path, file: path })}`, name: baseName(path) }) } : null,
@@ -816,7 +823,8 @@ export class LatexView {
       put(this.editorHost, box);
       if (IMAGE.test(t.file)) {
         api.request('GET', url, undefined, { raw: true }).then((r) => r.blob()).then((b) => {
-          box.append(h('img', { src: URL.createObjectURL(b), alt: t.file }), h('div', { class: 'row' },
+          box.append(h('img', { src: URL.createObjectURL(b), alt: t.file, ondblclick: () => this.editPicture(t.file) }), h('div', { class: 'row' },
+            EDITABLE_PICTURE.test(t.file) ? button('Edit the picture', { icon: 'brush', kind: 'primary', onclick: () => this.editPicture(t.file) }) : null,
             button('Insert as figure', { icon: 'image', onclick: () => this.insertFigureText(t.file) })));
         }).catch((e) => box.append(h('p', {}, e.message)));
       } else box.append(h('p', { class: 'muted' }, t.file), button('Download', { icon: 'download', onclick: () => download({ key: 'b' + Date.now(), url, name: baseName(t.file) }) }));
@@ -873,7 +881,9 @@ export class LatexView {
 
   cursorMoved(cur) {
     const words = this.words[this.active];
+    const pic = this.pictureOnLine();
     put(this.statusEl, h('span', {}, `${baseName(this.active)} · line ${cur.line}, column ${cur.col}` + (words !== undefined ? ` · ${words} words` : '')),
+      pic ? button('Edit ' + baseName(pic), { icon: 'brush', kind: 'ghost tiny status-pic', title: 'Open this figure in the picture editor (or double-click its name)', onclick: () => this.editPicture(pic) }) : null,
       h('span', { class: 'grow' }), this.compileState ? h('span', {}, this.compileState) : null);
     clearTimeout(this.reportTimer);
     this.reportTimer = setTimeout(() => this.reportOpen(), 1200);
@@ -900,11 +910,125 @@ export class LatexView {
     const sel = this.editor.cursor().selection;
     e.preventDefault();
     const anchor = { getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 1, 1), focus: () => this.editor.focus() };
+    const pic = this.pictureOnLine();
     menu(anchor, [
+      pic ? { label: 'Edit the picture ' + baseName(pic), icon: 'brush', onclick: () => this.editPicture(pic) } : null,
       { label: sel ? 'Ask Mona about this' : 'Ask Mona about this line', icon: 'ai', onclick: () => this.askAbout(sel || this.currentLineText()) },
       { label: 'Toggle comment', hint: 'Ctrl+/', icon: 'comment', onclick: () => this.editor.toggleComment() },
       { label: 'Find and replace', hint: 'Ctrl+H', icon: 'search', onclick: () => this.editor.openFind(true) },
     ]);
+  }
+
+  // ------------------------------------------------------------------ 0.32: the picture editor
+  projectFiles() { return ((this.info && this.info.files) || []).map((f) => f.path); }
+
+  // the figure named by an \includegraphics on the cursor's line (or near it)
+  pictureOnLine() {
+    const t = this.tab(this.active);
+    if (!t || t.binary || !/\.tex$/i.test(t.file) || !this.editor) return '';
+    const line = this.currentLineText();
+    const m = /\\include(?:graphics|svg)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/.exec(line);
+    if (!m) return '';
+    const dir = t.file.includes('/') ? t.file.slice(0, t.file.lastIndexOf('/') + 1) : '';
+    const main = (this.info && this.tab(this.info.main) && this.tab(this.info.main).text) || t.text;
+    return resolveGraphic(m[1].trim(), this.projectFiles(), [...graphicsPaths(main), ...graphicsPaths(t.text), dir].filter((x, i, a) => a.indexOf(x) === i));
+  }
+
+  // a double-click on the name of a figure opens it
+  pictureUnderCursor(open) {
+    const ta = this.editor.ta, v = ta.value, at = ta.selectionStart;
+    const start = v.lastIndexOf('\n', at - 1) + 1, end = (v.indexOf('\n', at) + 1 || v.length + 1) - 1;
+    const line = v.slice(start, end), col = at - start;
+    const m = /\\include(?:graphics|svg)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/.exec(line);
+    if (!m || col < m.index || col > m.index + m[0].length) return false;
+    const pic = this.pictureOnLine();
+    if (pic && open) this.editPicture(pic);
+    return !!pic;
+  }
+
+  async editPicture(file) {
+    if (/\.pdf$/i.test(file) && !await confirmDialog('Edit this PDF figure as a picture?', `${baseName(file)} is a PDF: in the picture editor it becomes pixels (at a good resolution), and its shapes cannot be edited as shapes. The original is kept, to go back to.`, 'Edit it', 'primary')) return;
+    const recompile = () => { if (this.autoOn()) this.scheduleCompile(400); };
+    await openImageEditor({ source: { kind: 'latex', path: this.path, file }, title: baseName(file), onSaved: recompile });
+    const t = this.tab(file);
+    if (t && t.binary && this.active === file) this.renderEditor();
+    this.refreshInfo();
+  }
+
+  // the pictures drawn on a page of the PDF, in its coordinates (scale 1): images and included PDF figures
+  async pageImages(n) {
+    this.imageBoxes ||= new Map();
+    const key = (this.pdfStamp || 0) + ':' + n;
+    if (this.imageBoxes.has(key)) return this.imageBoxes.get(key);
+    const task = (async () => {
+      const { pdfjs } = await import('./pdfreader.js');
+      const L = await pdfjs(), OPS = L.OPS, page = await this.pdfDoc.getPage(n), vp = page.getViewport({ scale: 1 });
+      const list = await page.getOperatorList();
+      const mul = (m, k) => [m[0] * k[0] + m[2] * k[1], m[1] * k[0] + m[3] * k[1], m[0] * k[2] + m[2] * k[3], m[1] * k[2] + m[3] * k[3], m[0] * k[4] + m[2] * k[5] + m[4], m[1] * k[4] + m[3] * k[5] + m[5]];
+      let ctm = [1, 0, 0, 1, 0, 0];
+      const stack = [], out = [];
+      const add = (m, bb) => {
+        const [x0, y0, x1, y1] = bb || [0, 0, 1, 1];
+        const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => vp.convertToViewportPoint(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+        const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+        const b = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        if (b.w > 18 && b.h > 18 && b.w < vp.width * 1.01 && b.h < vp.height * 1.01) out.push(b);
+      };
+      for (let i = 0; i < list.fnArray.length; i += 1) {
+        const fn = list.fnArray[i], args = list.argsArray[i];
+        if (fn === OPS.save) stack.push(ctm);
+        else if (fn === OPS.restore) ctm = stack.pop() || ctm;
+        else if (fn === OPS.transform) ctm = mul(ctm, args);
+        else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm); if (args[0]) ctm = mul(ctm, args[0]); if (args[1]) add(ctm, args[1]); }
+        else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+        else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject || fn === OPS.paintImageXObjectRepeat) add(ctm);
+      }
+      // the innermost first: a picture inside a figure's frame wins
+      return out.sort((a, b) => a.w * a.h - b.w * b.h);
+    })().catch(() => []);
+    this.imageBoxes.set(key, task);
+    return task;
+  }
+
+  // a click on a picture of the PDF: the \includegraphics that made it, then its file in the editor
+  async pictureAtPdf(page, x, y) {
+    const boxes = await this.pageImages(page);
+    const b = boxes.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
+    if (!b) return null;
+    let r;
+    try { r = await api.get(`${B}/synctex/inverse${qs({ path: this.path, page, x: (b.x + b.w / 2).toFixed(2), y: (b.y + b.h / 2).toFixed(2) })}`); } catch { return null; }
+    if (!r.file) return null;
+    let text = (this.tab(r.file) || {}).text;
+    if (text === undefined) { try { text = (await api.get(`${B}/file${qs({ path: this.path, file: r.file })}`)).content || ''; } catch { return null; } }
+    const dir = r.file.includes('/') ? r.file.slice(0, r.file.lastIndexOf('/') + 1) : '';
+    const main = (this.info && this.tab(this.info.main) && this.tab(this.info.main).text) || '';
+    const file = graphicsAt(text, r.line, this.projectFiles(), [...graphicsPaths(main), ...graphicsPaths(text), dir]);
+    return file ? { file, box: b } : null;
+  }
+
+  async hoverPdf(e) {
+    const slot = e.target.closest && e.target.closest('.pdf-page');
+    if (!slot || !this.scale || !this.pdfDoc) return;
+    const r = slot.getBoundingClientRect(), x = (e.clientX - r.left) / this.scale, y = (e.clientY - r.top) / this.scale;
+    const boxes = await this.pageImages(Number(slot.dataset.page));
+    const b = boxes.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h);
+    slot.classList.toggle('over-picture', !!b);
+    let mark = slot.querySelector('.pdf-picture-mark');
+    if (!b) { if (mark) mark.remove(); return; }
+    if (!mark) { mark = h('div', { class: 'pdf-picture-mark' }, h('span', {}, icon('brush'), 'Edit the picture')); slot.append(mark); }
+    const sc = this.scale;
+    Object.assign(mark.style, { left: b.x * sc + 'px', top: b.y * sc + 'px', width: b.w * sc + 'px', height: b.h * sc + 'px' });
+  }
+
+  async clickPdf(e) {
+    const slot = e.target.closest && e.target.closest('.pdf-page');
+    if (!slot || !this.scale || !this.pdfDoc || e.detail > 1) return;
+    const r = slot.getBoundingClientRect(), page = Number(slot.dataset.page), x = (e.clientX - r.left) / this.scale, y = (e.clientY - r.top) / this.scale;
+    clearTimeout(this.pdfClickTimer);
+    this.pdfClickTimer = setTimeout(async () => {               // a double-click is SyncTeX, not this
+      const hit = await this.pictureAtPdf(page, x, y);
+      if (hit) this.editPicture(hit.file);
+    }, 280);
   }
 
   currentLineText() { const v = this.editor.value; const s = this.editor.ta.selectionStart; return v.slice(v.lastIndexOf('\n', s - 1) + 1, (v.indexOf('\n', s) + 1 || v.length + 1) - 1); }
@@ -1196,6 +1320,7 @@ export class LatexView {
       this.pdfBytes = new Uint8Array(await resp.arrayBuffer());
       if (this.pdfDoc) { try { this.pdfDoc.destroy(); } catch {} }
       this.pdfDoc = await openPdf(this.pdfBytes.slice());
+      this.pdfStamp = (this.pdfStamp || 0) + 1;
       this.renderPdf();
     } catch (e) { put(this.pdfView, h('p', { class: 'muted pad' }, e.message)); }
   }
@@ -1437,6 +1562,12 @@ export class LatexView {
     }
     if (e.by === 'compile') return;
     if (e.open) { this.openFile(e.open); return; }
+    if (e.by === 'image') {                               // 0.32: a picture changed in the picture editor (here, Mona, another device)
+      const t = this.tab(e.file);
+      if (t && t.binary && this.active === e.file) this.renderEditor();
+      if (this.autoOn()) this.scheduleCompile(500);
+      return;
+    }
     clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(() => this.reloadFromDisk(e.by !== 'you'), 300);
   }

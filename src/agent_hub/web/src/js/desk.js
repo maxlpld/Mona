@@ -10,12 +10,13 @@ import { PrintersPane } from './printers.js';
 import { AstroPane, importPictures } from './astro.js';
 import { TelescopePane } from './telescope.js';
 import { pickFiles } from './latex.js';
+import { ImagePane } from './imageedit.js';
 
 export const CLIENT = Math.random().toString(36).slice(2, 12);
 export const MODEL_FILES = /\.(stl|step|stp|3mf|obj|scad)$/i;
 const SIZES = 'mona-desk-sizes';
-const PANES = { model: ModelPane, app: AppPane, board: BoardPane, terminal: TerminalPane, printers: PrintersPane, astro: AstroPane, telescope: TelescopePane };   // 0.29: astro
-const ICONS = { model: 'cube', app: 'app-window', board: 'board', terminal: 'prompt', printers: 'printer3d', astro: 'saturn', telescope: 'telescope' };
+const PANES = { model: ModelPane, app: AppPane, board: BoardPane, terminal: TerminalPane, printers: PrintersPane, astro: AstroPane, telescope: TelescopePane, image: ImagePane };   // 0.29: astro · 0.32: image
+const ICONS = { model: 'cube', app: 'app-window', board: 'board', terminal: 'prompt', printers: 'printer3d', astro: 'saturn', telescope: 'telescope', image: 'image' };
 const load = () => { try { return JSON.parse(localStorage.getItem(SIZES) || '{}') || {}; } catch { return {}; } };
 const store = (v) => { try { localStorage.setItem(SIZES, JSON.stringify(v)); } catch {} };
 const narrow = () => window.matchMedia('(max-width: 900px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px)').matches;
@@ -206,8 +207,24 @@ export class Desk {
       { label: '3D printers', icon: 'printer3d', onclick: () => this.open('printers', '', '3D printers') },
       { label: 'Sky picture…', icon: 'saturn', onclick: () => this.pickPicture() },
       { label: 'Telescope', icon: 'telescope', onclick: () => this.open('telescope', '', 'Telescope') },
+      { label: 'Picture to edit…', icon: 'brush', onclick: () => this.pickImage() },
+      { label: 'New drawing', icon: 'marker', onclick: () => this.newImage() },
       this.data.tabs.some((t) => t.kind === 'terminal') && this.sizes.terminal === 'side' && !narrow() ? { label: 'Move the terminals below the chat', icon: 'dock', onclick: () => this.moveTerminals('below') } : null,
     ]);
+  }
+
+  // 0.32: a picture in the picture editor beside the chat (Mona edits it with you)
+  async pickImage() {
+    const [f] = await pickFiles('image/*,.svg,.tif,.tiff');
+    if (!f) return;
+    try {
+      const doc = await api.request('POST', `/api/v1/images/upload?name=${encodeURIComponent(f.name)}`, f);
+      this.open('image', doc.id, doc.title || f.name);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async newImage() {
+    try { const doc = await api.post('/api/v1/images/new', { width: 1600, height: 1000, title: 'Drawing' }); this.open('image', doc.id, 'Drawing'); } catch (e) { toast(e.message, 'error'); }
   }
 
   async terminal() {

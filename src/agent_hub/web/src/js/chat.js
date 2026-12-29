@@ -11,6 +11,7 @@ import { fileCard, upload, openFile, openUrl, looksLikePath, kindOf } from './fi
 import { producedFiles, renderPreview, download, kindIcon, chatSource } from './preview.js';
 import { Desk, MODEL_FILES } from './desk.js';
 import { LiveSteps, stepsOf } from './steps.js';
+import { drawOnPicture, newPicture } from './imageedit.js';
 import { renderLearn, hasBlocks, streamingText } from './learnblocks.js';
 
 export class ChatView {
@@ -358,6 +359,7 @@ export class ChatView {
       h('button', { type: 'button', class: 'preview-tab-close', 'aria-label': 'Close ' + t.f.name, title: 'Close', onclick: () => this.closeTab(t.key) }, icon('close'))));
     put(this.previewEl,
       h('div', { class: 'preview-bar' }, h('div', { class: 'preview-tabs', role: 'tablist', 'aria-label': 'Open files' }, tabEls),
+        /\.(png|jpe?g|webp|gif|bmp)$/i.test(cur.f.name || '') ? button('Draw on it (and attach it)', { icon: 'marker', iconOnly: true, kind: 'ghost', onclick: () => this.drawOnFile(cur.f, cur.src) }) : null,
         button('Download ' + cur.f.name, { icon: 'download', iconOnly: true, kind: 'ghost', onclick: () => download(cur.src) }),
         button('Close the preview', { icon: 'close', iconOnly: true, kind: 'ghost', onclick: () => this.closePreview() })),
       body);
@@ -883,6 +885,8 @@ export class ChatView {
     const on = !!(this.state.settings || {}).full_access;
     menu(anchor, [
       { label: 'Attach files', icon: 'attach', hint: 'or drop, or paste', onclick: () => this.pickFiles() },
+      { label: 'Draw on a picture…', icon: 'marker', hint: 'show what you mean', onclick: () => this.drawOnNew() },
+      { label: 'New drawing', icon: 'brush', onclick: () => newPicture((f, text) => this.drawn(f, text)) },
       bridge() ? { label: 'Attach the active scan', icon: 'scan', onclick: () => this.attachScan() } : null,
       '-',
       { label: this.isBrainstorm() ? 'Brainstorming: on' : 'Brainstorming', icon: 'brainstorm', onclick: () => this.toggleBrainstorm() },
@@ -1152,7 +1156,7 @@ export class ChatView {
     const models = this.desk ? list.filter((f) => MODEL_FILES.test(f.name)) : [];
     if (models.length) this.desk.importModels(models);
     for (const file of list.filter((f) => !models.includes(f))) {
-      const entry = { name: file.name, size: file.size, kind: kindOf(file.name), status: 'uploading', progress: 0 };
+      const entry = { name: file.name, size: file.size, kind: kindOf(file.name), status: 'uploading', progress: 0, file };
       this.attachments.push(entry);
       entry.promise = upload(file, (fr) => { entry.progress = fr; this.renderAttachments(); })
         .then((meta) => { Object.assign(entry, meta, { status: meta.error ? 'warn' : 'ready' }); })
@@ -1203,6 +1207,38 @@ export class ChatView {
     else toast(path);
   }
 
+  // 0.32: draw on a picture (like on a whiteboard) to show Mona what you mean; the drawn copy is attached
+  async drawOnNew() {
+    const { pickFiles } = await import('./latex.js');
+    const [f] = await pickFiles('image/*');
+    if (f) drawOnPicture(f, f.name, (file, text) => this.drawn(file, text));
+  }
+
+  async drawOnAttachment(a) {
+    let file = a.file;
+    if (!file && a.id) {
+      try { file = new File([await (await api.request('GET', `/api/v1/files/${a.id}/content`, undefined, { raw: true })).blob()], a.name); } catch (e) { toast(e.message, 'error'); return; }
+    }
+    if (!file) return;
+    drawOnPicture(file, a.name, (drawn, text) => {
+      const i = this.attachments.indexOf(a);
+      if (i >= 0) this.attachments.splice(i, 1);
+      this.drawn(drawn, text);
+    });
+  }
+
+  async drawOnFile(f, src) {
+    try {
+      const blob = src && src.url ? await (await api.request('GET', src.url, undefined, { raw: true })).blob() : await (await api.request('GET', `/api/v1/files/${f.id}/content`, undefined, { raw: true })).blob();
+      drawOnPicture(new File([blob], f.name), f.name, (drawn, text) => this.drawn(drawn, text));
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  drawn(file, text) {
+    this.addFiles([file]);
+    if (text) this.prefill(text, true); else if (this.input) this.input.focus();
+  }
+
   async attachScan() {
     const text = await call('scanContext');
     if (text) { this.attachments.push({ name: 'active scan (metadata)', text }); this.renderAttachments(); }
@@ -1214,6 +1250,7 @@ export class ChatView {
       status: a.status || 'ready', progress: a.progress, error: a.error,
       meta: a.status === 'error' ? a.error : undefined,
       onOpen: a.id ? () => openFile(a) : null,
+      onDraw: /\.(png|jpe?g|webp|gif|bmp|heic|heif|tiff?)$/i.test(a.name || '') && (a.file || a.id) ? () => this.drawOnAttachment(a) : null,
       onRemove: () => { this.attachments.splice(i, 1); this.renderAttachments(); } })));
     this.saveDraft();
   }

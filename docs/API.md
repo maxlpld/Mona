@@ -659,6 +659,39 @@ Events on the stream: `newspaper.progress` (`edition`, `stage`, `index` of `stag
 | GET | `/api/v1/service` | background service installed? |
 | POST | `/api/v1/service` | *(engine computer)* `{enable}` |
 
+## The picture editor (0.32)
+
+A picture opened where it is used becomes a document in `<data>/images/<id>/`: `doc.json` (the layers bottom first:
+`{id, name, kind: raster | vector | sketch, visible, opacity, blend, locked, svg?}`, `width`, `height`, `rev`,
+`flat_rev`, `source`, `target`), a PNG per pixel layer (`L_<layer>.png`), the last picture a page drew (`flat.png`), the
+sketches alone (`sketch.png`), the file as it was the first time (`original.<ext>`) and a copy before each change by
+Mona (`history/`, 25 kept). A file keeps its document while it stays where it is (id from its path); changed elsewhere
+meanwhile, it is opened again (the layers made before stay in Undo). Each save writes the picture back into the file in
+its own format (PNG, JPEG, WebP, GIF, BMP, TIFF, one-page PDF figures, SVG — an SVG stays shapes); the layers of kind
+`sketch` (instructions for Mona) are never written into a document's file, only into a chat's picture. Sources:
+`{kind: latex, path, file}`, `{kind: slides, path, file}` (presentations and posters), `{kind: poster, project, file}`
+(figures of abstracts), `{kind: path, path}` (a file of this computer: devices that may use the Code page), `{kind: file,
+id}` (a file sent in a chat: a copy). After a write: `docs.changed` (`by: image`, `file` or `media`) for the page that
+uses it. Events: `image.changed` (`image`, `rev`, `by`: you | mona | undo, `client`). Mona's tools: `image_look`,
+`image_edit`, `image_open`, `images_list` (`agent_hub/desk_tools.py`); desk tab kind `image`. Code:
+`agent_hub/imaging/` (documents, Mona's steps), `web/src/js/imageedit.js` (the editor), `imagetools.js` (pixels).
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/images` | `{pictures: [{id, title, file, source, width, height, changed}]}` latest first |
+| POST | `/api/v1/images/open` | `{source, title?}` → the document (as below) |
+| POST | `/api/v1/images/upload` | `?name=&title=`, the picture as the body → a document of its own (a chat's picture: its sketches are part of it) |
+| POST | `/api/v1/images/new` | `{width, height, title?, background? (colour, or none)}` → a new picture |
+| GET | `/api/v1/images/{id}` | `{id, title, source, file, format, width, height, rev, flat_rev, sketch_in_file, pending_write, by, layers, can_undo, has_original}` |
+| PUT | `/api/v1/images/{id}` | `{base_rev, layers, rasters?: {layer: PNG}, flat?: PNG (the file's layers), file?: PNG (what is written), sketch?: PNG or '', width?, height?, write? (default true), client?}`; a PNG is base64 or `staged:<key>` → `{rev, written, file_mtime}` or `{conflict, rev}` |
+| PUT | `/api/v1/images/{id}/stage/{key}` | a PNG as the body (large pictures, no JSON limit), named `staged:<key>` in the next save |
+| GET | `/api/v1/images/{id}/layer/{layer}` | the pixels of a layer, PNG |
+| GET | `/api/v1/images/{id}/flat` | the picture now, PNG |
+| GET | `/api/v1/images/{id}/original` | the file as it was the first time |
+| POST | `/api/v1/images/{id}/revert` | the file back to the original (the layers since stay in Undo) |
+| POST | `/api/v1/images/{id}/undo` | `{client?}`: takes back the last change kept on the engine (Mona's, a revert) |
+| POST | `/api/v1/images/{id}/edit` | `{steps}`: Mona's steps (see `image_edit`), as the user |
+
 ## Telescope (0.31)
 
 How it works, states and setup: docs/TELESCOPE.md. Event: `astro.projects`.

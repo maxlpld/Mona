@@ -55,6 +55,7 @@ export function fileCard(f, opts = {}) {
     h('span', { class: 'status-label' }, statusText)),
   opts.onOpen ? button('Open ' + f.name, { icon: 'eye', iconOnly: true, kind: 'ghost small', onclick: opts.onOpen }) : null,
   opts.onKeep ? button('Keep in the project', { icon: 'keep', iconOnly: true, kind: 'ghost small', onclick: opts.onKeep }) : null,
+  opts.onDraw ? button('Draw on ' + f.name, { icon: 'marker', iconOnly: true, kind: 'ghost small', title: 'Draw on it to show what you mean', onclick: opts.onDraw }) : null,
   opts.onRemove ? button('Remove ' + f.name, { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: opts.onRemove }) : null);
   if (status === 'uploading') el.style.setProperty('--progress', `${Math.round((opts.progress || 0) * 100)}%`);
   return el;

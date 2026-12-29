@@ -62,6 +62,7 @@ curl -fsSL https://github.com/maxlpld/Mona/releases/latest/download/install.sh |
 | **Posters** | One project per conference: the **abstract** to submit, written on a page like a text document (styles, figures the text flows around, formulas, a page limit) and exported as PDF, .docx, .odt, LaTeX and more — and its **poster**, made from the abstract with one button. Templates for both, imported from the file a conference hands out. |
 | **Workshop** | 3D models you make by talking, with sliders that change them live, or drawn feature by feature (CAD); your Bambu Lab printers on one page (status, camera, filaments, pause, stop); slicing and printing. Set-up: [docs/WORKSHOP.md](docs/WORKSHOP.md). |
 | **Boards** | A sheet without edges for handwriting, sketches and formulas; Mona turns them into notes, to-dos or 3D models. |
+| **Picture editor** | Opens wherever a picture is used — a figure of a LaTeX project (in the file list, the PDF or the `\includegraphics`), a picture of a slide, a poster or an abstract, a photo in a chat — and writes every change back into that file. Layers, selections, brushes, retouching, adjustments and filters as in a paint program; shapes, text, formulas and nodes as in a vector drawing program. Sketch roughly what you want and ask Mona: she does it properly, and every change of hers can be undone. In a chat, draw on a photo to show what you mean. |
 
 Beside every chat you can open a model, a small live app Mona wrote, a board, a terminal or your printers.
 

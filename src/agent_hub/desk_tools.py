@@ -13,6 +13,7 @@ SERVER = 'mona-desk'
 _P = {'type': 'string', 'description': 'Name of the printer (not needed when there is only one)'}
 _M = {'type': 'string', 'description': 'Name of the model (default: the one in front beside the chat)'}
 _A = {'type': 'string', 'description': 'Name of the sky picture (default: the one beside the chat, else the last one changed)'}
+_I = {'type': 'string', 'description': 'Id or name of the picture (default: the one beside the chat, else the last one changed)'}
 
 
 def _tool(name, description, props=None, required=()):
@@ -55,6 +56,27 @@ TOOLS = [
            'supports': {'type': 'boolean'}, 'brim': {'type': 'boolean'}, 'walls': {'type': 'integer'}, 'copies': {'type': 'integer'}, 'material': {'type': 'string', 'description': 'PLA, PETG …'},
            'plate': {'type': 'string', 'enum': ['textured', 'smooth', 'cool', 'engineering']}, 'orient': {'type': 'boolean', 'description': 'let the slicer turn it for the best print'},
            'slots': {'type': 'array', 'items': {'type': 'integer'}, 'description': 'the filament slot for each colour, in the order of the parts (default: the closest colours)'}}),
+    _tool('images_list', 'The pictures opened in the picture editor (figures of LaTeX documents, pictures of slides and posters, photos from chats), latest first.'),
+    _tool('image_look', 'A picture of the picture editor as it is now: its size, layers and shapes (with their data-id), the picture, and — when the user sketched on it what they want — '
+          'a second picture with their sketch over a pale copy, and the strokes. Give "region" [x0, y0, x1, y1] in pixels to see that part at full size.',
+          {'image': _I, 'region': {'type': 'array', 'items': {'type': 'number'}}}),
+    _tool('image_edit', 'Change a picture of the picture editor (one change the user can undo; written back into its file at once: the LaTeX PDF, the slide or the poster updates). '
+          '"steps" is a list, applied in order, coordinates in pixels of the picture, (0,0) top left: '
+          '{op: "draw", svg, layer?} clean vector shapes and text (path, line, rect, circle, ellipse, polygon, polyline, text, g; marker-end for arrows; any colours, stroke-width, font-size), '
+          'on a vector layer (default a layer “Mona”, made if needed); '
+          '{op: "hide_sketch"} hides the user\'s sketches (do it once you did properly what they sketched); {op: "clear_sketch"} empties them; '
+          '{op: "remove", ids: [data-id…]} removes shapes; '
+          '{op: "heal", box: [x0,y0,x1,y1] | polygon: [[x,y],…] | ellipse: [x0,y0,x1,y1], layer?} fills the region from what is around it, so something disappears; '
+          '{op: "fill", box|polygon|ellipse, color}; {op: "erase", box|polygon|ellipse} makes it transparent; '
+          '{op: "adjust", brightness -1..1, contrast -1..1, saturation 0..3 (1 = unchanged), hue -180..180, gamma, exposure, temperature -1..1, tint -1..1, sepia 0..1, grayscale, invert, threshold 0..1, posterize 2..32, auto (levels), and box|polygon|ellipse to limit it}; '
+          '{op: "filter", name: blur|sharpen|denoise|edges|emboss|pixelate|noise|vignette, radius, box|polygon?}; '
+          '{op: "crop", box}; {op: "rotate", angle: 90|180|270}; {op: "flip", axis: "h"|"v"}; {op: "resize", width?, height?}; '
+          '{op: "place", file, x, y, width?, height?, name?} a picture you made (a PNG with transparency, e.g. with Python) on a new layer; {op: "replace", file, layer?} the pixels of a layer by a picture you made; '
+          '{op: "new_layer", kind: raster|vector, name, fill?}; {op: "layer", layer, name?, visible?, opacity?, blend?, delete?, to: top|bottom}. '
+          '"undo": true takes back the last change. Returns the picture as it is after the change: look at it and correct.',
+          {'image': _I, 'steps': {'type': 'array', 'items': {'type': 'object'}}, 'undo': {'type': 'boolean'}}),
+    _tool('image_open', 'Open a picture file (PNG, JPEG, WebP, GIF, BMP, TIFF, SVG, a one-page PDF figure) in the picture editor beside the chat; its edits are written back into that file.',
+          {'file': {'type': 'string', 'description': 'full path of the file'}, 'title': {'type': 'string'}}, ['file']),
     _tool('astro_list', 'The user\'s sky pictures in Astrophoto (stacked TIFF, FITS …), latest first, with the editing steps that are on.'),
     _tool('astro_look', 'A sky picture as it looks now with its settings: the settings of each step, numbers of the result (sky level and colour, noise, clipping) and the picture. '
           'Give "region" [x0, y0, x1, y1] (fractions of the picture) to see that part at full size, 1:1.',

@@ -16,6 +16,7 @@ import { saveAs } from './save.js';
 import { ensureFonts, deckFamilies, reportFonts, fontList, fontInfo } from './fonts.js';
 import { GraphicsPicker, AssetBrowser, colourField, swatchPopover, library } from './assets.js';
 import { installStudio, boundsOf, scaleItem } from './studio.js';
+import { openImageEditor } from './imageedit.js';
 
 const LAST = 'mona-slides-deck';
 const SIZES = 'mona-slides-sizes';
@@ -138,6 +139,11 @@ function mediaUrl(deckPath, src) {
     mediaCache.set(key, p);
   }
   return mediaCache.get(key);
+}
+
+// 0.32: a picture changed in the picture editor is fetched again (every slide that shows it)
+export function forgetMedia(src) {
+  for (const key of [...mediaCache.keys()]) if (key.endsWith('|' + src)) { mediaCache.get(key).then((u) => setTimeout(() => URL.revokeObjectURL(u), 4000)).catch(() => {}); mediaCache.delete(key); }
 }
 
 const formulas = new Map();            // key -> Promise<{url, w, h} | {error}>
@@ -1418,6 +1424,7 @@ export class SlidesView {
     if (item.type === 'text') { if (item.group && !(this.selected.size === 1 && this.selected.has(item.id))) this.select([item.id], false, true); this.startTextEdit(item, e); }
     else if (item.type === 'latex') this.focusLatexSource();
     else if ((item.type === 'image' || item.type === 'gif') && !item.src) this.addScan(item);      // 0.22: an empty picture box
+    else if (item.type === 'image' && item.src) this.editPicture(item);                            // 0.32: the picture editor
     else if (item.type === 'shape' && item.shape === 'path') this.editNodes(item);
     else if (item.type === 'video') { const v = el.querySelector('video'); if (v && v.paused) v.play().catch(() => {}); else if (v) v.pause(); }
   }
@@ -1441,6 +1448,7 @@ export class SlidesView {
       sel.length > 1 && !sel.every((i) => i.group && i.group === sel[0].group) ? { label: 'Group', hint: 'Ctrl+G', icon: 'group', onclick: () => this.groupSelected() } : null,
       sel.some((i) => i.group) ? { label: 'Ungroup', hint: 'Ctrl+Shift+G', icon: 'ungroup', onclick: () => this.ungroupSelected() } : null,
       sel.length === 1 && ['image', 'gif'].includes(sel[0].type) ? { label: sel[0].src ? 'Replace the picture…' : 'Add a picture…', icon: 'image', onclick: () => (sel[0].src ? this.replaceMedia(sel[0]) : this.addScan(sel[0])) } : null,
+      sel.length === 1 && sel[0].type === 'image' && sel[0].src ? { label: 'Edit the picture…', icon: 'brush', onclick: () => this.editPicture(sel[0]) } : null,
       sel.length === 1 && sel[0].type === 'shape' && sel[0].shape === 'path' ? { label: 'Edit the points', icon: 'nodes', onclick: () => this.editNodes(sel[0]) } : null,
       sel.some((i) => ['image', 'gif'].includes(i.type)) ? { label: 'Original size ratio', onclick: () => this.resetRatio() } : null,
       sel.length ? '-' : null,
@@ -1958,7 +1966,8 @@ export class SlidesView {
   mediaRows(body, item) {
     if (!item.src && item.type !== 'video') return;         // 0.22: an empty picture box has its own rows (pictureRows)
     body.append(h('p', { class: 'small-text' }, (item.src || '').split('/').pop()),
-      button('Replace…', { kind: 'small', onclick: () => this.replaceMedia(item) }));
+      h('div', { class: 'row' }, item.type === 'image' && item.src ? button('Edit the picture', { icon: 'brush', kind: 'small primary', title: 'Paint, retouch, draw shapes, or sketch for Mona (double-click the picture)', onclick: () => this.editPicture(item) }) : null,
+        button('Replace…', { kind: 'small', onclick: () => this.replaceMedia(item) })));
     this.row(body, 'Fit', this.choice([['contain', 'Fit inside'], ['cover', 'Fill (crop)'], ['stretch', 'Stretch']], item.fit || 'contain', (v) => this.setProp(item, 'fit', v)));
     if (item.type === 'video') {
       for (const [k, l] of [['autoplay', 'Play automatically in the slide show'], ['loop', 'Loop'], ['muted', 'Muted']]) body.append(this.check(l, item[k], (on) => this.setProp(item, k, on)));
@@ -1968,6 +1977,16 @@ export class SlidesView {
       this.row(body, 'Border width (pt)', this.num(item.line_width || 0, 0, 30, 0.5, (v) => this.setProp(item, 'line_width', v)));
       this.row(body, 'Corners (pt)', this.num(item.radius || 0, 0, 200, 1, (v) => this.setProp(item, 'radius', v)));
     }
+  }
+
+  // 0.32: the picture in the picture editor; each save goes into its file, and the slide shows it
+  async editPicture(item) {
+    if (!item || !item.src) return;
+    this.finishTextEdit();
+    if (this.dirty) await this.save();
+    const fresh = () => { forgetMedia(item.src); this.renderStage(); if (this.refreshThumbs) this.refreshThumbs(); };
+    await openImageEditor({ source: { kind: 'slides', path: this.path, file: item.src }, title: item.name || item.src.split('/').pop(), onSaved: fresh });
+    fresh();
   }
 
   async replaceMedia(item) {
@@ -2291,6 +2310,7 @@ export class SlidesView {
   onEvent(e) {
     if (e.type === 'apps.changed' && this.deck) this.renderTop();
     if (e.type !== 'docs.changed' || !this.path || (e.path !== this.path && e.path !== this.path.replace(/[\\/][^\\/]+$/, ''))) return;
+    if (e.by === 'image') { if (e.media) forgetMedia(e.media); this.renderStage(); if (this.refreshThumbs) this.refreshThumbs(); return; }     // 0.32
     if (e.by === 'you') return;
     clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(async () => {

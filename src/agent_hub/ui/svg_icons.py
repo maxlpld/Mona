@@ -279,6 +279,25 @@ ICONS = {
     'constraint': '<path d="M9 7a5 5 0 0 1 0 10"/><path d="M15 7a5 5 0 0 0 0 10"/><path d="M4 12h16"/>',
     'construction': '<path d="M4 20 20 4" stroke-dasharray="3 2.5"/>',
     'view-iso': '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/><circle cx="12" cy="12" r="1.2"/>',
+    # ---- 0.32: the picture editor (raster and vector tools)
+    'brush': '<path d="M20 4c-3.500 1.500-7.500 5.500-9.500 8.500l1.500 1.500C15 12 18.500 8 20 4z"/><path d="M10.500 12.500c-2 0-3.500 1.500-3.500 3.500 0 1.500-1 2.500-3 3 3 1.500 7.500.5 8-3"/>',
+    'pencil': '<path d="M15.500 4.500l4 4L9 19l-5 1 1-5z"/><path d="M13 7l4 4"/>',
+    'airbrush': '<path d="M9 9h8l3 3-3 3H9z"/><path d="M9 12H5"/><path d="M12 15v4"/><path d="M4 7v.1M6 5v.1M3 10v.1"/>',
+    'bucket': '<path d="M5 11l7-7 7 7-7 7z"/><path d="M5 11h14"/><path d="M19.500 15.500c.8 1.200 1.200 2 1.200 2.700a1.200 1.200 0 0 1-2.400 0c0-.7.4-1.500 1.200-2.700z"/>',
+    'gradient': '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M8 3.500v17M12 3.500v17" stroke-dasharray="1.500 2"/><path d="M16 3.500v17" stroke-dasharray=".5 3"/>',
+    'eyedropper': '<path d="M14 6l4 4"/><path d="M16.500 3.500a2.100 2.100 0 0 1 3 3l-2 2-3-3z"/><path d="M15 9l-8 8-3 1 1-3 8-8"/>',
+    'wand': '<path d="M4 20 15 9"/><path d="M13.500 7.500l3 3"/><path d="M17 3v2M20 6h-2M19.500 3.500l-1.500 1.500M14 3.500l1 1"/>',
+    'select-rect': '<rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2.500"/>',
+    'select-ellipse': '<ellipse cx="12" cy="12" rx="8.500" ry="6.500" stroke-dasharray="3 2.500"/>',
+    'clone': '<rect x="9" y="3.500" width="6" height="5" rx="1"/><path d="M12 8.500v4"/><path d="M6 12.500h12v3H6z"/><path d="M5 20h14"/>',
+    'heal': '<rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="M10.500 10.500v.1M13.500 13.500v.1M13.500 10.500v.1M10.500 13.500v.1"/>',
+    'smudge': '<path d="M9 21v-5.500l-2-2V8a1.500 1.500 0 0 1 3 0v3"/><path d="M10 11V5.500a1.500 1.500 0 0 1 3 0V11M13 11V7a1.500 1.500 0 0 1 3 0v4"/><path d="M16 11V9a1.500 1.500 0 0 1 3 0v4.500L16.500 21"/>',
+    'droplet': '<path d="M12 3.500c3.500 4.500 5.500 7.500 5.500 10.500a5.500 5.500 0 0 1-11 0c0-3 2-6 5.500-10.500z"/>',
+    'dodge': '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/><path d="M12 8v8" />',
+    'star-shape': '<path d="M12 3.500l2.600 5.300 5.900.9-4.300 4.100 1 5.800L12 16.900l-5.200 2.700 1-5.800L3.500 9.700l5.900-.9z"/>',
+    'bezier': '<path d="M5 18C7 9 17 15 19 6"/><rect x="3" y="16" width="4" height="4" rx=".5"/><rect x="17" y="4" width="4" height="4" rx=".5"/><path d="M5 18 11 9" stroke-dasharray="1.500 2"/>',
+    'adjust': '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17"/><path d="M12 7.500h3.500M12 11.500h5M12 15.500h4"/>',
+    'canvas-size': '<rect x="6" y="6" width="12" height="12" rx="1"/><path d="M3 9V3h6M21 15v6h-6"/>',
 }
 
 _cache = {}

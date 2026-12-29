@@ -13,6 +13,7 @@ import { bridge } from './bridge.js';
 import { saveAs } from './save.js';
 import { ensureFonts, familiesIn, reportFonts, fontList, fontsDialog } from './fonts.js';
 import { library } from './assets.js';
+import { openImageEditor } from './imageedit.js';
 
 const B = '/api/v1/docs/poster';
 const qs = (o) => '?' + new URLSearchParams(o).toString();
@@ -235,6 +236,19 @@ export class AbstractEditor {
       if (!img.getAttribute('src')) this.mediaUrl(img.getAttribute('data-media')).then((u) => { img.src = u; }).catch(() => { img.alt = 'Missing: ' + img.getAttribute('data-media'); });
     }
     for (const a of this.page.querySelectorAll('a[href]')) a.setAttribute('rel', 'noopener noreferrer');
+  }
+
+  // 0.32: a figure in the picture editor; each save goes into its file and the figure here shows it
+  async editPicture(img) {
+    const src = img.getAttribute('data-media');
+    if (!src || /\.(gif|pdf)$/i.test(src)) { if (src) toast('This figure cannot be edited here: replace it with a PNG, JPEG or SVG'); return; }
+    const fresh = () => {
+      const key = this.project + '|' + src;
+      this.media.delete(key);
+      for (const im of this.page.querySelectorAll(`img[data-media="${CSS.escape(src)}"]`)) this.mediaUrl(src).then((u) => { im.src = u; }).catch(() => {});
+    };
+    await openImageEditor({ source: { kind: 'poster', project: this.project, file: src }, title: src.split('/').pop(), onSaved: fresh });
+    fresh();
   }
 
   mediaUrl(src) {
@@ -1065,6 +1079,7 @@ export class AbstractEditor {
       h('span', { class: 'muted small-text' }, 'Width'), width, h('span', { class: 'muted small-text' }, '%'), h('span', { class: 'sep' }),
       keep(button('Move up', { icon: 'arrow-up', iconOnly: true, kind: 'ghost small', title: 'Move the figure before the paragraph above', onclick: () => move(-1) })),
       keep(button('Move down', { icon: 'arrow-down', iconOnly: true, kind: 'ghost small', title: 'Move the figure after the paragraph below', onclick: () => move(1) })),
+      fig.querySelector('img[data-media]') ? keep(button('Edit the picture', { icon: 'brush', kind: 'ghost small', title: 'Paint, retouch, draw, or sketch for Mona (double-click the figure)', onclick: () => this.editPicture(fig.querySelector('img[data-media]')) })) : null,
       keep(button(fig.querySelector('img') ? 'Replace…' : 'Choose the picture…', { icon: 'image', kind: 'ghost small', onclick: () => this.fillFigure(fig) })),
       keep(button(cap ? 'Remove the caption' : 'Add a caption', { icon: 'text', kind: 'ghost small', onclick: () => change(() => {
         if (cap) cap.remove(); else fig.append(h('figcaption', { contenteditable: 'true' }, h('b', {}, 'Figure.'), ' Caption of the figure.'));
@@ -1306,6 +1321,8 @@ export class AbstractEditor {
     page.addEventListener('dblclick', (e) => {
       const math = e.target.closest('.ab-math');
       if (math && page.contains(math)) { e.preventDefault(); this.formulaDialog(math); }
+      const img = e.target.closest && e.target.closest('figure.ab-fig img[data-media]');      // 0.32: the picture editor
+      if (img && page.contains(img)) { e.preventDefault(); this.editPicture(img); }
     });
     page.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {

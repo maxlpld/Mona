@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.32.0 — The picture editor: every picture, where it is used, and Mona on it with you
+
+- **A picture editor wherever there are pictures** (asked for): in **LaTeX** click a figure in the file list, click a
+  picture of the PDF (it is outlined under the pointer), double-click the name in `\includegraphics` or use the button
+  that shows in the status bar on that line, or right-click; in **Presentations** and **Posters** double-click a picture
+  (or Format › Edit the picture); in an **abstract** double-click a figure. The editor opens over the page and **every
+  change is written back into the file** a moment later, in its own format (PNG, JPEG, WebP, GIF, BMP, TIFF, SVG — an SVG
+  stays shapes; a PDF figure becomes pixels, after a question) — the LaTeX PDF compiles again, the slide and the poster
+  show it at once. Opened again, a picture has its layers again; the file as it was the first time can always be
+  brought back (Picture › Back to the original file).
+- **The tools of a paint program and of a vector drawing program** in one: layers (pixels, shapes, sketches) with
+  opacity, 16 blend modes, lock, order, duplicate, merge down, to pixels, flatten; selections (rectangle, ellipse,
+  lasso, magic wand, by colour; add, subtract, intersect; invert, grow, shrink, soft edge; copy, cut, paste — also a
+  picture pasted or dropped — fill, delete, heal); brush with hardness and pen pressure, pencil, airbrush, eraser,
+  bucket, gradient, clone, heal, smudge, blur and sharpen, dodge and burn, colour picker; move, crop, rotate, flip,
+  scale, canvas size, transform; adjustments with a live preview (levels, curves, brightness and contrast, hue and
+  saturation, colour balance, exposure, threshold, posterize, black and white, sepia, invert, auto levels, colour to
+  transparency — a white background gone in one step) and filters (Gaussian blur, sharpen, reduce noise, noise,
+  pixelate, edges, emboss, vignette, drop shadow); shapes (rectangle with round corners, ellipse, polygon and star,
+  line, arrow, Bézier pen, freehand, text, LaTeX formula) with fill, line, dashes and fonts, handles to move, scale and
+  turn them, nodes to edit, align, distribute, order, group, flip. Undo and redo of everything; Save a copy as PNG,
+  JPEG, WebP or SVG. Keyboard shortcuts close to the usual programs.
+- **Sketch, then ask Mona** (asked for): the red **Sketch for Mona** pen draws on a layer of its own, never written into
+  the file; tell Mona what you want at the bottom (“remove my sketches and draw it properly”, or one of the suggestions)
+  and she works beside the picture in the document's own chat: she sees the picture and your sketch over a pale copy,
+  draws clean shapes and text, heals what must go, adjusts, crops, places a picture she made with Python, and hides your
+  sketches. The editor follows each change live, and Undo takes any of them back.
+- **Draw on a photo in a chat** (asked for), as on a whiteboard: + › Draw on a picture (or a new drawing), the pencil
+  of an attached picture, or the pencil of a picture in the panel of a reply; **Attach to the message** puts the drawn
+  copy in the message box (a message typed at the bottom of the editor is sent with it).
+- **Beside a chat** too: + › Picture to edit, or New drawing; Mona's tools `image_look`, `image_edit`, `image_open`,
+  `images_list` (desk tab `image`).
+- iPhone and iPad: two fingers move and zoom, the Pencil draws with pressure (the finger then moves the picture), the
+  tools along the bottom, the panels over the picture.
+- Engine: `agent_hub/imaging/` (documents, history, writing back, Mona's steps), routes `/api/v1/images…` (docs/API.md);
+  web: `imageedit.js`, `imagetools.js`. Tests: `tests/test_images_032.py`, `tests/test_images_ui_032.py`.
+
 ## 0.31.9 — Offline, everything is there (not only the documents)
 
 - **All of Mona on this computer** (asked for): the desktop app's offline copy now also holds your chats with their

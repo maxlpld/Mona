@@ -412,3 +412,19 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | The program: found in `<Astrophoto>/.tools`, the home folder, `/opt` or the PATH, or chosen (file, folder, or a command with `{input}` and `{output}`); run once for the preview and once at full size, kept in the cache; if it fails Mona does it and says why | ✓ | ✓ | — | `GET`/`PUT /api/v1/astro/settings/stars` |
 | Put the stars back (last): brightness, smaller stars, star colour, screen or add, the stars alone to check them | ✓ | ✓ | — | step `recombine` |
 | Mona does it too: `astro_edit` with `starless` and `recombine` | ✓ | n/a | — | |
+
+## 0.32: the picture editor
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| A picture opens where it is used and every change is written back into its file: LaTeX (click it in the file list, click it in the PDF, double-click the name in `\includegraphics`, the status bar, the right-click menu), presentations and posters (double-click a picture, Format › Edit the picture), abstracts (double-click a figure), any file beside a chat | ✓ | ✓ | — | `#/latex`, `#/slides`, `#/poster`, `agent_hub/imaging/` |
+| Layers: pixels, shapes (vector) and sketches for Mona; visibility, opacity, 16 blend modes, lock, order (drag), duplicate, merge down, to pixels, flatten | ✓ | ✓ | — | `web/src/js/imageedit.js` |
+| Selections: rectangle, ellipse, lasso, magic wand, by colour; replace, add, subtract, intersect; all, none, invert, grow, shrink, soft edge; copy, cut, paste (also pictures from the clipboard or dropped), delete, fill, heal | — | ✓ | — | |
+| Paint: brush (hardness, opacity, pen pressure), pencil, airbrush, eraser, bucket (threshold, touching or everywhere, every layer), gradient (linear, radial, to transparent), clone, heal, smudge, blur and sharpen, dodge and burn, colour picker | — | ✓ | — | |
+| Picture: crop (tool, to the selection, trim transparent edges), rotate, flip, scale, canvas size with anchor, transform a layer or the selection | ✓ | ✓ | — | |
+| Adjust (live preview, in the selection): brightness and contrast, levels, curves, hue and saturation, colour balance, exposure, threshold, posterize, black and white, sepia, invert, auto levels, colour to transparency; filters: Gaussian blur, sharpen, reduce noise, add noise, pixelate, find edges, emboss, vignette, drop shadow | ✓ | ✓ | — | `imagetools.js`, `imaging/ops.py` |
+| Shapes: select, move, scale, rotate (handles), nodes, rectangle (corners), ellipse, polygon and star, line, arrow, Bézier pen, freehand, text, LaTeX formula; fill, line, width, dashes, opacity, fonts; align, distribute, order, group, flip, to path | — | ✓ | — | |
+| Undo and redo of everything (Ctrl+Z); the file as it was the first time can be brought back; saving a copy as PNG, JPEG, WebP or SVG | ✓ | ✓ | — | |
+| Mona works on the picture: sketch what you want (the red pen), ask her (“do it properly and remove my sketches”); she sees the picture and your sketch, draws clean shapes and text, heals, adjusts, crops, places pictures she made; each change can be undone; the editor follows live | ✓ | ✓ | — | `image_look`, `image_edit`, `image_open`, `images_list`; desk tab `image` |
+| Chats: draw on a photo to show what you mean (+ › Draw on a picture, the pencil of an attached picture, a picture of a reply); the drawn copy is attached | ✓ | ✓ | — | |
+| Phone and tablet: two fingers move and zoom, the Pencil draws with pressure (the finger then moves the picture), tools along the bottom | — | ✓ | — | |

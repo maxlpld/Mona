@@ -29,6 +29,7 @@ import { AstroView } from './astro.js';
 import { runWizard } from './onboarding.js';
 import { usageRings } from './usage.js';
 import { shortcutsHelp } from './keys.js';
+import { setImageEditorState } from './imageedit.js';
 
 export const state = {
   projects: [], chats: [], runs: {}, backends: [], settings: {}, device: null, hello: null,
@@ -296,6 +297,7 @@ function layout() {
   api.offline.addEventListener('notice', (e) => toast(e.detail));
   api.offline.addEventListener('conflict', () => renderSync(api.offline.status()));
   renderSync(api.offline.status());
+  setImageEditorState(state);                                       // 0.32: the picture editor's chat beside it
   views.chat = new ChatView(state, { openChat, newChat, refreshList: renderChatList, menuButton, desk: true, modeSwitch: true, openInCode });
   views.calendar = new CalendarView(state, { menuButton });
   views.todo = new TodoView(state, { menuButton });
