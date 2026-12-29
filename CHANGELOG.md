@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.8 — The window no longer waits for ever on a network that does not answer
+
+- **Fixed** (reported: the window stayed blank, loading): on a network that takes the request but never answers —
+  a train's phone hotspot without internet, Tailscale up but cut off — the page waited for the server for ever.
+  Now, after a few seconds, the copy this device kept opens (the browser, the iPhone/iPad web app and the desktop
+  app), and the first readings of the engine give up after 6 s instead of hanging; the network's answer, if it
+  comes, still refreshes the copy.
+
 ## 0.31.7 — Working without a connection in the desktop app
 
 - **The desktop app opens without the server** (asked for: on a train it did not even open). It keeps an

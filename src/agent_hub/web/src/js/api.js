@@ -74,10 +74,14 @@ export class Client extends EventTarget {
     }
     let resp;
     // while the engine is known to be out of reach, a call gives up after a few seconds instead of hanging
-    const ctl = this.offline && this.offline.down && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    // 0.31.8: and before the engine ever answered (the window opening on a network that does not answer at all),
+    // a reading call too: otherwise the window waited for ever instead of opening what this device kept
+    const waitShort = (this.offline && this.offline.down) || (!this.answeredOnce && method === 'GET');
+    const ctl = waitShort && typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
     try {
       resp = await fetch(this.base + path, { method, headers, body: data, cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+      this.answeredOnce = true;
     } catch (err) {
       throw new ApiError(0, 'The engine cannot be reached.');
     } finally { if (timer) clearTimeout(timer); }

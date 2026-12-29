@@ -24,13 +24,18 @@ self.addEventListener('fetch', (event) => {
     }))));
     return;
   }
-  event.respondWith(fetch(event.request).then((resp) => {
+  // 0.31.8: a network that does not answer at all (a train's hotspot without internet, Tailscale up but cut off)
+  // made the page wait for ever: after a few seconds the kept copy opens; the network's answer still refreshes it
+  const network = fetch(event.request).then((resp) => {
     if (resp.ok && VERSION !== 'dev') {
       const copy = resp.clone();
       caches.open(CACHE).then((c) => c.put(event.request, copy));
     }
     return resp;
-  }).catch(() => caches.match(event.request).then((hit) => hit || caches.match('/index.html'))));
+  });
+  const kept = () => caches.match(event.request).then((hit) => hit || (event.request.mode === 'navigate' ? caches.match('/index.html') : undefined));
+  const late = new Promise((resolve) => setTimeout(() => kept().then((hit) => { if (hit) resolve(hit); }), event.request.mode === 'navigate' ? 3500 : 5000));
+  event.respondWith(Promise.race([network, late]).catch(() => kept().then((hit) => hit || caches.match('/index.html'))));
 });
 
 self.addEventListener('push', (event) => {
