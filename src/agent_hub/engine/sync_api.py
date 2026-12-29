@@ -78,6 +78,8 @@ def manifest(root: Path, cache: HashCache, root_id: str = 'documents') -> dict:
         rel_dir = os.path.relpath(dirpath, root)
         rel_dir = '' if rel_dir == '.' else rel_dir.replace(os.sep, '/')
         dirnames[:] = [d for d in dirnames if d not in rules.SKIP_DIRS and not rules.SKIP_DIR_RE.match(d)]
+        if root_id == 'data' and not rel_dir:                 # 0.31.9: only Mona's data, never its work folders
+            dirnames[:] = [d for d in dirnames if d in rules.DATA_TOP]
         for name in filenames:
             rel = f'{rel_dir}/{name}' if rel_dir else name
             if not rules.wanted(rel, root_id=root_id):
@@ -116,6 +118,7 @@ class SyncRoutes:
         r('GET', '/api/v1/sync/file', self.get_file)
         r('PUT', '/api/v1/sync/file', self.put_file)
         r('DELETE', '/api/v1/sync/file', self.delete_file)
+        r('POST', '/api/v1/sync/merge', self.merge)              # 0.31.9: notes, to-do, calendar, projects
 
     # ---------------------------------------------------------------- places
     def cache(self) -> HashCache:
@@ -152,7 +155,14 @@ class SyncRoutes:
                 out.append({'id': rid, 'name': res.name, 'path': str(res), 'kind': kind})
         return out
 
+    def data_root(self) -> Path:
+        return Path(self.engine.root)
+
     def root(self, rid: str) -> Path:
+        if rid == 'data':
+            return self.data_root()
+        if rid == 'library':
+            return self.data_root() / 'library'
         for r in self.root_list():
             if r['id'] == rid:
                 return Path(r['path'])
@@ -160,7 +170,64 @@ class SyncRoutes:
 
     # ---------------------------------------------------------------- routes
     def roots(self, q):
-        return {'roots': self.root_list(), 'areas': rules.AREAS}
+        data = [{'id': 'data', 'name': 'Mona', 'path': str(self.data_root()), 'kind': 'data'},
+                {'id': 'library', 'name': 'Project knowledge', 'path': str(self.data_root() / 'library'), 'kind': 'library'}]
+        return {'roots': self.root_list() + data, 'areas': rules.AREAS, 'stores': list(rules.RECORD_STORES)}
+
+    # ---------------------------------------------------------------- 0.31.9: records changed offline
+    def merge(self, q):
+        """Body ``{store, base, mine}`` ({collection: {id: record}} each): what this computer changed since the last
+        sync goes into the server's store, record by record. Answers the store as it is now."""
+        from ..travel import records
+        store = str(q.get('store', ''))
+        if store not in records.COLLECTIONS:
+            raise ValueError('unknown store')
+        base = q.get('base') or {}
+        mine = q.get('mine') or {}
+        if store == 'projects':
+            def go():
+                st = self.engine.store
+                theirs = {p['id']: p for p in st.projects()}
+                merged, _gone = records.merge3(base.get('items') or {}, mine.get('items') or {}, theirs)
+                order = [k for k in theirs if k in merged] + [k for k in merged if k not in theirs]
+                st._save_projects([merged[k] for k in order])
+                return {'items': merged}
+            out = self.api.call(go)
+            self.engine.chats_changed()
+            return {'store': store, 'now': out}
+
+        def go_org(o):
+            if store == 'notes':
+                n = o.notes
+                with n._lock:
+                    data = n._load()
+                    theirs = {x['id']: x for x in data['notes'] if isinstance(x, dict) and x.get('id')}
+                    merged, _gone = records.merge3(base.get('items') or {}, mine.get('items') or {}, theirs)
+                    order = [k for k in theirs if k in merged] + [k for k in merged if k not in theirs]
+                    data['notes'] = [merged[k] for k in order]
+                    n._save(data)
+                return {'items': merged}
+            f = (o.todo if store == 'todo' else o.calendar).file
+            f.reload()
+            now = {}
+            import time as _time
+            for c in records.COLLECTIONS[store]:
+                merged, gone = records.merge3(base.get(c) or {}, mine.get(c) or {}, dict(f.data.get(c) or {}))
+                f.data[c] = merged
+                for key in gone:
+                    f.data['deleted'][key] = _time.time()
+                now[c] = merged
+            f.save()
+            return now
+        out = self.api.org_call(go_org)
+        try:
+            o = self.engine.organizer
+            if store in ('todo', 'calendar'):
+                o.changed(store)
+        except Exception:
+            pass
+        self.engine.events.publish('organizer.changed', kind=store)
+        return {'store': store, 'now': out}
 
     def manifest(self, q):
         rid = q.q('root') or 'documents'
@@ -183,6 +250,8 @@ class SyncRoutes:
 
     def put_file(self, q):
         rid = q.q('root') or 'documents'
+        if rid == 'data':
+            raise PermissionError("Mona's data comes back record by record (/api/v1/sync/merge), never as files")
         root = self.root(rid)
         rel = q.q('path')
         if not rules.wanted(rel, root_id=rid):
@@ -213,6 +282,8 @@ class SyncRoutes:
 
     def delete_file(self, q):
         rid = q.q('root') or 'documents'
+        if rid == 'data':
+            raise PermissionError("Mona's data comes back record by record, never as files")
         root = self.root(rid)
         rel = q.q('path')
         target = inside(root, rel)

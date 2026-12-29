@@ -38,6 +38,8 @@ def scan(root: Path, hashes: dict, root_id: str = 'documents', areas: set[str] |
         rel_dir = os.path.relpath(dirpath, root)
         rel_dir = '' if rel_dir == '.' else rel_dir.replace(os.sep, '/')
         dirnames[:] = [d for d in dirnames if d not in rules.SKIP_DIRS and not rules.SKIP_DIR_RE.match(d)]
+        if root_id == 'data' and not rel_dir:                 # 0.31.9: only Mona's data, never its work folders
+            dirnames[:] = [d for d in dirnames if d in rules.DATA_TOP]
         for name in filenames:
             rel = f'{rel_dir}/{name}' if rel_dir else name
             if not rules.wanted(rel, root_id=root_id, areas=areas):

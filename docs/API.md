@@ -245,6 +245,7 @@ Projects are folders in `<documents>/LaTeX/` and `<documents>/Presentations/` (`
 | GET | `/api/v1/sync/manifest` | `?root=` → `{root, files: {path: [size, mtime, sha1]}}` (build files and raw videos left out) |
 | GET | `/api/v1/sync/file` | `?root=&path=` → the file, streamed |
 | PUT | `/api/v1/sync/file` | `?root=&path=&mtime=`, body: the content (up to 5 GB, written to disk as it arrives; the version it replaces goes to `.Trash-sync`) → `{path, size, mtime, sha1}`; raw videos refused (403) |
+| POST | `/api/v1/sync/merge` | 0.31.9: `{store: projects/notes/todo/calendar, base, mine}` (each `{collection: {id: record}}`) → `{store, now}` — what the desktop app changed offline, merged three-way by id into the server's store |
 | DELETE | `/api/v1/sync/file` | `?root=&path=` → the file moves to `.Trash-sync/<date>/` of the documents folder (kept 30 days) |
 | GET | `/api/v1/docs/latex/synctex/forward` | 0.31.6: `?path=&file=&line=` → `{boxes: [{page, x, y, w, h}]}` — where a line of a .tex is in the PDF (points from the page's top left) |
 | GET | `/api/v1/docs/latex/synctex/inverse` | `?path=&page=&x=&y=` → `{file, line}` — the line of the project that made that point of the PDF (`file` '' when none) |

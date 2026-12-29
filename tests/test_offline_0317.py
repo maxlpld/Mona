@@ -286,7 +286,7 @@ def tick():
         out['went_local'] = True
         out['local_url'] = view.view.url().toString()
         step[0] = 'look-offline'
-        QTimer.singleShot(2500, lambda: js("(() => { const t = document.querySelector('.side-bottom .travel'); return t ? t.className + '|' + t.textContent : ''; })()", seen_offline))
+        QTimer.singleShot(2500, lambda: js("(() => { const t = document.querySelector('.side-bottom .travel'); return (t ? t.className + '|' + t.textContent : '') + '|' + (document.body.innerText.includes('Train project') ? 'PROJECT' : ''); })()", seen_offline))
     elif step[0] == 'edit':
         f = link.travel.home / 'Documents' / 'LaTeX' / 'Paper' / 'main.tex'
         f.write_text('written on the train\n')
@@ -336,6 +336,8 @@ docs = Path(settings.documents_home(settings.load()))
 f = docs / 'LaTeX' / 'Paper' / 'main.tex'
 if not f.exists():
     f.write_text('\\documentclass{article}\\begin{document}A\\end{document}\n')
+if not any(p['name'] == 'Train project' for p in h.engine.store.projects()):
+    h.engine.call(lambda: h.engine.store.add_project('Train project'))
 print(json.dumps({'url': h.url, 'token': h.token(), 'docs': str(docs)}), flush=True)
 time.sleep(600)
 """
@@ -378,5 +380,102 @@ def test_the_desktop_window_goes_offline_and_comes_back(tmp_path):
     assert 'timeout_at' not in out, out
     assert out['first_sync'] and out['went_local'] and '127.0.0.1' in out['local_url'], out
     assert 'offline' in out['indicator'] and 'Offline' in out['indicator'], out
+    assert 'PROJECT' in out['indicator'], out                 # the server's projects are there offline
     assert out['back'] and out['server_text'] == 'written on the train\n', out
     assert str(port) in out['remote_url'], out
+
+
+DATA_SERVER = r"""
+import json, sys, time
+from pathlib import Path
+from agent_hub.engine.runner import start, data_root
+from agent_hub import settings as hubsettings
+h = start(None, detect=False, ticker=False)
+root = Path(data_root())
+hubsettings.save(root, dict(hubsettings.load(root), first_run_done=True, mode='local'))
+from agent_hub.documents import settings
+print(json.dumps({'url': h.url, 'token': h.token(), 'root': str(root)}), flush=True)
+time.sleep(600)
+"""
+
+
+def test_everything_is_there_offline_and_offline_edits_go_back(tmp_path, monkeypatch):
+    """0.31.9: chats with their history, projects, notes, to-do and calendar are on this computer; offline this
+    computer's Mona shows them all; notes, tasks, events and projects changed offline are merged into the server."""
+    import json as _json
+    import os
+    import subprocess
+    import sys
+    import time as _time
+    env = dict(os.environ, HOME=str(tmp_path / 'server-home'), AGENT_HUB_DATA=str(tmp_path / 'server-data'))
+    (tmp_path / 'server-home').mkdir()
+    proc = subprocess.Popen([sys.executable, '-c', DATA_SERVER], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        info = _json.loads(proc.stdout.readline())
+        api = Api(info['url'], info['token'])
+        proj = api.post('/api/v1/projects', {'name': 'LThilo-AFM', 'instructions': 'The microscope manual.'})
+        chat = api.post('/api/v1/chats', {'title': 'Helium refill', 'project': proj['id']})
+        server_root = Path(info['root'])
+        c = _json.loads((server_root / 'chats' / f"{chat['id']}.json").read_text())
+        c['messages'] = [{'role': 'user', 'content': 'How long does the helium last?', 'id': 'm1'},
+                         {'role': 'assistant', 'content': 'About ten days.', 'id': 'm2'}]
+        (server_root / 'chats' / f"{chat['id']}.json").write_text(_json.dumps(c))
+        note = api.post('/api/v1/notes', {'title': 'Cryostat', 'body': 'Check the level on Monday'})
+        task = api.post('/api/v1/todo/tasks', {'title': 'Order helium'})
+        api.post('/api/v1/calendar/events', {'title': 'Beamtime', 'start': '2027-01-05T09:00:00', 'end': '2027-01-05T17:00:00'})
+
+        from agent_hub import shell
+        laptop = tmp_path / 'laptop'
+        laptop.mkdir()
+        monkeypatch.setenv('HOME', str(tmp_path / 'laptop-home'))
+        monkeypatch.setattr('agent_hub.engine.runner.data_root', lambda: laptop)
+        import agent_hub.organizer as org_mod
+        monkeypatch.setattr(org_mod, 'default_root', lambda: laptop / 'organizer')
+        monkeypatch.setattr(shell, 'server_token', lambda url: api.token)
+        monkeypatch.setattr(shell.EngineLink, 'lend_usb', lambda self: None)
+        link = shell.EngineLink(api.base).open()
+        try:
+            link.travel.sync()
+            assert (laptop / 'chats' / f"{chat['id']}.json").is_file()
+            assert not (laptop / 'engine' / 'devices.json').exists() or 'Helium' not in (laptop / 'engine' / 'devices.json').read_text()
+            link.use_local()                                 # the train
+            local = Api(link.url, link.token)
+            assert any(p['name'] == 'LThilo-AFM' for p in local.get('/api/v1/projects')['projects'])
+            chats = local.get('/api/v1/chats')
+            listed = chats['chats'] if isinstance(chats, dict) else chats
+            assert any(x['id'] == chat['id'] for x in listed)
+            full = local.get(f"/api/v1/chats/{chat['id']}")
+            assert 'About ten days.' in _json.dumps(full)
+            assert any(n['title'] == 'Cryostat' for n in local.get('/api/v1/notes')['notes'])
+            tasks = local.get('/api/v1/todo/tasks')
+            tasks = tasks['tasks'] if isinstance(tasks, dict) else tasks
+            assert any(t['title'] == 'Order helium' for t in tasks)
+            # offline: a new note, a task done, a project renamed; the server meanwhile gets a note of its own
+            local.post('/api/v1/notes', {'title': 'Written on the train', 'body': 'idea'})
+            local.call('PATCH', f"/api/v1/todo/tasks/{task['id']}", {'done': True})
+            local.call('PATCH', f"/api/v1/projects/{proj['id']}", {'name': 'LThilo AFM manual'})
+            _time.sleep(0.05)
+            api.post('/api/v1/notes', {'title': 'Written on the phone', 'body': 'other'})
+            link.travel.sync()                               # back online while still working here: records go
+            titles = {n['title'] for n in api.get('/api/v1/notes')['notes']}
+            assert {'Cryostat', 'Written on the train', 'Written on the phone'} <= titles
+            stodo = _json.loads((server_root / 'organizer' / 'todo.json').read_text())
+            assert stodo['tasks'][task['id']].get('done')
+            assert any(p['name'] == 'LThilo AFM manual' for p in api.get('/api/v1/projects')['projects'])
+            assert len([p for p in api.get('/api/v1/projects')['projects'] if p['id'] == 'everyday']) <= 1
+            link.use_remote()
+            for _ in range(100):
+                if not link.travel.engine_running:
+                    break
+                _time.sleep(0.1)
+            link.travel.sync()                               # this computer now holds the server's version
+            mine = _json.loads((laptop / 'organizer' / 'notes.json').read_text())
+            assert {'Written on the train', 'Written on the phone'} <= {n['title'] for n in mine['notes']}
+            link.travel.sync()                               # nothing sent twice
+            assert len([n for n in api.get('/api/v1/notes')['notes'] if n['title'] == 'Written on the train']) == 1
+        finally:
+            if link.handle is not None:
+                link.handle.stop()
+            link.close()
+    finally:
+        proc.kill()

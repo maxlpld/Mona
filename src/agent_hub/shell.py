@@ -201,8 +201,10 @@ class EngineLink:
     OFFLINE_PORT = 47817                 # the local Mona of the offline copy keeps one address (its saved settings)
 
     def offline_root(self) -> Path:
+        """0.31.9: this computer's own Mona folder holds the copy of the server's chats, projects, notes, to-do,
+        calendar … (unused while the window shows the server), so offline everything is there."""
         from .engine.runner import data_root
-        return Path(data_root()) / 'offline' / 'engine'
+        return Path(data_root())
 
     def make_travel(self):
         from .engine.runner import data_root
@@ -235,15 +237,22 @@ class EngineLink:
             changes[key] = list(dict.fromkeys(mine + [p for p in conf.get(key) or [] if p not in mine]))[:24]
         dsettings.save(changes)
         hconf = hubsettings.load(root)
-        if not hconf.get('first_run_done') or hconf.get('mode') != 'local':
-            hubsettings.save(root, dict(hconf, first_run_done=True, mode='local'))
+        if not hconf.get('first_run_done'):             # (its "My server" choice stays: the next start opens it)
+            hubsettings.save(root, dict(hconf, first_run_done=True))
 
     def use_local(self):
         """Show the local Mona of the offline copy (the server cannot be reached)."""
         if getattr(self, 'mode', '') == 'local':
             return self
         self.prepare_offline()
-        from .engine.runner import start
+        from .engine.runner import connect_local, start
+        if getattr(self, 'travel', None) is not None:
+            self.travel.engine_running = True
+        found = connect_local(self.offline_root())       # this computer's Mona already runs (a background service)
+        if found is not None:
+            self.handle, self.url, self.token = None, found['url'], found['token']
+            self.mode = 'local'
+            return self
         try:
             self.handle = start(self.offline_root(), host='127.0.0.1', port=self.OFFLINE_PORT)
         except OSError:
@@ -264,9 +273,16 @@ class EngineLink:
         if getattr(self, 'travel', None):
             self.travel.token = self.token or self.travel.token
         self.mode = 'remote'
-        if handle is not None:
-            import threading
-            threading.Thread(target=handle.stop, daemon=True).start()
+        travel = getattr(self, 'travel', None)
+
+        def stop():
+            if handle is not None:
+                handle.stop()
+            if travel is not None:                        # its data can now take the server's version
+                travel.engine_running = False
+                travel.wake()
+        import threading
+        threading.Thread(target=stop, daemon=True).start()
         return self
 
     def lend_usb(self):

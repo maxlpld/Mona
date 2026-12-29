@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.31.9 — Offline, everything is there (not only the documents)
+
+- **All of Mona on this computer** (asked for): the desktop app's offline copy now also holds your chats with their
+  whole history and attached files, projects and their knowledge, notes, to-do, calendar, Purrview, Purrsuit, agents
+  and skills — downloaded in the background while the server answers. Without the server this computer's Mona opens
+  on all of it: you read and search old chats, open projects, write notes, tick tasks, plan events and work on your
+  documents; only the AI needs the server.
+- **Offline changes go back record by record**: notes, tasks, lists, events and projects changed offline are merged
+  into the server's when it answers again — a record changed on one side takes that side's version, changed on both
+  the newer one, deleted on one side and untouched on the other is deleted; nothing is sent twice. Project knowledge
+  files sync both ways like the documents. Then this computer takes the server's version of everything.
+- The first time Mona's data arrives on a computer, what its own Mona had is kept aside
+  (`offline/before-copy-<date>/`); its built-in projects and Inbox are never pushed over the server's.
+- Never copied: the engine's own folder (device tokens), secrets, caches, work folders, uploads in progress.
+- Engine: `POST /api/v1/sync/merge` (three-way by id), the `data` and `library` folders in `/api/v1/sync/roots`;
+  `agent_hub/travel/records.py`. The desktop app's offline Mona is now this computer's own Mona folder (it was a
+  separate one, without your data). Tests: `tests/test_offline_0317.py`.
+
 ## 0.31.8 — The window no longer waits for ever on a network that does not answer
 
 - **Fixed** (reported: the window stayed blank, loading): on a network that takes the request but never answers —

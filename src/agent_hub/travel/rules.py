@@ -16,8 +16,22 @@ SKIP_FILE_RE = re.compile(
 VIDEO_RE = re.compile(r'\.(ser|avi|mp4|mov|mkv|m4v|webm|mjpe?g)$', re.I)
 
 
+# 0.31.9: the rest of Mona's data that the offline copy holds (chats and their files, projects, notes, to-do,
+# calendar, Purrview, Purrsuit, agents, skills …) — never the engine's own folder (device tokens), secrets, caches,
+# work folders or uploads in progress
+DATA_TOP = {'chats', 'projects.json', 'organizer', 'files', 'newspaper', 'learn', 'skills', 'agents', 'crew',
+            'profile.json', 'reminders.json', 'suggestions.json', 'themes', 'apps', 'context'}
+DATA_SKIP_RE = re.compile(r'(\.lock|\.json\.tmp|\.bak)$|(^|/)(secrets?|tokens?|vault|oauth)[^/]*$', re.I)
+# The record stores merged record by record (never copied over the other side's file)
+RECORD_STORES = {'projects': 'projects.json', 'notes': 'organizer/notes.json', 'todo': 'organizer/todo.json',
+                 'calendar': 'organizer/calendar.json'}
+
+
 def wanted(rel: str, *, root_id: str = 'documents', areas: set[str] | None = None) -> bool:
     parts = rel.split('/')
+    if root_id == 'data':
+        if parts[0] not in DATA_TOP or DATA_SKIP_RE.search(rel):
+            return False
     if any(p in SKIP_DIRS or SKIP_DIR_RE.match(p) for p in parts[:-1]):
         return False
     name = parts[-1]

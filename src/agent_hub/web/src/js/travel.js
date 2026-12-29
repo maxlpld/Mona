@@ -86,9 +86,9 @@ function details() {
     return h('label', { class: 'check' }, box, ' ' + label);
   });
   const conflicts = (i.conflicts || []).slice(-5).reverse();
-  const where = local ? 'You are working on this computer\'s copy. Your changes are sent as soon as the server answers again.'
+  const where = local ? 'You are working on this computer\'s copy: your chats, projects, notes, to-do, calendar and documents are all here; only the AI needs the server. What you change is sent as soon as the server answers again.'
     : i.online === false ? 'The server does not answer. The window changes to this computer\'s copy in a few seconds.'
-      : 'Your documents are copied to this computer, so they open and compile without the network.';
+      : 'Your chats, projects, notes, to-do, calendar and documents are copied to this computer, so they open (and LaTeX compiles) without the network.';
   popover(el, h('div', { class: 'travel-pop' },
     h('strong', {}, local ? 'Working offline' : 'Offline copy'),
     h('p', { class: 'muted small-text' }, where),

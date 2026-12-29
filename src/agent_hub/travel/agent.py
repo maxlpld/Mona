@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import mirror, rules
+from . import mirror, records, rules
 
 SYNC_EVERY = 60.0            # seconds between two syncs while the server answers
 PROBE_EVERY = 8.0            # seconds between two tries while it does not
@@ -36,8 +36,10 @@ class Travel:
     def __init__(self, url: str, token: str, data_root, on_change=None, opener=None):
         self.url = url.rstrip('/')
         self.token = token
+        self.data_root = Path(data_root)
         self.home = offline_home(data_root)
         self.home.mkdir(parents=True, exist_ok=True)
+        self.engine_running = False          # 0.31.9: this computer's Mona runs on the copy: its data is not replaced
         self.state_file = self.home / 'state.json'
         self.on_change = on_change or (lambda state: None)
         self.opener = opener or urllib.request.urlopen
@@ -46,6 +48,7 @@ class Travel:
         self.stopping = False
         self.thread = None
         self.saved = self._load()
+        self.saved.setdefault('since', time.time())        # when this computer's copy began (see _replay)
         self.state = {'online': None, 'phase': 'starting', 'done': 0, 'total': 0, 'bytes_done': 0, 'bytes_total': 0,
                       'last_sync': self.saved.get('last_sync', 0), 'conflicts': self.saved.get('conflicts', [])[-50:],
                       'pending': 0, 'message': '', 'using_local': False, 'areas': sorted(self.areas()),
@@ -79,6 +82,10 @@ class Travel:
     def local_root(self, rid: str, name: str = '') -> Path:
         if rid == 'documents':
             return self.home / 'Documents'
+        if rid == 'data':                                  # 0.31.9: chats, projects, notes … of this computer's Mona
+            return self.data_root
+        if rid == 'library':
+            return self.data_root / 'library'
         safe = ''.join(c if c.isalnum() or c in '-_. ' else '_' for c in (name or rid)).strip() or rid
         return self.home / 'Linked' / rid[-6:] / safe          # the folder keeps its own name in the LaTeX page
 
@@ -86,7 +93,7 @@ class Travel:
         """The LaTeX projects and presentations opened from elsewhere on the server, as they are here."""
         out = []
         for rid, info in (self.saved.get('roots') or {}).items():
-            if rid != 'documents':
+            if rid not in ('documents', 'data', 'library'):
                 out.append({'id': rid, 'kind': info.get('kind', 'latex'), 'name': info.get('name', ''),
                             'path': str(self.local_root(rid, info.get('name', ''))), 'server': info.get('path', '')})
         return out
@@ -181,7 +188,15 @@ class Travel:
         """Changes made here since the last sync (shown while offline)."""
         n = 0
         hashes = self.saved.setdefault('hashes', {})
+        for store, rel in rules.RECORD_STORES.items():
+            base = self._record_base(store)
+            if base is not None:
+                mine = records.read(self.data_root / rel, store)
+                n += sum(len({k for k in set(base.get(c, {})) | set(mine.get(c, {}))
+                              if base.get(c, {}).get(k) != mine.get(c, {}).get(k)}) for c in records.COLLECTIONS[store])
         for rid, info in (self.saved.get('roots') or {}).items():
+            if rid == 'data':
+                continue
             root = self.local_root(rid, info.get('name', ''))
             local = mirror.scan(root, hashes, rid, self.areas() if rid == 'documents' else None)
             base = info.get('base') or {}
@@ -195,6 +210,9 @@ class Travel:
             return {}
         self._set(phase='syncing', done=0, total=0, bytes_done=0, bytes_total=0, message='')
         roots = self._json('GET', '/api/v1/sync/roots')['roots']
+        self._replay()                                      # notes, to-do, calendar, projects changed here first
+        if any(r['id'] == 'data' for r in roots) and not self.engine_running:
+            self._backup_once()
         known = self.saved.setdefault('roots', {})
         for r in roots:
             info = known.setdefault(r['id'], {'base': {}})
@@ -203,12 +221,25 @@ class Travel:
         work = []
         for r in roots:
             rid = r['id']
+            if rid == 'data' and self.engine_running:
+                continue                                    # replaced only while this computer's Mona is stopped
             areas = self.areas() if rid == 'documents' else None
             remote = self._json('GET', '/api/v1/sync/manifest', {'root': rid}, timeout=600)['files']
             root = self.local_root(rid, r['name'])
             root.mkdir(parents=True, exist_ok=True)
             local = mirror.scan(root, hashes, rid, areas)
             base = known[rid].setdefault('base', {})
+            if rid == 'data':                               # the server's version, always (records were merged)
+                for rel in sorted(set(remote) | set(base)):
+                    if rel in remote and local.get(rel) != remote[rel][2]:
+                        work.append((rid, root, 'pull', rel, remote[rel], local.get(rel)))
+                    elif rel not in remote and rel in local and rel in base:   # gone from the server (not made here)
+                        work.append((rid, root, 'del_local', rel, None, local.get(rel)))
+                    elif rel in remote and base.get(rel) != remote[rel][2]:
+                        work.append((rid, root, 'same', rel, remote[rel], local.get(rel)))
+                    elif rel not in remote and rel not in local and rel in base:
+                        work.append((rid, root, 'forget', rel, None, None))
+                continue
             for op, rel in mirror.plan(local, remote, base, rid, areas):
                 work.append((rid, root, op, rel, remote.get(rel), local.get(rel)))
         total_bytes = sum((w[4][0] if w[4] else 0) if w[2] in ('pull', 'conflict') else
@@ -222,7 +253,7 @@ class Travel:
             base = known[rid]['base']
             path = root / rel
             if op == 'same':
-                base[rel] = lsha
+                base[rel] = rinfo[2] if (rid == 'data' and rinfo) else lsha
             elif op == 'forget':
                 base.pop(rel, None)
             elif op == 'pull':
@@ -255,6 +286,9 @@ class Travel:
                 self._set(done=done)
                 if done % 20 == 0:
                     self._save()
+        if not self.engine_running:                         # the stores as they are now: the next base
+            for store, rel in rules.RECORD_STORES.items():
+                self._set_record_base(store, records.read(self.data_root / rel, store))
         self.saved['conflicts'] = conflicts[-50:]
         self.saved['last_sync'] = time.time()
         self.saved['size'] = self._mirror_size()
@@ -267,6 +301,97 @@ class Travel:
         self._set(phase='synced', pending=0, last_sync=self.saved['last_sync'], conflicts=self.saved['conflicts'],
                   size=self.saved['size'], done=done, total=len(moving))
         return {'moved': done}
+
+    # ---------------------------------------------------------------- 0.31.9: records changed offline
+    def _record_base(self, store: str):
+        try:
+            return json.loads((self.home / 'base' / f'{store}.json').read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            return None
+
+    def _set_record_base(self, store: str, data: dict):
+        folder = self.home / 'base'
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / f'{store}.json.tmp'
+        tmp.write_text(json.dumps(data), encoding='utf8')
+        tmp.replace(folder / f'{store}.json')
+
+    def _first_time(self, store: str, mine: dict) -> dict:
+        """Before the first copy, this computer's Mona holds only what it made itself: its built-in projects and
+        its own Inbox are not sent (the server has its own); what you made offline after the copy began is."""
+        since = float(self.saved.get('since') or 0)
+
+        def made_here(rec):
+            v = rec.get('created', rec.get('updated'))
+            try:
+                return float(v) >= since
+            except (TypeError, ValueError):
+                import datetime as _dt
+                try:
+                    return _dt.datetime.fromisoformat(str(v).replace('Z', '+00:00')).timestamp() >= since
+                except ValueError:
+                    return False
+        out = {c: {} for c in records.COLLECTIONS[store]}
+        try:
+            from ..host import GENERAL_PROJECTS
+            built_in = {p['id'] for p in GENERAL_PROJECTS}
+        except Exception:
+            built_in = set()
+        inbox_here = {k for k, v in (mine.get('lists') or {}).items() if v.get('kind') == 'inbox'}
+        for c, recs in mine.items():
+            for k, rec in recs.items():
+                if k in built_in or k in inbox_here or not made_here(rec):
+                    continue
+                out[c][k] = rec
+        if store == 'todo' and inbox_here and out.get('tasks'):
+            try:                                          # tasks of this computer's Inbox go to the server's Inbox
+                with self._request('GET', '/api/v1/sync/file', {'root': 'data', 'path': 'organizer/todo.json'}) as r:
+                    theirs = json.loads(r.read().decode('utf8'))
+                inbox = next((k for k, v in (theirs.get('lists') or {}).items() if v.get('kind') == 'inbox'), None)
+            except Exception:
+                inbox = None
+            for t in out['tasks'].values():
+                if inbox and t.get('list') in inbox_here:
+                    t['list'] = inbox
+        return out
+
+    def _replay(self):
+        for store, rel in rules.RECORD_STORES.items():
+            path = self.data_root / rel
+            if not path.is_file():
+                continue
+            mine = records.read(path, store)
+            base = self._record_base(store)
+            if base is None:
+                base = {c: {} for c in records.COLLECTIONS[store]}
+                mine = self._first_time(store, mine)
+                if not any(mine.values()):
+                    continue
+            elif not records.changed(base, mine):
+                continue
+            with self._request('POST', '/api/v1/sync/merge', data=json.dumps({'store': store, 'base': base, 'mine': mine}).encode(),
+                               headers={'Content-Type': 'application/json'}, timeout=60) as r:
+                json.loads(r.read().decode('utf8'))
+            if self.engine_running:                         # what was sent is not sent again
+                self._set_record_base(store, records.read(path, store))
+
+    def _backup_once(self):
+        """The first time Mona's data arrives on this computer, what this computer's own Mona had is kept aside."""
+        if self.saved.get('backed_up'):
+            return
+        dest = self.home / ('before-copy-' + time.strftime('%Y-%m-%d'))
+        for name in ('projects.json', 'organizer', 'chats', 'library', 'files'):
+            src = self.data_root / name
+            try:
+                if src.is_dir():
+                    shutil.copytree(src, dest / name, dirs_exist_ok=True)
+                elif src.is_file():
+                    dest.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dest / name)
+            except OSError:
+                pass
+        self.saved['backed_up'] = True
+        self._save()
 
     @staticmethod
     def _size(p: Path) -> int:
