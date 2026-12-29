@@ -383,9 +383,15 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
                 for link in p.get('links') or []:
                     elsewhere[link['path']] = p['name']
         links = [dict(link, exists=Path(link['path']).exists()) for link in project.get('links') or []]
-        found = [dict(c, linked_to=elsewhere.get(c['path'], '')) for c in project_links.candidates(self.engine)
-                 if c['path'] not in here]
-        return {'links': links, 'candidates': found, 'kinds': project_links.KINDS}
+        found, own = [], []
+        for c in project_links.candidates(self.engine):
+            if c['path'] in here:
+                continue
+            if project_links.inside(project, c['path']) and c['kind'] != 'folder':
+                own.append(dict(c, exists=True, own=True))     # 0.31.4: in the project's folder: already part of it
+            else:
+                found.append(dict(c, linked_to=elsewhere.get(c['path'], '')))
+        return {'links': own + links, 'candidates': found, 'kinds': project_links.KINDS}
 
     def project_link_add(self, q):
         from .. import project_links

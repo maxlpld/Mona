@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.31.5 — Linking LaTeX to a project works
+
+- **Fixed: a LaTeX document could not be linked** (reported): *Link…* found only the LaTeX projects in Mona's own
+  LaTeX folder, not those opened from elsewhere (a project folder in `~/github`, opened in the LaTeX panel). It now
+  lists those too, and the recent presentations.
+- **Work inside the project's folder is part of the project by itself**: a LaTeX document, presentation, poster or CAD
+  part in the project's folder shows in *Linked work* as "in the project folder", without linking it, and its chat
+  is in the project — an older chat of it joins the project the next time it is opened.
+- If some kind of work cannot be listed, the reason goes to the engine's log instead of an empty list with no word.
+
 ## 0.31.4 — Imports up to 5 GB, work linked to a project, project colours and icons, a wider LaTeX PDF
 
 - **No more "too large"** (asked for): importing a project, a LaTeX or presentation archive, a file given to a chat, a

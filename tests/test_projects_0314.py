@@ -209,3 +209,26 @@ def test_the_latex_pdf_shows_fast_and_can_be_made_wider(served, tmp_path):  # no
     finally:
         browser.close()
         pw.stop()
+
+
+def test_a_latex_document_in_the_project_folder_is_part_of_it(served, tmp_path):  # noqa: F811
+    handle, api = served
+    engine = handle.engine
+    folder = tmp_path / 'github' / 'LThilo-AFM'
+    folder.mkdir(parents=True)
+    (folder / 'main.tex').write_text('\\documentclass{article}\\begin{document}Hi\\end{document}\n')
+    p = api.post(B + '/projects', {'name': 'LThilo-AFM', 'folder': str(folder)})
+    from agent_hub.documents import settings
+    settings.add_recent('latex', folder)                    # opened in the LaTeX panel from its Code folder
+    chat = api.post(B + '/docs/chat', {'kind': 'latex', 'path': str(folder)})
+    assert engine.store.get_chat(chat['id'])['project'] == p['id']
+    links = api.get(f"{B}/projects/{p['id']}/links")
+    own = [l for l in links['links'] if l.get('own')]
+    assert own and own[0]['kind'] == 'latex' and own[0]['path'] == str(folder.resolve())
+    # a LaTeX project elsewhere that was only opened (recent) can be linked too
+    other = tmp_path / 'elsewhere' / 'Thesis'
+    other.mkdir(parents=True)
+    (other / 'main.tex').write_text('\\documentclass{article}\\begin{document}T\\end{document}\n')
+    settings.add_recent('latex', other)
+    links = api.get(f"{B}/projects/{p['id']}/links")
+    assert any(c['kind'] == 'latex' and c['path'] == str(other.resolve()) for c in links['candidates'])

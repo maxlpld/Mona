@@ -138,8 +138,8 @@ export class ProjectView {
     put(this.linksEl, h('h3', {}, icon('link'), 'Linked work'),
       r.links.length ? h('div', { class: 'project-link-list' }, r.links.map((l) => h('div', { class: 'project-link' + (l.exists ? '' : ' missing') },
         button(l.name, { icon: LINK_ICON[l.kind] || 'folder', kind: 'ghost small project-link-open', onclick: () => this.openLink(l) }),
-        h('span', { class: 'muted small-text project-link-kind', title: l.path }, (kinds[l.kind] || 'Folder') + (l.exists ? '' : ' · not found')),
-        button('Unlink ' + l.name, { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: async () => {
+        h('span', { class: 'muted small-text project-link-kind', title: l.path }, (kinds[l.kind] || 'Folder') + (l.own ? ' · in the project folder' : l.exists ? '' : ' · not found')),
+        l.own ? null : button('Unlink ' + l.name, { icon: 'close', iconOnly: true, kind: 'ghost small', onclick: async () => {
           try { await api.request('DELETE', `/api/v1/projects/${this.pid}/links?path=${encodeURIComponent(l.path)}`); this.afterLinks(); }
           catch (e) { toast(e.message, 'error'); }
         } }))))

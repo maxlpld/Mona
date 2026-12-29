@@ -51,11 +51,19 @@ def owner(projects: list[dict], path: str) -> dict | None:
     for p in projects:
         if p.get('archived'):
             continue
-        for link in p.get('links') or []:
-            folder = str(link.get('path') or '')
+        folders = [str(link.get('path') or '') for link in p.get('links') or []]
+        if p.get('folder'):                                # 0.31.4: work inside the project's own folder is its own
+            folders.append(_resolved(p['folder']))
+        for folder in folders:
             if folder and _inside(target, folder) and len(folder) > depth:
                 best, depth = p, len(folder)
     return best
+
+
+def inside(project: dict, path: str) -> bool:
+    """Is this document or folder inside the project's own folder?"""
+    folder = str(project.get('folder') or '')
+    return bool(folder) and _inside(_resolved(path), _resolved(folder))
 
 
 def chat_path(chat: dict) -> str:
@@ -104,38 +112,45 @@ def candidates(engine) -> list[dict]:
         if path:
             out.append({'kind': kind, 'path': _resolved(path), 'name': str(name or Path(path).name),
                         'modified': float(modified or 0)})
+    errors = []
     if docs is not None:
-        try:
-            for p in docs.latex_overview().get('projects') or []:
+        try:                       # 0.31.4: the recent ones too (a LaTeX project opened from a Code folder)
+            got = docs.latex_overview()
+            for p in (got.get('projects') or []) + (got.get('recent') or []):
                 add('latex', p['path'], p.get('name'), p.get('modified'))
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f'LaTeX: {exc}')
         try:
-            for d in docs.slides_overview().get('decks') or []:
-                add('slides', str(Path(d['path']).parent), d.get('title'), d.get('modified'))
-        except Exception:
-            pass
+            got = docs.slides_overview()
+            for d in (got.get('decks') or []) + (got.get('recent') or []):
+                if d and d.get('path'):
+                    add('slides', str(Path(d['path']).parent), d.get('title'), d.get('modified'))
+        except Exception as exc:
+            errors.append(f'Presentations: {exc}')
         try:
             from .documents import poster
             for p in poster.list_projects(docs.conf()):
                 add('poster', p['path'], p.get('title'), p.get('modified'))
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f'Posters: {exc}')
         try:
             from .documents import cad, settings
             root = cad.root(settings.documents_home(docs.conf()))
             if root.is_dir():
                 for p in cad.projects(root):
                     add('cad', str(root / p['project']), p.get('title') or p['project'], p.get('modified'))
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f'CAD: {exc}')
     code = getattr(engine, 'code', None)
     if code is not None:
         try:
             for f in code.state().get('folders') or []:
                 add('folder', f.get('path'), f.get('name'))
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f'Code: {exc}')
+    if errors:
+        import logging
+        logging.getLogger(__name__).warning('linkable work not all listed: %s', '; '.join(errors))
     seen, unique = set(), []
     for c in out:
         if c['path'] not in seen:

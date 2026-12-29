@@ -1381,12 +1381,15 @@ class Documents:
         else:
             target = str(self.latex_project(path) if kind == 'latex' else self.deck_path(path).parent)
         store_ = self.engine.store
+        from .. import project_links                       # 0.31.4: linked to a project: the chat is in it
+        linked = project_links.owner(store_.projects(), target) or {}
         for chat in store_.chats(archived=False):
             doc = chat.get('doc_project') or {}
             if doc.get('path') == target and doc.get('kind') == kind:
+                if linked and not chat.get('project'):     # made before it was linked: it joins the project now
+                    store_.move_chat(chat['id'], linked['id'])
+                    self.engine.chats_changed()
                 return {'id': chat['id'], 'created': False}
-        from .. import project_links                       # 0.31.4: linked to a project: the chat is in it
-        linked = project_links.owner(store_.projects(), target) or {}
         chat = store_.new_chat(project=linked.get('id', ''),
                                title={'latex': 'LaTeX: ', 'poster': 'Poster: ', 'cad': 'CAD: '}.get(kind, 'Slides: ') + Path(target).name)
         chat['doc_project'] = {'kind': kind, 'path': target}
