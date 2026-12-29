@@ -70,7 +70,8 @@ export class Editor {
 
   // Colour the lines and update only the lines that changed (a long file stays quick to type in)
   paint(all = false) {
-    const lines = highlightLines(this.ta.value, this.lang);
+    let lines = highlightLines(this.ta.value, this.lang);
+    if (this.decorate) lines = this.decorate(lines);          // 0.31.6: underlines (spelling, grammar) on top
     const nodes = this.hl.children;
     for (let i = 0; i < lines.length; i += 1) {
       if (!all && this.rendered[i] === lines[i] && nodes[i]) continue;
@@ -86,8 +87,9 @@ export class Editor {
 
   // The textarea is as tall (and, without wrapping, as wide) as the coloured text: the outer box scrolls both
   fit() {
-    this.ta.style.height = '0px';
-    this.ta.style.height = Math.max(this.hl.scrollHeight, this.el.clientHeight) + 'px';
+    // 0.31.6: the textarea is absolute, so it never sizes the coloured text: one measure, no reset to 0 (faster typing)
+    const height = Math.max(this.hl.scrollHeight, this.el.clientHeight) + 'px';
+    if (this.ta.style.height !== height) this.ta.style.height = height;
     if (this.el.classList.contains('nowrap')) {
       this.ta.style.width = Math.max(this.hl.scrollWidth, this.el.clientWidth) + 'px';
       this.hl.style.width = this.ta.style.width;
@@ -127,6 +129,43 @@ export class Editor {
     this.ta.setSelectionRange(pos, select ? pos + lines[n - 1].length : pos);
     this.reveal(n);
     this.cursorMoved();
+  }
+
+  // 0.31.6: where a character of the text is drawn, in the scrolled box (for pop-ups beside the cursor)
+  caretXY(offset = this.ta.selectionStart) {
+    const v = this.ta.value;
+    const line = v.slice(0, offset).split('\n').length;
+    const node = this.hl.children[line - 1];
+    if (!node) return { top: 0, left: 0, height: 20 };
+    const start = v.lastIndexOf('\n', offset - 1) + 1;
+    const col = offset - start;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let left = col;
+    let t;
+    while ((t = walker.nextNode())) {
+      if (left <= t.length) {
+        const r = document.createRange();
+        r.setStart(t, left);
+        r.setEnd(t, left);
+        const rects = r.getClientRects();
+        const rect = rects.length ? rects[rects.length - 1] : r.getBoundingClientRect();
+        const box = this.inner.getBoundingClientRect();
+        if (rect && (rect.width || rect.height)) return { top: rect.top - box.top, left: rect.left - box.left, height: rect.height || 20, line };
+        break;
+      }
+      left -= t.length;
+    }
+    return { top: node.offsetTop, left: 0, height: 20, line };
+  }
+
+  // 0.31.6: show a line for a moment (after a jump from the PDF)
+  flash(line) {
+    const node = this.hl.children[line - 1];
+    if (!node) return;
+    node.classList.remove('flash');
+    void node.offsetWidth;
+    node.classList.add('flash');
+    setTimeout(() => node.classList.remove('flash'), 1800);
   }
 
   reveal(line) {

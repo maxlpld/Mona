@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.31.6 — The LaTeX editor, much nearer the online editors
+
+- **Text ↔ PDF with a double-click** (asked for): double-click a word in a .tex file and the PDF scrolls to it and
+  marks the line in yellow; double-click the PDF and the right file opens at the right line, which lights up for a
+  moment. Works across `\input`/`\include` files, read from the compiler's own SyncTeX data (no other program).
+- **Folders open and close** in the file list (asked for): click a folder to open or close it, remembered for each
+  project; the folders of the open file stay open; one button closes them all. Folders come first, then files.
+- **Build files hidden** (.aux, .log, .fls, .synctex.gz, .bbl …): the eye button shows them again.
+- **Fixed: a click in the middle of a file name opened its menu** instead of the file (the menu button sat beside
+  the name); the whole row now opens the file, long names end with "…".
+- **Fixed: a double-clicked word disappeared** (the selection hid the text): the selection is see-through now.
+- **LaTeX in colours** (asked for): commands, `\begin`/`\end` and their environment, `\item`, section titles,
+  labels and references, maths (also display maths over several lines), braces and comments each in their own colour.
+- **Completion like the online editors** (asked for): the list opens from the first letter after `\`, right under
+  the cursor; Tab or Enter takes one. The usual commands come first and write everything: `\begin{itemize}` writes
+  the list with its first `\item` and its `\end{itemize}`, `\begin{figure}` the figure with caption and label,
+  `\section{}`, `\frac{}{}` … put the cursor where you type next.
+- **`\end` and `\item` by themselves**: Enter after a `\begin{…}` line adds its `\end{…}` (unless it is already
+  closed) and, in a list, the first `\item`; Enter after an `\item` starts the next one; Enter on an empty `\item`
+  ends the items.
+- **Spelling and grammar** (asked for): mistakes are underlined — red for spelling, orange for grammar, blue for
+  style; click one to see what is wrong and pick a fix, add the word to your words or ignore that kind of remark.
+  The LaTeX commands, maths, labels and comments are left out of the check. Only paragraphs that changed are checked
+  again, a few seconds after typing stops. Editor settings: on/off, the language (found by itself by default) and
+  the checking server (the public one by default; your own server's address keeps the text at home).
+- Faster typing in long files (one measure of the text per change instead of two).
+- Engine: `documents/synctex.py`, `documents/grammar.py`, routes `GET /api/v1/docs/latex/synctex/forward|inverse`,
+  `POST /api/v1/docs/latex/check`; settings `latex_grammar`, `latex_grammar_language`, `latex_grammar_server`.
+  Tests: `tests/test_latex_0316.py`.
+
 ## 0.31.5 — Linking LaTeX to a project works
 
 - **Fixed: a LaTeX document could not be linked** (reported): *Link…* found only the LaTeX projects in Mona's own

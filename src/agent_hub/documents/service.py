@@ -552,6 +552,49 @@ class Documents:
             files.append({'file': f.relative_to(project).as_posix(), 'words': n})
         return {'total': total, 'files': files}
 
+    # ---- 0.31.6: SyncTeX (asked for: double-click a word, the PDF shows its place; double-click the PDF, the line)
+    def _synctex(self, path: str):
+        from . import synctex
+        project = self.latex_project(path)
+        main = latex_project.main_file(project)
+        found = synctex.find(project / tex.BUILD_DIR, main.stem if main else 'main')
+        if found is None:
+            raise DocError('Compile once to link the text and the PDF')
+        return project, synctex.load(found, project)
+
+    def latex_synctex_forward(self, path: str, file: str, line: int) -> dict:
+        from . import synctex
+        project, data = self._synctex(path)
+        target = (project / file).resolve()
+        if project.resolve() not in target.parents:
+            raise DocError('not a file of this project')
+        return {'boxes': synctex.forward(data, target, max(1, line))}
+
+    def latex_synctex_inverse(self, path: str, page: int, x: float, y: float) -> dict:
+        from . import synctex
+        project, data = self._synctex(path)
+        hit = synctex.inverse(data, page, x, y)
+        if not hit:
+            return {'file': '', 'line': 0}
+        p = Path(hit['file'])
+        try:
+            rel = p.relative_to(project.resolve()).as_posix()
+        except ValueError:
+            return {'file': '', 'line': 0}          # a file outside the project (a class, a package)
+        return {'file': rel, 'line': hit['line']}
+
+    def latex_check(self, text: str, language: str = '') -> dict:
+        """0.31.6: spelling and grammar mistakes of a piece of LaTeX, with offsets in that piece."""
+        from . import grammar
+        conf = self.conf()
+        if not conf.get('latex_grammar', True):
+            return {'matches': [], 'off': True}
+        if not conf.get('latex_grammar_server') and os.environ.get('MONA_NO_PUBLIC_GRAMMAR'):
+            return {'matches': [], 'off': True}
+        return grammar.check(text, language or conf.get('latex_grammar_language') or 'auto',
+                             conf.get('latex_grammar_server') or grammar.DEFAULT_SERVER,
+                             mother=conf.get('latex_grammar_mother') or '')
+
     def latex_complete(self, path: str, kind: str, texts: list | None = None) -> dict:
         project = self.latex_project(path)
         texts = list(texts or [])

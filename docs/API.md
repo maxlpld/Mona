@@ -241,6 +241,9 @@ Projects are folders in `<documents>/LaTeX/` and `<documents>/Presentations/` (`
 | POST | `/api/v1/docs/latex/figure-text` | the text with a figure inserted at the cursor |
 | POST | `/api/v1/docs/latex/packages` | the text with packages added to the preamble, and those not installed |
 | POST | `/api/v1/docs/latex/table` | a table snippet |
+| GET | `/api/v1/docs/latex/synctex/forward` | 0.31.6: `?path=&file=&line=` → `{boxes: [{page, x, y, w, h}]}` — where a line of a .tex is in the PDF (points from the page's top left) |
+| GET | `/api/v1/docs/latex/synctex/inverse` | `?path=&page=&x=&y=` → `{file, line}` — the line of the project that made that point of the PDF (`file` '' when none) |
+| POST | `/api/v1/docs/latex/check` | `{text, language?}` → `{matches: [{offset, length, message, short, rule, kind, replacements}], language}` — spelling (`kind` spelling), grammar and style mistakes of a piece of LaTeX, offsets in that piece; `{off: true}` when turned off, `{retry: s}` when the server asks to wait |
 | POST | `/api/v1/docs/latex/complete` | completions (commands, environments, labels, citations, files, packages) |
 | POST | `/api/v1/docs/latex/outline` | outline and word count of a text |
 | POST | `/api/v1/docs/latex/compile` | compile in the background `{path, clean, wait}` → `{compiling, result}` |

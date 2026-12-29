@@ -7,6 +7,7 @@ import { Home, pdfThumb, textThumb, locationField, byChanged, byName } from './h
 import { api } from './api.js';
 import { h, icon, button, clear, toast, menu, dialog, confirmDialog, promptDialog, put, popover } from './ui.js';
 import { Editor } from './editor.js';
+import { GrammarChecker } from './latexcheck.js';
 import { ChatView } from './chat.js';
 import { openPdf } from './pdfreader.js';
 import { download } from './preview.js';
@@ -45,6 +46,9 @@ function store(key, value) { try { localStorage.setItem(key, typeof value === 's
 function load(key, json = false) {
   try { const v = localStorage.getItem(key); return json ? JSON.parse(v || 'null') : (v || ''); } catch { return json ? null : ''; }
 }
+// 0.31.6: what the compiler leaves behind, hidden from the file list unless asked for
+const BUILD_FILE = /(^|\/)[^/]*\.(aux|log|fls|fdb_latexmk|out|synctex(\.gz)?|bbl|blg|toc|lof|lot|nav|snm|vrb|xdv|bcf|run\.xml|idx|ilg|ind|glo|gls|glg|ist|acn|acr|alg|lol|thm|dvi)$|(^|\/)pdflatex\d*\.fls$/i;
+const BUILD_DIRS = /(^|\/)(\.spm_build|_minted[^/]*|\.git)(\/|$)/;
 const qs = (o) => '?' + new URLSearchParams(o).toString();
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
 const phone = () => window.matchMedia && window.matchMedia('(max-width: 760px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px)').matches;
@@ -326,8 +330,18 @@ export class LatexView {
       this.editor = new Editor({ tabSize: 2, wrap: c.latex_wrap !== false, fontSize: Math.round((c.latex_font_size || 11) * 1.25),
         onChange: (text) => this.edited(text), onSave: () => this.saveAll(true), onCursor: (cur) => this.cursorMoved(cur) });
       this.completer = new Completer(this);
+      this.checker = new GrammarChecker(this);                     // 0.31.6: spelling and grammar
       this.editor.el.addEventListener('contextmenu', (e) => this.editorMenu(e));
+      // 0.31.6 (asked for): double-click a word of the .tex: the PDF shows where it is
+      this.editor.ta.addEventListener('dblclick', () => setTimeout(() => this.syncToPdf(true), 0));
     }
+    // 0.31.6: double-click the PDF: the .tex opens at that line
+    this.pdfView.addEventListener('dblclick', (e) => {
+      const slot = e.target.closest && e.target.closest('.pdf-page');
+      if (!slot || !this.scale) return;
+      const r = slot.getBoundingClientRect();
+      this.syncToSource(Number(slot.dataset.page), (e.clientX - r.left) / this.scale, (e.clientY - r.top) / this.scale);
+    });
     this.fillRibbon();
     this.renderPdfBar();
     this.renderLogs();
@@ -352,6 +366,53 @@ export class LatexView {
     this.mainEl.style.setProperty('--chat-w', s.chat + 'px');
     for (const k of ['side', 'pdf', 'chat']) this.mainEl.classList.toggle('no-' + k, !s[k + 'Open']);
     this.logEl.hidden = !s.logsOpen;
+  }
+
+  // ------------------------------------------------------------------ 0.31.6: SyncTeX
+  async syncToPdf(quiet = false) {
+    const t = this.tab(this.active);
+    if (!t || t.binary || !/\.tex$/i.test(t.file) || !this.pdfDoc) return;
+    const { line } = this.editor.cursor();
+    let r;
+    try { r = await api.get(`${B}/synctex/forward${qs({ path: this.path, file: t.file, line })}`); }
+    catch (e) { if (!quiet) toast(e.message, 'error'); return; }
+    if (!r.boxes || !r.boxes.length) { if (!quiet) toast('This line is not in the PDF yet: recompile.'); return; }
+    if (!this.sizes.pdfOpen) { this.sizes.pdfOpen = true; this.applySizes(); await this.renderPdf(); }
+    this.showSync(r.boxes);
+  }
+
+  showSync(boxes) {
+    const page = boxes[0].page;
+    const slot = this.pdfView.querySelector(`.pdf-page[data-page="${page}"]`);
+    if (!slot) return;
+    this.pdfView.querySelectorAll('.sync-mark').forEach((m) => m.remove());
+    const sc = this.scale || 1;
+    for (const b of boxes.filter((x) => x.page === page)) {
+      slot.append(h('div', { class: 'sync-mark', style: { left: (b.x * sc - 2) + 'px', top: (b.y * sc - 2) + 'px',
+        width: (b.w * sc + 4) + 'px', height: (b.h * sc + 4) + 'px' } }));
+    }
+    const view = this.pdfView;
+    const vr = view.getBoundingClientRect();
+    const sr = slot.getBoundingClientRect();
+    const target = view.scrollTop + (sr.top - vr.top) + boxes[0].y * sc - view.clientHeight / 3;
+    view.scrollTo({ top: Math.max(0, target), behavior: Math.abs(target - view.scrollTop) > 3000 ? 'auto' : 'smooth' });
+  }
+
+  async syncToSource(page, x, y) {
+    let r;
+    try { r = await api.get(`${B}/synctex/inverse${qs({ path: this.path, page, x: x.toFixed(2), y: y.toFixed(2) })}`); }
+    catch (e) { toast(e.message, 'error'); return; }
+    if (!r.file) { toast('Nothing of your files there (a class or a package made it).'); return; }
+    if (r.file !== this.active) await this.openFile(r.file, { line: r.line });
+    else this.editor.goto(r.line);
+    this.editor.flash(r.line);
+    this.editor.reveal(r.line);
+    const slot = this.pdfView.querySelector(`.pdf-page[data-page="${page}"]`);
+    if (slot) {
+      this.pdfView.querySelectorAll('.sync-mark').forEach((m) => m.remove());
+      const sc = this.scale || 1;
+      slot.append(h('div', { class: 'sync-mark', style: { left: (x * sc - 40) + 'px', top: (y * sc - 9) + 'px', width: '80px', height: '18px' } }));
+    }
   }
 
   dragPdf(e) {
@@ -588,29 +649,62 @@ export class LatexView {
   }
 
   // ------------------------------------------------------------------ files
+  // 0.31.6 (asked for): folders open and close (remembered per project; the active file's folders stay open),
+  // and the build files (.aux, .log, .synctex.gz …) are hidden unless asked for
   renderTree() {
     const info = this.info;
+    const openKey = 'mona-latex-open:' + this.path;
+    if (this.openDirsFor !== this.path) { this.openDirs = new Set(load(openKey, true) || []); this.openDirsFor = this.path; }
+    const showBuild = load('mona-latex-build-files') === '1';
+    const saveOpen = () => store(openKey, [...this.openDirs]);
+    if (this.active && this.active.includes('/')) {
+      const parts = this.active.split('/');
+      for (let i = 1; i < parts.length; i += 1) this.openDirs.add(parts.slice(0, i).join('/'));
+    }
     const head = h('div', { class: 'doc-side-head' }, h('strong', { class: 'grow' }, 'FILES'),
       button('New file', { icon: 'plus', iconOnly: true, kind: 'ghost small', onclick: () => this.newFile(false) }),
       button('New folder', { icon: 'folder', iconOnly: true, kind: 'ghost small', onclick: () => this.newFile(true) }),
-      button('Upload files into the project', { icon: 'upload', iconOnly: true, kind: 'ghost small', onclick: () => this.upload() }));
+      button('Upload files into the project', { icon: 'upload', iconOnly: true, kind: 'ghost small', onclick: () => this.upload() }),
+      button(showBuild ? 'Hide the build files' : 'Show the build files (.aux, .log …)', { icon: showBuild ? 'eye-off' : 'eye', iconOnly: true, kind: 'ghost small',
+        onclick: () => { store('mona-latex-build-files', showBuild ? '0' : '1'); this.renderTree(); } }),
+      button('Close every folder', { icon: 'chevron-up', iconOnly: true, kind: 'ghost small', onclick: () => { this.openDirs.clear(); saveOpen(); this.renderTree(); } }));
     const list = h('div', { class: 'doc-files' });
     const byFolder = {};
-    for (const f of info.files) { const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''; (byFolder[dir] ||= []).push(f); }
-    const folders = ['', ...(info.folders || [])];
-    for (const dir of folders) {
-      const depth = dir ? dir.split('/').length : 0;
-      if (dir) list.append(h('div', { class: 'doc-folder', style: { paddingLeft: (depth - 1) * 12 + 6 + 'px' }, oncontextmenu: (e) => { e.preventDefault(); this.fileMenu(e, dir, true); } }, icon('folder'), baseName(dir)));
-      for (const f of (byFolder[dir] || []).sort((a, b) => a.path.localeCompare(b.path))) {
-        const isMain = f.path === info.main;
-        list.append(h('button', { type: 'button', class: 'doc-file' + (f.path === this.active ? ' active' : ''), title: f.path,
-          style: { paddingLeft: depth * 12 + 6 + 'px' }, onclick: () => this.openFile(f.path),
-          oncontextmenu: (e) => { e.preventDefault(); this.fileMenu(e, f.path, false); } },
-        icon(/\.tex$/.test(f.path) ? 'tex' : IMAGE.test(f.path) ? 'image' : /\.pdf$/i.test(f.path) ? 'file-pdf' : 'file'),
-        h('span', { class: 'grow' }, baseName(f.path)), isMain ? h('span', { class: 'muted small-text' }, 'main') : null,
-        button('More', { icon: 'more', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.fileMenu(e, f.path, false); } })));
+    const files = info.files.filter((f) => showBuild || !BUILD_FILE.test(f.path) || f.path === info.main);
+    for (const f of files) { const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''; (byFolder[dir] ||= []).push(f); }
+    const allDirs = (info.folders || []).filter((d) => showBuild || !BUILD_DIRS.test(d));
+    const shown = (dir) => {                         // every folder above it is open
+      const parts = dir.split('/');
+      for (let i = 1; i < parts.length; i += 1) if (!this.openDirs.has(parts.slice(0, i).join('/'))) return false;
+      return true;
+    };
+    const fileRow = (f, depth) => {
+      const isMain = f.path === info.main;
+      return h('button', { type: 'button', class: 'doc-file' + (f.path === this.active ? ' active' : ''), title: f.path,
+        style: { paddingLeft: depth * 14 + 22 + 'px' }, onclick: () => this.openFile(f.path),
+        oncontextmenu: (e) => { e.preventDefault(); this.fileMenu(e, f.path, false); } },
+      icon(/\.tex$/.test(f.path) ? 'tex' : IMAGE.test(f.path) ? 'image' : /\.pdf$/i.test(f.path) ? 'file-pdf' : 'file'),
+      h('span', { class: 'grow' }, baseName(f.path)), isMain ? h('span', { class: 'muted small-text' }, 'main') : null,
+      button('More', { icon: 'more', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.fileMenu(e, f.path, false); } }));
+    };
+    const walk = (dir, depth) => {                     // folders first, then files, like a file manager
+      const subs = allDirs.filter((d) => (d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') === dir)
+        .sort((a, b) => baseName(a).localeCompare(baseName(b), undefined, { sensitivity: 'base' }));
+      for (const sub of subs) {
+        if (!shown(sub)) continue;
+        const open = this.openDirs.has(sub);
+        const count = files.filter((f) => f.path.startsWith(sub + '/')).length;
+        list.append(h('button', { type: 'button', class: 'doc-folder' + (open ? ' open' : ''), 'aria-expanded': String(open), title: sub,
+          style: { paddingLeft: depth * 14 + 6 + 'px' },
+          onclick: () => { if (open) this.openDirs.delete(sub); else this.openDirs.add(sub); saveOpen(); this.renderTree(); },
+          oncontextmenu: (e) => { e.preventDefault(); this.fileMenu(e, sub, true); } },
+        icon(open ? 'chevron-down' : 'chevron-right'), icon(open ? 'folder-open' : 'folder'), h('span', { class: 'grow' }, baseName(sub)),
+        h('span', { class: 'muted small-text' }, String(count))));
+        if (open) walk(sub, depth + 1);
       }
-    }
+      for (const f of (byFolder[dir] || []).sort((a, b) => baseName(a.path).localeCompare(baseName(b.path), undefined, { sensitivity: 'base' }))) list.append(fileRow(f, depth));
+    };
+    walk('', 0);
     this.outlineEl = h('div', { class: 'doc-outline' });
     put(this.sideEl, head, list, h('div', { class: 'doc-side-head' }, h('strong', {}, 'OUTLINE')), this.outlineEl);
     this.renderOutline();
@@ -730,6 +824,7 @@ export class LatexView {
     }
     put(this.editorHost, this.editor.el);
     this.editor.set(t.text, t.file, { line });
+    if (this.checker) this.checker.refresh();
     this.applyMarkers();
     this.renderOutline();
   }
@@ -1140,7 +1235,8 @@ export class LatexView {
       slot.style.height = Math.floor(vp.height / ratio) + 'px';
       try { await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise; } catch { slot.drawn = false; return; }
       if (token !== this.pdfToken) return;
-      put(slot, canvas);
+      slot.querySelectorAll('canvas').forEach((c) => c.remove());
+      slot.prepend(canvas);                       // 0.31.6: the SyncTeX marks on the page stay
     };
     put(this.pdfView, slots);
     this.pdfView.scrollTop = keep * this.pdfView.scrollHeight;
@@ -1217,14 +1313,25 @@ export class LatexView {
     const autosave = h('input', { type: 'checkbox', checked: c.latex_autosave !== false });
     const author = h('input', { type: 'text', value: c.author || '', placeholder: 'For {{author}} in new projects' });
     const folder = h('input', { type: 'text', value: c.latex_figures_folder || 'figures' });
+    const grammar = h('input', { type: 'checkbox', checked: c.latex_grammar !== false });          // 0.31.6
+    const language = h('select', {}, [['auto', 'Found by itself'], ['en-GB', 'English (UK)'], ['en-US', 'English (US)'], ['fr', 'French'],
+      ['de-CH', 'German (Switzerland)'], ['de-DE', 'German (Germany)'], ['it', 'Italian'], ['es', 'Spanish']].map(([v, l]) =>
+      h('option', { value: v, selected: (c.latex_grammar_language || 'auto') === v }, l)));
+    const gserver = h('input', { type: 'text', value: c.latex_grammar_server || '', placeholder: 'empty: the public checking service' });
     const ok = await dialog('Editor settings', h('div', { class: 'form' },
       h('label', { class: 'field' }, h('span', {}, 'Font size (pt)'), size), h('label', { class: 'field' }, h('span', {}, 'Auto-compile after (ms)'), delay),
       h('label', { class: 'check' }, wrap, ' Wrap long lines'), h('label', { class: 'check' }, autosave, ' Save automatically while typing'),
-      h('label', { class: 'field' }, h('span', {}, 'Author of new projects'), author), h('label', { class: 'field' }, h('span', {}, 'Figures folder'), folder)),
+      h('label', { class: 'field' }, h('span', {}, 'Author of new projects'), author), h('label', { class: 'field' }, h('span', {}, 'Figures folder'), folder),
+      h('label', { class: 'check' }, grammar, ' Underline spelling and grammar mistakes'),
+      h('label', { class: 'field' }, h('span', {}, 'Language of the text'), language),
+      h('label', { class: 'field' }, h('span', {}, 'Checking server'), gserver),
+      h('p', { class: 'muted small-text' }, 'The text of the paragraphs you write (without the LaTeX commands) is sent to the checking server. To keep it on your own computers, run your own checking server and put its address here.')),
     [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', value: () => 'ok' }]);
     if (ok !== 'ok') return;
     await this.setConf({ latex_font_size: +size.value, latex_autocompile_delay_ms: +delay.value, latex_wrap: wrap.checked,
-      latex_autosave: autosave.checked, author: author.value, latex_figures_folder: folder.value.trim() || 'figures' });
+      latex_autosave: autosave.checked, author: author.value, latex_figures_folder: folder.value.trim() || 'figures',
+      latex_grammar: grammar.checked, latex_grammar_language: language.value, latex_grammar_server: gserver.value.trim() });
+    if (this.checker) { this.checker.off = false; this.checker.cache.clear(); this.checker.refresh(); }
     this.editor.setFontSize(Math.round(+size.value * 1.25));
     this.editor.setWrap(wrap.checked);
   }
@@ -1383,6 +1490,36 @@ export class LatexView {
 }
 
 // ================================================================== completions (commands, environments, labels …)
+// 0.31.6 (asked for, like the online editors): the list opens from the first letter after \, the usual commands
+// come first with what they write (\begin{itemize} writes the whole list with its \end), Tab or Enter takes one,
+// and Enter after a \begin{…} line adds its \end{…} (and the first \item of a list); Enter after an \item starts
+// the next \item, and Enter on an empty \item ends the list's items.
+const LIST_ENVS = new Set(['itemize', 'enumerate', 'description']);
+const ENV = (name, body = '$0', opt = '') => ({ label: `begin{${name}}`, hint: 'environment', snippet: `\\begin{${name}}${opt}\n\t${body}\n\\end{${name}}` });
+const SNIPPETS = [
+  ENV('itemize', '\\item $0'), ENV('enumerate', '\\item $0'), ENV('description', '\\item[$0] '),
+  ENV('figure', '\\centering\n\t\\includegraphics[width=0.8\\linewidth]{$0}\n\t\\caption{}\n\t\\label{fig:}', '[htbp]'),
+  ENV('table', '\\centering\n\t\\caption{}\n\t\\label{tab:}\n\t\\begin{tabular}{ll}\n\t\t$0\n\t\\end{tabular}', '[htbp]'),
+  ENV('equation', '$0'), ENV('equation*', '$0'), ENV('align', '$0'), ENV('align*', '$0'), ENV('center', '$0'),
+  ENV('tabular', '$0 & \\\\', '{ll}'), ENV('minipage', '$0', '{0.48\\linewidth}'), ENV('frame', '\\frametitle{$0}'), ENV('abstract', '$0'),
+  ENV('quote', '$0'), ENV('verbatim', '$0'), ENV('subfigure', '\\centering\n\t\\includegraphics[width=\\linewidth]{$0}\n\t\\caption{}', '{0.48\\linewidth}'),
+  { label: 'begin', hint: 'environment', snippet: '\\begin{$0}' }, { label: 'end', hint: 'close', snippet: '\\end{$0}' },
+  { label: 'item', hint: 'list item', snippet: '\\item $0' },
+  ...['section', 'subsection', 'subsubsection', 'chapter', 'paragraph', 'section*', 'subsection*'].map((c) => ({ label: c + '{}', hint: 'heading', snippet: `\\${c}{$0}` })),
+  ...['textbf', 'textit', 'emph', 'underline', 'texttt', 'textsc', 'footnote', 'caption', 'label', 'ref', 'eqref', 'cite', 'url',
+    'mathrm', 'mathbf', 'mathit', 'mathcal', 'text', 'sqrt', 'vec', 'hat', 'bar', 'overline', 'usepackage', 'input', 'include',
+    'vspace', 'hspace', 'si', 'num', 'title', 'author', 'date'].map((c) => ({ label: c + '{}', hint: 'command', snippet: `\\${c}{$0}` })),
+  { label: 'frac{}{}', hint: 'fraction', snippet: '\\frac{$0}{}' }, { label: 'SI{}{}', hint: 'value and unit', snippet: '\\SI{$0}{}' },
+  { label: 'href{}{}', hint: 'link', snippet: '\\href{$0}{}' }, { label: 'textcolor{}{}', hint: 'colour', snippet: '\\textcolor{$0}{}' },
+  { label: 'includegraphics[]{}', hint: 'picture', snippet: '\\includegraphics[width=0.8\\linewidth]{$0}' },
+  { label: 'left( \\right)', hint: 'brackets', snippet: '\\left( $0 \\right)' }, { label: 'sum_{}^{}', hint: 'sum', snippet: '\\sum_{$0}^{}' },
+  { label: 'int_{}^{}', hint: 'integral', snippet: '\\int_{$0}^{}' },
+  ...['centering', 'noindent', 'newline', 'newpage', 'clearpage', 'maketitle', 'tableofcontents', 'hline', 'toprule', 'midrule',
+    'bottomrule', 'linewidth', 'textwidth', 'today', 'LaTeX', 'cdot', 'times', 'pm', 'approx', 'infty', 'partial', 'nabla',
+    'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'theta', 'lambda', 'mu', 'pi', 'sigma', 'tau', 'phi', 'omega', 'Omega', 'Delta',
+    'leq', 'geq', 'neq', 'rightarrow', 'quad', 'qquad', 'ldots', 'dots'].map((c) => ({ label: c, hint: '', snippet: `\\${c}$0` })),
+];
+
 class Completer {
   constructor(view) {
     this.view = view;
@@ -1391,9 +1528,13 @@ class Completer {
     this.items = [];
     this.index = 0;
     view.editor.el.addEventListener('keydown', (e) => this.key(e), true);
-    view.editor.ta.addEventListener('blur', () => setTimeout(() => this.hide(), 150));
+    // 0.31.6: only when the editor has really lost the focus (a moment's blur closed the list while typing)
+    view.editor.ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== view.editor.ta) this.hide(); }, 150));
     view.editor.ta.addEventListener('beforeinput', (e) => this.dollar(e));
+    view.editor.ta.addEventListener('click', () => this.hide());
   }
+
+  isTex() { const t = this.view.tab(this.view.active); return t && !t.binary && /\.(tex|sty|cls|bib)$/i.test(t.file); }
 
   context() {
     const ta = this.view.editor.ta;
@@ -1422,12 +1563,22 @@ class Completer {
   }
 
   async typed(force = false) {
-    const { kind, prefix } = this.context();
-    if (!kind || (kind === 'command' && prefix.length < 2 && !force)) { this.hide(); return; }
+    if (!this.isTex()) { this.hide(); return; }
+    const ctx = this.context();
+    const { kind, prefix } = ctx;
+    if (!kind || (kind === 'command' && prefix.length < 1 && !force)) { this.hide(); return; }
     const all = await this.words(kind);
+    const now = this.context();                       // still the same place after the answer came
+    if (now.kind !== kind || now.prefix !== prefix) return;
     const p = prefix.toLowerCase();
-    const items = all.filter((w) => w.toLowerCase().startsWith(p)).slice(0, 60);
-    if (!items.length || (items.length === 1 && items[0] === prefix && !force)) { this.hide(); return; }
+    let items = [];
+    if (kind === 'command') {
+      const seen = new Set();
+      for (const sn of SNIPPETS) if (sn.label.toLowerCase().startsWith(p)) { items.push(sn); seen.add(sn.label.replace(/[{[(].*$/, '')); }
+      for (const w of all) if (w.toLowerCase().startsWith(p) && !seen.has(w)) { items.push({ label: w, hint: '' }); seen.add(w); }
+    } else items = all.filter((w) => w.toLowerCase().startsWith(p)).map((w) => ({ label: w, hint: '' }));
+    items = items.slice(0, 60);
+    if (!items.length || (items.length === 1 && items[0].label === prefix && !force)) { this.hide(); return; }
     this.kind = kind;
     this.prefix = prefix;
     this.items = items;
@@ -1437,17 +1588,14 @@ class Completer {
 
   show() {
     const ed = this.view.editor;
-    if (!this.box) { this.box = h('div', { class: 'completions', role: 'listbox' }); ed.el.append(this.box); }
-    put(this.box, this.items.map((w, i) => h('div', { class: 'completion' + (i === this.index ? ' active' : ''), role: 'option',
-      onmousedown: (e) => { e.preventDefault(); this.index = i; this.accept(); } }, w)));
-    const line = ed.cursor().line;
-    const node = ed.hl.children[line - 1];
-    const col = ed.cursor().col;
-    const cw = parseFloat(getComputedStyle(ed.ta).fontSize) * 0.6;
-    const top = node ? node.offsetTop + node.offsetHeight : 0;
-    this.box.style.top = top + 'px';
-    this.box.style.left = Math.min(Math.max(0, (col - 1) * cw + 40), ed.el.clientWidth - 280) + 'px';
+    if (!this.box) { this.box = h('div', { class: 'completions', role: 'listbox' }); ed.inner.append(this.box); }
+    put(this.box, this.items.map((it, i) => h('div', { class: 'completion' + (i === this.index ? ' active' : ''), role: 'option',
+      'aria-selected': String(i === this.index), onmousedown: (e) => { e.preventDefault(); this.index = i; this.accept(); } },
+    h('span', {}, (this.kind === 'command' ? '\\' : '') + it.label), it.hint ? h('span', { class: 'cmp-hint' }, it.hint) : null)));
+    const xy = ed.caretXY();                           // 0.31.6: right under the cursor, wrapped lines too
     this.box.hidden = false;
+    this.box.style.top = (xy.top + xy.height + 2) + 'px';
+    this.box.style.left = Math.max(0, Math.min(xy.left - 8, ed.inner.clientWidth - 290)) + 'px';
     const active = this.box.children[this.index];
     if (active) active.scrollIntoView({ block: 'nearest' });
   }
@@ -1456,20 +1604,105 @@ class Completer {
 
   key(e) {
     if (e.ctrlKey && e.key === ' ') { e.preventDefault(); this.typed(true); return; }
-    if (!this.items.length || !this.box || this.box.hidden) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); this.index = (this.index + 1) % this.items.length; this.show(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); this.index = (this.index - 1 + this.items.length) % this.items.length; this.show(); }
-    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); this.accept(); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.hide(); }
+    if (this.items.length && this.box && !this.box.hidden) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); this.index = (this.index + 1) % this.items.length; this.show(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); this.index = (this.index - 1 + this.items.length) % this.items.length; this.show(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); this.accept(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.hide(); }
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && this.isTex() && this.smartEnter()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+
+  // Enter after \begin{env}: its \end; in a list, the next \item (an empty \item ends the items)
+  smartEnter() {
+    const ed = this.view.editor;
+    const ta = ed.ta;
+    const s = ta.selectionStart;
+    if (s !== ta.selectionEnd) return false;
+    const v = ta.value;
+    const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+    let lineEnd = v.indexOf('\n', s);
+    if (lineEnd < 0) lineEnd = v.length;
+    const before = v.slice(lineStart, s);
+    const after = v.slice(s, lineEnd);
+    const indent = before.match(/^\s*/)[0];
+    const unit = '  ';
+    let m = before.match(/^\s*\\begin\{([^}]+)\}(\[[^\]]*\]|\{[^}]*\})*\s*$/);
+    if (m && !after.trim()) {
+      const env = m[1].trim();
+      if (!this.closed(v, s, env)) {
+        const first = LIST_ENVS.has(env) ? '\\item ' : '';
+        ed.insert(`\n${indent}${unit}${first}\n${indent}\\end{${env}}`);
+        const at = s + 1 + indent.length + unit.length + first.length;
+        ta.setSelectionRange(at, at);
+        return true;
+      }
+      return false;
+    }
+    m = before.match(/^(\s*)\\item(\[[^\]]*\])?(\s*)(.*)$/);
+    if (m && this.inList(v, s)) {
+      if (!m[4].trim() && !after.trim()) {                // an empty \item: the items end here
+        ed.insert(indent.slice(0, Math.max(0, indent.length - unit.length)), lineStart, lineEnd);
+        return true;
+      }
+      ed.insert(`\n${m[1]}\\item `);
+      return true;
+    }
+    return false;
+  }
+
+  closed(v, s, env) {                                   // is the \begin{env} before s already closed below?
+    const re = new RegExp('\\\\(begin|end)\\{' + env.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\}', 'g');
+    re.lastIndex = s;
+    let depth = 1;
+    let m;
+    while ((m = re.exec(v))) {
+      depth += m[1] === 'begin' ? 1 : -1;
+      if (depth === 0) return true;
+    }
+    return false;
+  }
+
+  inList(v, s) {                                         // the innermost open environment is a list
+    const re = /\\(begin|end)\{([^}]+)\}/g;
+    const stack = [];
+    let m;
+    const text = v.slice(0, s);
+    while ((m = re.exec(text))) {
+      if (m[1] === 'begin') stack.push(m[2]);
+      else if (stack.length && stack[stack.length - 1] === m[2]) stack.pop();
+    }
+    return stack.length > 0 && LIST_ENVS.has(stack[stack.length - 1]);
   }
 
   accept() {
-    const word = this.items[this.index];
+    const it = this.items[this.index];
+    if (!it) return;
     const kind = this.kind;
     const ed = this.view.editor;
     const ta = ed.ta;
     const s = ta.selectionStart;
     this.hide();
+    if (kind === 'command' && it.snippet) {             // writes the whole thing, the cursor where it belongs
+      const v = ta.value;
+      const from = s - this.prefix.length - 1;
+      const lineStart = v.lastIndexOf('\n', from - 1) + 1;
+      const indent = v.slice(lineStart, from).match(/^\s*/)[0];
+      let end = s;
+      while (end < v.length && /[A-Za-z@*]/.test(v[end])) end += 1;   // the rest of a word already there
+      const text = it.snippet.replace(/\n/g, '\n' + indent).replace(/\t/g, '  ');
+      const at = text.indexOf('$0');
+      ed.insert(text.replace('$0', ''), from, end);
+      const pos = from + (at < 0 ? text.length : at);
+      ta.setSelectionRange(pos, pos);
+      if (/\\(begin|ref|eqref|cite|input|includegraphics|usepackage|label)\{\$0/.test(it.snippet) || /\\begin\{\$0/.test(it.snippet)) setTimeout(() => this.typed(true), 0);
+      return;
+    }
+    const word = it.label;
     ed.insert(word, s - this.prefix.length, s);
     let after = ta.selectionStart;
     const v = ta.value;
@@ -1477,10 +1710,13 @@ class Completer {
       const lineStart = v.lastIndexOf('\n', after - 1) + 1;
       if (/\\begin\{[^}]*$/.test(v.slice(lineStart, after))) {
         if (v[after] === '}') after += 1; else ed.insert('}', after, after), after += 1;
-        const indent = v.slice(lineStart).match(/^\s*/)[0];
-        ed.insert(`\n${indent}  \n${indent}\\end{${word}}`, after, after);
-        ta.setSelectionRange(after + indent.length + 3, after + indent.length + 3);
-      }
+        if (!this.closed(ta.value, after, word)) {
+          const indent = v.slice(lineStart).match(/^\s*/)[0];
+          const first = LIST_ENVS.has(word) ? '\\item ' : '';
+          ed.insert(`\n${indent}  ${first}\n${indent}\\end{${word}}`, after, after);
+          ta.setSelectionRange(after + indent.length + 3 + first.length, after + indent.length + 3 + first.length);
+        } else ta.setSelectionRange(after, after);
+      } else if (v[after] === '}') ta.setSelectionRange(after + 1, after + 1);
       return;
     }
     if (kind === 'command' && BRACED.has(word)) {

@@ -34,6 +34,10 @@ DEFAULTS = {
     'latex_autocompile_delay_ms': 1200,
     'latex_autosave': True,
     'latex_figures_folder': 'figures',
+    'latex_grammar': True,          # 0.31.6: spelling and grammar underlined in the LaTeX editor
+    'latex_grammar_language': 'auto',
+    'latex_grammar_server': '',     # '' → the public checking service; your own server's address works too
+    'latex_grammar_mother': '',     # your mother tongue (e.g. fr): false friends are flagged too
     'latex_font_size': 11,
     'latex_wrap': True,
     'latex_default_template': 'Article',

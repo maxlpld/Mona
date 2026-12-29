@@ -1223,8 +1223,11 @@ pre.code-line { margin: 6px 0; padding: 6px 10px; background: var(--code-bg); bo
 .doc-side-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px 2px; font-size: 11px; letter-spacing: .06em; color: var(--muted); }
 .doc-files { display: flex; flex-direction: column; padding: 2px 4px 8px; }
 .doc-file, .doc-folder, .outline-item { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--text); text-align: left;
-  padding: 3px 6px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; min-height: 26px; }
-.doc-folder { color: var(--muted); cursor: default; }
+  padding: 3px 6px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; min-height: 26px; width: 100%; min-width: 0; }
+.doc-file .grow, .doc-folder .grow { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.doc-folder { color: var(--text); cursor: pointer; width: 100%; }
+.doc-folder:hover { background: var(--surface-alt); }
+.doc-folder .icon:first-child { width: 12px; height: 12px; }
 .doc-file:hover, .outline-item:hover { background: var(--surface-alt); }
 .doc-file.active { background: var(--selection); }
 .doc-file .btn.tiny { opacity: 0; } .doc-file:hover .btn.tiny, .doc-file:focus-within .btn.tiny { opacity: 1; }
@@ -2744,3 +2747,50 @@ html.frameless body { border-radius: 0; }
 .pdf-grip:hover, .doc-main.resizing .pdf-grip { background: var(--accent); opacity: .5; }
 .doc-main.resizing { user-select: none; cursor: col-resize; }
 @media (max-width: 760px), (max-height: 500px) and (orientation: landscape) and (max-width: 1000px) { .pdf-grip { display: none; } }
+
+/* 0.31.6: LaTeX in colours (readable on the dark and the light themes) */
+.t-tex-cmd { color: #5aa2ff; }
+.t-tex-env-cmd { color: #c678dd; font-weight: 600; }
+.t-tex-env { color: #e0a64b; font-weight: 600; }
+.t-tex-sec { color: var(--text); font-weight: 700; }
+.t-tex-ref { color: #3fb39b; }
+.t-tex-math { color: #56b665; }
+.t-tex-item { color: #e5737f; font-weight: 600; }
+.t-tex-brace { color: var(--muted); }
+[data-theme="light"] .t-tex-cmd, .theme-light .t-tex-cmd { color: #1f5fd1; }
+[data-theme="light"] .t-tex-env, .theme-light .t-tex-env { color: #a6620a; }
+[data-theme="light"] .t-tex-math, .theme-light .t-tex-math { color: #237a32; }
+[data-theme="light"] .t-tex-ref, .theme-light .t-tex-ref { color: #0e7f6a; }
+/* 0.31.6: a selection that lets the text show through (it was the text's own colour: the word disappeared) */
+.ed-ta::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: transparent; }
+.ed-hl .l.flash { animation: ed-flash 1.8s ease-out; }
+@keyframes ed-flash { 0%, 40% { background: color-mix(in srgb, #ffd54a 45%, transparent); } 100% { background: transparent; } }
+/* 0.31.6: spelling (red), grammar (orange) and style (blue) underlines */
+.gm { text-decoration: underline wavy; text-decoration-skip-ink: none; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.gm-spelling { text-decoration-color: #ef4444; }
+.gm-grammar { text-decoration-color: #f59e0b; }
+.gm-style { text-decoration-color: #60a5fa; }
+.gm-pop { position: absolute; z-index: 30; max-width: 360px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font: 13px/1.4 var(--sans, system-ui); }
+.gm-pop .gm-msg { color: var(--text); }
+.gm-pop .gm-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.gm-pop .gm-fixes { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-pop .gm-fix { border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); border-radius: 6px; padding: 3px 8px; cursor: pointer; font-weight: 600; }
+.gm-pop .gm-fix:hover { border-color: var(--accent); }
+/* 0.31.6: SyncTeX — where the text is in the PDF */
+.pdf-page { position: relative; }
+.sync-mark { position: absolute; background: rgba(255, 213, 74, .38); outline: 1px solid rgba(230, 170, 0, .8); border-radius: 2px; pointer-events: none;
+  animation: sync-fade 4s ease-out forwards; }
+@keyframes sync-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.completions .completion { display: flex; gap: 10px; align-items: baseline; font-family: var(--mono); }
+.completions .completion .cmp-hint { margin-left: auto; color: var(--muted); font-size: 11px; font-family: var(--sans, system-ui); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .t-tex-cmd { color: #1f5fd1; }
+  :root:not([data-theme="dark"]) .t-tex-env { color: #a6620a; }
+  :root:not([data-theme="dark"]) .t-tex-math { color: #237a32; }
+  :root:not([data-theme="dark"]) .t-tex-ref { color: #0e7f6a; }
+}
+/* 0.31.6: a slim scroll bar under the LaTeX tools (the desktop app drew a thick one) */
+.latex-page .doc-ribbon::-webkit-scrollbar { height: 4px; }
+.latex-page .doc-ribbon::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.doc-side::-webkit-scrollbar { width: 6px; height: 6px; }

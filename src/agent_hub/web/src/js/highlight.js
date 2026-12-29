@@ -217,9 +217,77 @@ function yamlLine(line) {
   return [codeLine('yaml', line, null)[0], null];
 }
 
-function texLine(line) {
-  return [escapeHtml(line).replace(/(%.*)$/, '<span class="t-com">$1</span>')
-    .replace(/(\\[A-Za-z@]+)/g, '<span class="t-kw">$1</span>').replace(/(\$[^$]*\$)/g, '<span class="t-str">$1</span>'), null];
+// 0.31.6: LaTeX in colours — commands, \begin/\end and their environment, section titles, labels and references,
+// maths (inline, and display maths over several lines), braces and comments each their own colour
+const TEX_MATH_ENVS = /^(equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat)\*?$/;
+const TEX_SECTION = /^(part|chapter|section|subsection|subsubsection|paragraph|subparagraph|title|caption|frametitle)\*?$/;
+const TEX_REF = /^(label|ref|eqref|autoref|cref|Cref|pageref|nameref|cite[a-zA-Z]*|parencite|textcite|autocite|input|include|includegraphics|usepackage|documentclass|bibliography|addbibresource|url|href)$/;
+function texLine(line, state) {
+  let out = '';
+  let i = 0;
+  let math = state && state.math;             // '' | '$$' | '\\]' | 'env:<name>'
+  let mathStart = 0;
+  const n = line.length;
+  const flushMath = (end) => { out += span('tex-math', line.slice(mathStart, end)); };
+  while (i < n) {
+    if (math) {
+      let close = -1;
+      let len = 0;
+      if (math === '$') { for (let j = i; j < n; j += 1) { if (line[j] === '$' && line[j - 1] !== '\\') { close = j; len = 1; break; } } }
+      else if (math === '\\)' || math === '\\]' || math === '$$') { close = line.indexOf(math, i); len = math.length; }
+      else { const m = line.slice(i).match(new RegExp('\\\\end\\{' + math.slice(4).replace(/[*]/g, '\\*') + '\\}')); if (m) { close = i + m.index; len = 0; } }
+      if (close < 0) { flushMath(n); return [out, { math }]; }
+      flushMath(close + len);
+      i = close + len;
+      math = '';
+      continue;
+    }
+    const c = line[i];
+    if (c === '%' && line[i - 1] !== '\\') { out += span('com', line.slice(i)); return [out, null]; }
+    if (c === '$') {
+      const dbl = line[i + 1] === '$';
+      math = dbl ? '$$' : '$';
+      mathStart = i;
+      i += dbl ? 2 : 1;
+      continue;
+    }
+    if (c === '\\') {
+      const nx = line[i + 1];
+      if (nx === '(' || nx === '[') { math = nx === '(' ? '\\)' : '\\]'; mathStart = i; i += 2; continue; }
+      const m = /^[A-Za-z@]+\*?/.exec(line.slice(i + 1));
+      if (!m) { out += span('tex-cmd', line.slice(i, i + 2)); i += 2; continue; }
+      const name = m[0];
+      const end = i + 1 + name.length;
+      const arg = /^(\[[^\]]*\])?\{([^{}]*)\}/.exec(line.slice(end));
+      if ((name === 'begin' || name === 'end') && arg) {
+        const env = arg[2];
+        out += span('tex-env-cmd', '\\' + name) + (arg[1] ? span('tex-brace', arg[1]) : '') + span('tex-brace', '{') + span('tex-env', env) + span('tex-brace', '}');
+        i = end + arg[0].length;
+        if (name === 'begin' && TEX_MATH_ENVS.test(env.trim())) { math = 'env:' + env.trim(); mathStart = i; }
+        continue;
+      }
+      if (TEX_SECTION.test(name) && arg) {
+        out += span('tex-cmd', '\\' + name) + (arg[1] ? span('tex-brace', arg[1]) : '') + span('tex-brace', '{') + span('tex-sec', arg[2]) + span('tex-brace', '}');
+        i = end + arg[0].length;
+        continue;
+      }
+      if (TEX_REF.test(name) && arg) {
+        out += span('tex-cmd', '\\' + name) + (arg[1] ? span('tex-brace', arg[1]) : '') + span('tex-brace', '{') + span('tex-ref', arg[2]) + span('tex-brace', '}');
+        i = end + arg[0].length;
+        continue;
+      }
+      out += span(name === 'item' ? 'tex-item' : 'tex-cmd', '\\' + name);
+      i = end;
+      continue;
+    }
+    if (c === '{' || c === '}' || c === '[' || c === ']') { out += span('tex-brace', c); i += 1; continue; }
+    let j = i + 1;
+    while (j < n && !'%$\\{}[]'.includes(line[j])) j += 1;
+    out += escapeHtml(line.slice(i, j));
+    i = j;
+  }
+  if (math) { flushMath(n); return [out, math === '$' ? null : { math }]; }
+  return [out, null];
 }
 
 // Every line of `text` as HTML for language `lang` (from languageOf). Very large files are only escaped.
@@ -236,7 +304,7 @@ export function highlightLines(text, lang, maxChars = 600_000) {
     else if (lang === 'css') r = cssLine(line, state);
     else if (lang === 'markdown') r = markdownLine(line, state);
     else if (lang === 'yaml') r = yamlLine(line);
-    else if (lang === 'tex') r = texLine(line);
+    else if (lang === 'tex') r = texLine(line, state);
     else r = codeLine(lang, line, state);
     out[n] = r[0];
     state = r[1];

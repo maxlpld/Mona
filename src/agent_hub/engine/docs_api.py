@@ -57,6 +57,13 @@ class DocsRoutes:
                                                                       str(q.get('options', ''))))
         r('POST', b + '/latex/table', lambda q: d().table_snippet(int(q.get('rows') or 3), int(q.get('cols') or 3),
                                                                  bool(q.get('booktabs', True))))
+        # 0.31.6: SyncTeX — a line of the .tex to its place in the PDF, and back
+        r('GET', b + '/latex/synctex/forward', lambda q: d().latex_synctex_forward(self._dq(q, 'path'), self._dq(q, 'file'),
+                                                                                 int(self._dq(q, 'line') or 1)))
+        r('GET', b + '/latex/synctex/inverse', lambda q: d().latex_synctex_inverse(self._dq(q, 'path'), int(self._dq(q, 'page') or 1),
+                                                                                 float(self._dq(q, 'x') or 0), float(self._dq(q, 'y') or 0)))
+        # 0.31.6: spelling and grammar of a piece of LaTeX
+        r('POST', b + '/latex/check', lambda q: d().latex_check(str(q.get('text', '')), str(q.get('language', '') or '')))
         r('POST', b + '/latex/complete', lambda q: d().latex_complete(str(q.get('path', '')), str(q.get('kind', '')),
                                                                      list(q.get('texts') or [])))
         r('POST', b + '/latex/outline', lambda q: d().latex_outline(str(q.get('text', ''))))
