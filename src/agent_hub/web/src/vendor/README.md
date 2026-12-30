@@ -11,6 +11,7 @@ Served by the engine itself, so the interface never loads anything from another 
 | manifold | Manifold (solid modelling) | 4.0.0  | Apache-2.0 | npm package `manifold-3d`, `manifold.js`, `manifold.wasm`, `package.json` |
 | opentype | opentype.js (letter outlines) | 2.0.2 | MIT     | npm package `opentype.js`, `dist/opentype.min.mjs` |
 | xterm   | xterm.js and its fit add-on | 6.0.0, 0.11.0 | MIT | npm packages `@xterm/xterm` (`lib/xterm.mjs`, `css/xterm.css`) and `@xterm/addon-fit` (`lib/addon-fit.mjs`) |
+| polyclip | polygon-clipping (union, difference, intersection, exclusion of shapes) | 0.15.7 | MIT | npm package `polygon-clipping`, `dist/polygon-clipping.umd.min.js` (its splaytree and robust-predicates included) |
 
 `pdfjs/` holds `pdf.min.js` and `pdf.worker.min.js` (renamed from `.mjs`), the character maps (`cmaps/`), the
 standard fonts (`standard_fonts/`), the image decoders (`wasm/`, with their own licence files) and colour profiles

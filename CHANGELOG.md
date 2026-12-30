@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.32.1 — The picture editor: everything of a paint and a vector program, and nothing lost when you come back
+
+- **Coming back to a picture, everything can still be changed** (reported: an arrow could not be removed after closing
+  and opening the picture again). Two causes, both fixed: Undo only knew what was done since the picture was opened,
+  and a thin line was hard to pick (the click had to land on the line itself). Now every save is **kept as a version**
+  (the last 40) on the engine: **Undo and Redo work after closing the picture, days later, on another computer**, and
+  the new **History** panel (and the clock button) shows every version with a small picture, to go back to any of them —
+  going back keeps the current one too. The **Layers** panel lists the **shapes of each layer** (Arrow, Text “…”,
+  Rectangle…), to pick, hide or delete any of them; a thin line or a small mark is picked from a few pixels away. A
+  picture inside the documents folder keeps its layers in the offline copy of the desktop app as well.
+- **A menu bar with every tool**, organised as in a paint program and a vector drawing program (asked for): Picture,
+  Edit, Select, View, Image, Layer, Colours, Filters, Shapes, Path, Text, Tools, Mona. Each menu opens as a panel with
+  its sections side by side, icons and shortcuts; what cannot be used yet is greyed. **Search every tool** (the / key)
+  finds any command by its name. The tools on the left stay, with new ones.
+- **New tools and commands**: layer masks (add — white, black, from the selection or the transparency — paint on them,
+  invert, apply, delete); guides, grid and snapping; perspective (drag four corners), warp, measure and straighten,
+  rotate by any angle, offset, skew, print resolution (written into the file); selections from the transparency or the
+  mask, border, sharpen, remove holes, stroke the selection, selection to a shape; copy merged, merge visible, new from
+  visible, duplicate as a new picture, histogram; 26 colour tools in all (colorize, channel mixer, shadows and
+  highlights, colour temperature, equalize, white balance, gradient map, extract a component, dither…) and 54 filters
+  (motion and zoom blur, selective blur, high pass, red eyes, lens distortion, ripple, waves, whirl and pinch, polar
+  coordinates, spherize, kaleidoscope, newsprint, long shadow, lens flare, noises, Laplace, difference of Gaussians,
+  neon, convolution matrix, dilate, erode, cartoon, oil painting, photocopy, pencil drawing, border, round corners,
+  tile, checkerboard, grid, plasma…). For shapes: the **Path** menu (union, difference, intersection, exclusion,
+  division, combine, break apart, outset, inset, stroke to path, simplify, reverse), calligraphy pen, spiral, spray,
+  shape eraser, gradient fills, arrow heads, blur, drop shadow and glow, clip and mask, text on a path, arrange in a
+  grid, transform by numbers, hide and lock.
+- **Mona uses all of it**: `image_commands` lists every command of the open editor, `image_run` runs them one after the
+  other (on a region, a layer or shapes she names); each change can be undone.
+- **Mona only in the right panel**: the message bar under the picture is gone; you write to Mona in the Mona panel
+  (beside a chat: a text box there; elsewhere: her chat). In a chat, **Attach to the message** puts the drawn picture
+  in the message box, where you write as usual.
+- Engine: versions in `history/` and `redo/` of each picture (layers shared, not copied), masks `M_<layer>.png`, the
+  command bridge (`image.command`), routes in docs/API.md. Web: `imagemenus.js`, `imageextras.js`, `imagefx.js`,
+  `imagepaths.js`; polygon-clipping 0.15.7 (MIT) vendored for the Path menu.
+
 ## 0.32.0 — The picture editor: every picture, where it is used, and Mona on it with you
 
 - **A picture editor wherever there are pictures** (asked for): in **LaTeX** click a figure in the file list, click a

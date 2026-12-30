@@ -17,7 +17,9 @@
 import { api } from './api.js';
 import { h, icon, button, toast, notice, menu, popover, put, clear, confirmDialog, promptDialog, dialog } from './ui.js';
 import { saveAs } from './save.js';
-import { canvas, copyCanvas, clamp, hexRgb, rgbHex, ADJUSTMENTS, adjust, FILTERS, filter, colourRegion, maskCanvas, maskOutline,
+import { extras, EXTRA_TOOLS } from './imageextras.js';
+import { menubar, ALL_ADJUSTMENTS, ALL_FILTERS } from './imagemenus.js';
+import { canvas, copyCanvas, clamp, hexRgb, rgbHex, colourRegion, maskCanvas, maskOutline,
   heal, blur, curveLut, parsePath, pathString, shapeToPath, smoothPath, polygonPoints, arrowSvg } from './imagetools.js';
 
 const B = '/api/v1/images';
@@ -72,12 +74,16 @@ const TOOLS = [
   ['text', 'Text', 'text', 'vector', 'vector', 'T'],
   ['sketch', 'Sketch for Mona (what you want, roughly)', 'marker', 'mona', 'sketch', 'Q'],
 ];
+for (const t of EXTRA_TOOLS) {                       // 0.32.1: perspective, warp, measure, calligraphy, spiral, spray, shape eraser
+  const at = TOOLS.map((x) => x[3]).lastIndexOf(t[3]);
+  TOOLS.splice(at + 1, 0, t);
+}
 const TOOL = Object.fromEntries(TOOLS.map((t) => [t[0], { key: t[0], label: t[1], icon: t[2], group: t[3], works: t[4], keys: t[5] }]));
 const PAINT = new Set(['brush', 'pencil', 'airbrush', 'eraser', 'clone', 'heal', 'smudge', 'blurbrush', 'dodge']);
 const DEFAULT_OPT = { size: 18, hardness: 0.75, opacity: 1, flow: 0.25, tolerance: 32, contiguous: true, merged: false, gradient: 'linear', gradientTo: 'bg',
   selMode: 'replace', fill: '#ffffff', fillOn: false, stroke: '#1a1a1a', strokeOn: true, width: 3, dash: '', radius: 0, sides: 5, star: false, inner: 0.5,
   font: 'Inter, Helvetica, Arial, sans-serif', fontSize: 36, bold: false, italic: false, sketchColour: SKETCH_COLOUR, sketchWidth: 5, dodgeMode: 'dodge',
-  exposure: 0.25, blurMode: 'blur', strength: 0.5, aligned: true, bothHeads: false, opacityShape: 1, feather: 0 };
+  exposure: 0.25, blurMode: 'blur', strength: 0.5, aligned: true, bothHeads: false, opacityShape: 1, feather: 0, turns: 3, nib: 16, nibAngle: 30, thinning: 0.4, sprayRadius: 60, sprayCount: 3, sprayScale: 30, sprayRotate: 30 };
 
 function loadOpt() { try { return Object.assign({}, DEFAULT_OPT, JSON.parse(localStorage.getItem(OPTS) || '{}')); } catch { return { ...DEFAULT_OPT }; } }
 function storeOpt(o) { try { localStorage.setItem(OPTS, JSON.stringify(o)); } catch {} }
@@ -191,7 +197,12 @@ export class ImageEditor {
     this.panel = this.opt.panel || 'layers';
     this.saving = null;
     this.gone = false;
+    this.client = CLIENT;
+    this.TOOLS_ALL = TOOLS;
+    this.view = this.opt.view || {};
   }
+
+  storeOptions() { storeOpt(this.opt); }
 
   // ------------------------------------------------------------------ mounting
   async mount() {
@@ -207,13 +218,15 @@ export class ImageEditor {
     this.viewport = h('div', { class: 'ie-viewport', tabindex: '0', 'aria-label': 'The picture' }, this.world, this.ants);
     this.status = h('span', { class: 'ie-status muted small-text' });
     this.coords = h('span', { class: 'ie-coords muted small-text' });
-    this.askBox = h('textarea', { rows: 1, class: 'ie-ask-text', placeholder: o.attach ? 'Add a message for Mona (sent with the picture)…' : 'Tell Mona what to do — e.g. “remove my sketches and draw it properly”' });
+    // the message to Mona is written in the Mona panel on the right (0.32.1: no bar under the picture)
+    this.askBox = h('textarea', { rows: 3, class: 'ie-ask-text', placeholder: 'Tell Mona what to do — e.g. “remove my sketches and draw it properly”' });
     this.askBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.ask(); } e.stopPropagation(); });
     this.stage = h('div', { class: 'ie-stage' }, this.optsEl, this.viewport,
-      h('div', { class: 'ie-foot' }, this.colourWell(), this.coords, h('span', { class: 'spacer' }), this.status),
-      h('div', { class: 'ie-ask' }, icon('ai'), this.askBox, button(o.attach ? 'Attach and send' : 'Ask Mona', { icon: 'arrow-up', iconOnly: true, kind: 'primary small', onclick: () => this.ask() })));
+      h('div', { class: 'ie-foot' }, this.colourWell(), this.coords, h('span', { class: 'spacer' }), this.status));
     this.sideEl = h('aside', { class: 'ie-side' });
-    this.root.append(this.topEl, h('div', { class: 'ie-body' }, this.toolsEl, this.stage, this.sideEl));
+    this.loadGuides();
+    this.menuEl = menubar(this);
+    this.root.append(this.topEl, this.menuEl, h('div', { class: 'ie-body' }, this.toolsEl, this.stage, this.sideEl));
     put(o.host, this.root);
     this.onKeyBound = (e) => this.onKey(e);
     if (o.compact) this.root.addEventListener('keydown', this.onKeyBound); else window.addEventListener('keydown', this.onKeyBound, true);   // over a page: before its own keys
@@ -228,6 +241,7 @@ export class ImageEditor {
     this.renderSide();
     this.antsTimer = setInterval(() => { if (this.sel) this.drawAnts(); }, 160);
     if (!o.compact) this.viewport.focus();
+    this.sendCatalog();
   }
 
   destroy() {
@@ -259,6 +273,13 @@ export class ImageEditor {
           const bmp = await loadImage(URL.createObjectURL(await r.blob()));
           la.el.getContext('2d').drawImage(bmp, 0, 0);
           URL.revokeObjectURL(bmp.src);
+          if (m.mask) {
+            const rm = await api.request('GET', `${B}/${this.id}/layer/${m.id}?mask=1&rev=${info.rev}`, undefined, { raw: true, noCache: true });
+            const mb = await loadImage(URL.createObjectURL(await rm.blob()));
+            la.mask = canvas(info.width, info.height);
+            la.mask.getContext('2d').drawImage(mb, 0, 0);
+            URL.revokeObjectURL(mb.src);
+          }
         } catch (e) { toast(e.message, 'error'); }
       } else {
         la.el = document.createElementNS(SVGNS, 'svg');
@@ -298,6 +319,7 @@ export class ImageEditor {
       }
       this.styleLayer(la);
       this.world.append(el);
+      if (la.kind === 'raster' && (la.mask || la.maskUrl)) this.refreshMask(la);
     }
     this.ui.setAttribute('viewBox', `0 0 ${this.W} ${this.H}`);
     this.ui.setAttribute('width', this.W); this.ui.setAttribute('height', this.H);
@@ -313,7 +335,7 @@ export class ImageEditor {
 
   layer(id = this.active) { return this.layers.find((l) => l.id === id); }
   meta() { return this.layers.map((l) => ({ id: l.id, name: l.name, kind: l.kind, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: !!l.locked,
-    ...(l.kind !== 'raster' ? { svg: l.el.innerHTML } : {}) })); }
+    ...(l.kind !== 'raster' ? { svg: l.el.innerHTML } : l.mask ? { mask: true } : {}) })); }
 
   addLayer(kind, name, { above = this.active, fill = null } = {}) {
     const la = { id: uid().slice(0, 8), name: name || (kind === 'raster' ? 'Layer' : kind === 'sketch' ? 'Sketch for Mona' : 'Shapes'), kind, visible: true, opacity: 1, blend: 'normal', locked: false };
@@ -335,6 +357,10 @@ export class ImageEditor {
 
   // the layer a tool works on: the active one if it is of the right kind, else the nearest of that kind (made if needed)
   target(kind) {
+    if (kind === 'raster' && this.maskEdit) {                     // 0.32.1: painting on the layer's mask
+      const m = this.layer();
+      if (m && m.mask) { const proxy = { id: 'mask:' + m.id, kind: 'raster', parent: m, locked: false, name: m.name + ' (mask)' }; Object.defineProperty(proxy, 'el', { get: () => m.mask }); return proxy; }
+    }
     const a = this.layer();
     if (kind === 'any') return a;
     if (a && a.kind === kind && !a.locked) return a;
@@ -358,13 +384,19 @@ export class ImageEditor {
   // ------------------------------------------------------------------ history (Ctrl+Z here; Mona's changes: on the engine too)
   snap(lids) {
     const px = {};
-    for (const id of lids) { const l = this.layer(id); if (l && l.kind === 'raster') px[id] = copyCanvas(l.el); }
+    for (const id of lids) {
+      if (String(id).startsWith('mask:')) { const l = this.layer(id.slice(5)); if (l && l.mask) px[id] = copyCanvas(l.mask); continue; }
+      const l = this.layer(id);
+      if (l && l.kind === 'raster') { px[id] = copyCanvas(l.el); if (l.mask) px['mask:' + id] = copyCanvas(l.mask); }
+    }
     return { meta: this.meta(), w: this.W, h: this.H, px, active: this.active };
   }
   snapAll() { return this.snap(this.layers.filter((l) => l.kind === 'raster').map((l) => l.id)); }
 
   pushHistory(label, before, after) {
     this.undoStack.push({ label, before, after });
+    this.lastLabel = label;
+    if (this.panel === 'layers') this.renderSide();             // its shapes and thumbnails as they are now
     if (this.undoStack.length > 40) this.undoStack.shift();
     this.redoStack = [];
     this.changed(Object.keys(after.px).concat(Object.keys(before.px)));
@@ -395,10 +427,13 @@ export class ImageEditor {
       }
       Object.assign(la, { name: m.name, visible: m.visible, opacity: m.opacity, blend: m.blend, locked: m.locked });
       if (m.kind !== 'raster') la.el.innerHTML = m.svg || '';
+      else if (!m.mask) la.mask = null;
+      else if (!la.mask) la.mask = (() => { const c = canvas(s.w, s.h), k = c.getContext('2d'); k.fillStyle = '#fff'; k.fillRect(0, 0, s.w, s.h); return c; })();
       else if (sizeChanged && !s.px[m.id]) { const c = canvas(s.w, s.h); c.getContext('2d').drawImage(la.el, 0, 0); la.el = c; }
       return la;
     });
     for (const [id, px] of Object.entries(s.px)) {
+      if (id.startsWith('mask:')) { const l = this.layer(id.slice(5)); if (l && l.mask !== null && s.meta.find((m) => m.id === l.id && m.mask)) { l.mask = copyCanvas(px); } continue; }
       const la = this.layer(id);
       if (!la) continue;
       if (la.el.width !== s.w || la.el.height !== s.h) la.el = canvas(s.w, s.h);
@@ -426,7 +461,7 @@ export class ImageEditor {
 
   redo() {
     const e = this.redoStack.pop();
-    if (!e) return;
+    if (!e) { if (this.info.can_redo) this.engineRedo(); return; }
     this.restore(e.after);
     this.undoStack.push(e);
     this.renderTop();
@@ -441,6 +476,7 @@ export class ImageEditor {
   changed(lids = []) {
     this.redrawOnly = false;
     for (const id of lids) this.dirtyPx.add(id);
+    for (const id of lids) if (String(id).startsWith('mask:')) { const la = this.layer(id.slice(5)); if (la) this.refreshMask(la); }
     this.dirtyMeta = true;
     this.setStatus('Not saved yet');
     this.scheduleSave();
@@ -470,12 +506,17 @@ export class ImageEditor {
       try {
         const stage = async (blob) => { const key = uid() + uid(); await api.request('PUT', `${B}/${this.id}/stage/${key}`, blob, { type: 'image/png', noOffline: true }); return 'staged:' + key; };
         const rasters = {};
-        for (const id of px) { const la = this.layer(id); if (la && la.kind === 'raster') rasters[id] = await stage(await toBlob(la.el)); }
+        for (const id of px) {
+          if (String(id).startsWith('mask:')) { const la = this.layer(id.slice(5)); if (la && la.mask) rasters[id] = await stage(await toBlob(la.mask)); continue; }
+          const la = this.layer(id);
+          if (la && la.kind === 'raster') { rasters[id] = await stage(await toBlob(la.el)); if (la.mask && !px.includes('mask:' + id)) rasters['mask:' + id] = await stage(await toBlob(la.mask)); }
+        }
         const plain = await this.composite({ sketch: false });
         const flat = await stage(await toBlob(plain));
         const withSketch = this.layers.some((l) => l.kind === 'sketch' && l.visible && l.el.childElementCount);
         const sketchC = withSketch ? await this.composite({ only: 'sketch' }) : null;
         const body = { base_rev: this.rev, layers: this.meta(), rasters, flat, width: this.W, height: this.H, client: CLIENT, write: !this.redrawOnly,
+          label: this.lastLabel || '', history: !this.redrawOnly, dpi: this.info.dpi || undefined,
           sketch: sketchC ? await stage(await toBlob(sketchC)) : '' };
         if (!/svg/i.test(this.info.format)) body.file = this.info.sketch_in_file && withSketch ? await stage(await toBlob(await this.composite({ sketch: true }))) : await stage(await toBlob(plain));
         const r = await api.put(`${B}/${this.id}`, body);
@@ -485,6 +526,7 @@ export class ImageEditor {
           return;
         }
         this.rev = r.rev; this.info.rev = r.rev; this.info.flat_rev = r.rev; this.info.pending_write = false;
+        if (!this.redrawOnly) { this.info.can_undo = true; this.info.can_redo = false; }
         if (r.written) this.redrawOnly = false;
         this.setStatus(r.written ? 'Saved into ' + (this.info.file || 'the file') : 'Saved');
         if (this.o.onSaved && r.written) this.o.onSaved(this.info, r);
@@ -508,8 +550,13 @@ export class ImageEditor {
       if (!only && la.kind === 'sketch' && !sketch) continue;
       ctx.globalAlpha = la.opacity;
       ctx.globalCompositeOperation = la.blend === 'normal' ? 'source-over' : la.blend;
-      if (la.kind === 'raster') ctx.drawImage(la.el, 0, 0);
-      else if (la.el.childElementCount) ctx.drawImage(await this.svgImage(la.el.innerHTML), 0, 0, this.W, this.H);
+      if (la.kind === 'raster') {
+        if (la.mask) {                                      // through its mask
+          const t = copyCanvas(la.el), tk = t.getContext('2d');
+          tk.globalCompositeOperation = 'destination-in'; tk.drawImage(this.maskAlpha(la), 0, 0);
+          ctx.drawImage(t, 0, 0);
+        } else ctx.drawImage(la.el, 0, 0);
+      } else if (la.el.childElementCount) ctx.drawImage(await this.svgImage(la.el.innerHTML), 0, 0, this.W, this.H);
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     return c;
@@ -532,11 +579,11 @@ export class ImageEditor {
   // ------------------------------------------------------------------ Mona
   async ask(text = '') {
     text = (text || this.askBox.value).trim();
-    if (this.o.attach) {                                           // a picture for a chat: with the message
+    if (this.o.attach) {                                           // a picture for a chat: attached to the message being written
       await this.flush();
       const c = await this.composite({ sketch: true });
       this.askBox.value = '';
-      await this.o.attach(await toBlob(c), text);
+      await this.o.attach(await toBlob(c), '');
       if (this.o.close) this.o.close();
       return;
     }
@@ -570,6 +617,7 @@ export class ImageEditor {
 
   onEvent(e) {
     if (!e || this.gone) return;
+    if (e.type === 'image.command') { this.onCommand(e); return; }
     if (this.chatView && this.chatView.onEvent) this.chatView.onEvent(e);
     if (e.type === 'image.changed' && e.image === this.id && e.client !== CLIENT && e.rev > (this.rev || 0)) {
       clearTimeout(this.evTimer);
@@ -640,7 +688,7 @@ export class ImageEditor {
   }
 
   pointerFor() {             // shapes can be clicked only with the shape tools
-    const vectorTool = ['objects', 'nodes', 'text', 'move'].includes(this.tool);
+    const vectorTool = ['objects', 'nodes', 'text', 'move', 'vector-eraser'].includes(this.tool);
     for (const la of this.layers) if (la.kind !== 'raster') la.el.classList.toggle('hit', vectorTool && la.visible && !la.locked);
     this.viewport.dataset.tool = this.tool;
   }
@@ -720,6 +768,8 @@ export class ImageEditor {
   // ================================================================== what each tool does
   begin(p, e) {
     const t = this.tool;
+    if (this.extBegin(p, e)) return;
+    if (['shape-rect', 'shape-ellipse', 'shape-polygon', 'line', 'arrow', 'pen', 'text', 'rect-select', 'ellipse-select', 'crop', 'gradient'].includes(t)) p = this.snapPoint(p);
     const mods = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
     const pressure = e.pointerType === 'pen' ? (e.pressure || 0.5) : 1;
     if (t === 'zoom') { this.zoomAt(this.z * (mods.alt ? 1 / 1.6 : 1.6), ...this.toScreen(...p)); return; }
@@ -748,6 +798,8 @@ export class ImageEditor {
   drag(p, e) {
     const a = this.act;
     if (!a) return;
+    if (this.extDrag(p, e)) return;
+    if (['shape', 'sel-shape', 'crop', 'gradient', 'pen-handle'].includes(a.kind)) p = this.snapPoint(p);
     const shift = e.shiftKey;
     if (a.kind === 'sel-shape' || a.kind === 'crop') { a.b = shift ? this.square(a.a, p) : p; this.drawUi(); return; }
     if (a.kind === 'lasso') { const l = a.pts[a.pts.length - 1]; if (Math.hypot(l[0] - p[0], l[1] - p[1]) * this.z > 2) a.pts.push(p); this.drawUi(); return; }
@@ -762,6 +814,7 @@ export class ImageEditor {
   }
 
   finish(p, e) {
+    if (this.extFinish(p, e)) return;
     const a = this.act;
     this.act = null;
     if (!a) return;
@@ -1197,7 +1250,7 @@ export class ImageEditor {
           const c = canvas(newW, newH), k = c.getContext('2d');
           drawRaster(k, la.el);
           la.el = c;
-        } else if (vectorMatrix) for (const el of [...la.el.children]) this.transformEl(el, vectorMatrix);
+        } else if (vectorMatrix) for (const el of this.objs(la)) this.transformEl(el, vectorMatrix);
       }
       this.info.width = newW; this.info.height = newH;
     });
@@ -1256,19 +1309,20 @@ export class ImageEditor {
   }
 
   // transform of the active layer (or of the selection): scale, rotate, flip
-  transformLayer({ scale = 1, angle = 0, flipH = false, flipV = false }) {
+  transformLayer({ scale = 1, angle = 0, flipH = false, flipV = false, skewX = 0, skewY = 0, dx = 0, dy = 0 }) {
     const la = this.layer();
     if (!la) return;
+    if (scale > 10) scale /= 100;
     const cx = this.W / 2, cy = this.H / 2;
-    const m = new DOMMatrix().translate(cx, cy).rotate(angle).scale(flipH ? -scale : scale, flipV ? -scale : scale).translate(-cx, -cy);
-    if (la.kind !== 'raster') { this.step('Transform', [], () => { for (const el of this.picked.length ? this.picked : [...la.el.children]) this.transformEl(el, m); }); this.drawUi(); return; }
+    const m = new DOMMatrix().translate(+dx || 0, +dy || 0).translate(cx, cy).rotate(+angle || 0).skewX(+skewX || 0).skewY(+skewY || 0).scale(flipH ? -scale : scale, flipV ? -scale : scale).translate(-cx, -cy);
+    if (la.kind !== 'raster') { this.step('Transform', [], () => { for (const el of this.picked.length ? this.picked : this.objs(la)) this.transformEl(el, m); }); this.drawUi(); return; }
     this.step('Transform', [la.id], () => {
       const before = copyCanvas(la.el), k = la.el.getContext('2d');
       if (this.sel) {
         const piece = copyCanvas(before), pk = piece.getContext('2d');
         pk.globalCompositeOperation = 'destination-in'; pk.drawImage(this.sel.mask, 0, 0);
         const b = this.maskBounds(this.sel.mask) || [0, 0, this.W, this.H], sc = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-        const m2 = new DOMMatrix().translate(sc[0], sc[1]).rotate(angle).scale(flipH ? -scale : scale, flipV ? -scale : scale).translate(-sc[0], -sc[1]);
+        const m2 = new DOMMatrix().translate(+dx || 0, +dy || 0).translate(sc[0], sc[1]).rotate(+angle || 0).skewX(+skewX || 0).skewY(+skewY || 0).scale(flipH ? -scale : scale, flipV ? -scale : scale).translate(-sc[0], -sc[1]);
         k.globalCompositeOperation = 'destination-out'; k.drawImage(this.sel.mask, 0, 0);
         k.globalCompositeOperation = 'source-over'; k.setTransform(m2); k.drawImage(piece, 0, 0); k.setTransform(1, 0, 0, 1, 0, 0);
         this.sel = null; this.outline = null;
@@ -1282,21 +1336,29 @@ export class ImageEditor {
     const la = this.target('raster');
     if (!la) return;
     const [key, title, params] = spec;
-    const p = Object.fromEntries(params.map((x) => [x[0], x[5]]));
+    const p = Object.fromEntries(params.map((x) => [x[0], x[2] === 'colour' ? x[3] : x[2] === 'choice' ? x[4] : x[5]]));
     if (key === 'tocolour') p.colour = '#ffffff';
+    if (kind === 'filter') this.lastSpec = { kind, spec, params: p };
     const base = copyCanvas(la.el), before = { meta: this.meta(), w: this.W, h: this.H, px: { [la.id]: base }, active: this.active };
     // a preview on a smaller copy when the picture is large, the full size when applied
-    const big = this.W * this.H > 4e6 && FILTERS.some((f) => f[0] === key);
+    const big = this.W * this.H > (kind === 'filter' ? 2.5e6 : 9e6);
     let queued = false;
     const run = (full) => {
       const src = base.getContext('2d').getImageData(0, 0, this.W, this.H);
-      const out = kind === 'adjust' ? adjust(key, src, p) : filter(key, src, p);
+      const out = kind === 'adjust' ? (spec[3](src.data, p, src), src) : (spec[3](src, p) || src);
       const tmp = canvas(this.W, this.H); tmp.getContext('2d').putImageData(out, 0, 0);
       this.throughSelection(la, base, (k) => { k.globalCompositeOperation = 'copy'; k.drawImage(tmp, 0, 0); k.globalCompositeOperation = 'source-over'; });
       void full;
     };
     const preview = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (!big) run(false); }); };
     const rows = params.map(([name, label, min, max, stepv, def]) => {
+      if (min === 'colour') {
+        return h('label', { class: 'ie-slider' }, h('span', {}, label), h('input', { type: 'color', value: max, 'aria-label': label, oninput: (e) => { p[name] = e.target.value; preview(); } }));
+      }
+      if (min === 'choice') {
+        return h('label', { class: 'ie-slider' }, h('span', {}, label), h('select', { 'aria-label': label, onchange: (e) => { p[name] = e.target.value; preview(); } },
+          max.map(([v, l]) => h('option', { value: v, selected: v === stepv }, l))));
+      }
       const val = h('span', { class: 'ie-val' }, String(def));
       const input = h('input', { type: 'range', min, max, step: stepv, value: def, 'aria-label': label,
         oninput: (e) => { p[name] = +e.target.value; val.textContent = String(+e.target.value); preview(); } });
@@ -1477,9 +1539,9 @@ export class ImageEditor {
     setTimeout(() => { ta.focus(); ta.dispatchEvent(new Event('input')); }, 0);
   }
 
-  async formula() {
+  async formula(latex) {
     const src = h('textarea', { rows: 3, placeholder: 'E = mc^2   or   \\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt\\pi}{2}' });
-    const res = await dialog('Insert a formula', h('label', { class: 'field' }, h('span', {}, 'LaTeX (without $)'), src), [{ label: 'Cancel' }, { label: 'Insert', kind: 'primary', value: () => src.value }]);
+    const res = latex || await dialog('Insert a formula', h('label', { class: 'field' }, h('span', {}, 'LaTeX (without $)'), src), [{ label: 'Cancel' }, { label: 'Insert', kind: 'primary', value: () => src.value }]);
     if (!res || res === 'Cancel' || !String(res).trim()) return;
     try {
       const r = await api.post('/api/v1/docs/formula', { source: String(res).trim(), color: this.opt.strokeOn ? this.opt.stroke : this.fg, width_pt: 600, align: 'left' });
@@ -1494,14 +1556,36 @@ export class ImageEditor {
   }
 
   // ------------------------------------------------------------------ selecting and changing shapes
+  // the shape under the pointer: the one drawn there, else (a thin line, a small mark) the smallest whose frame,
+  // with a margin of a few pixels on the screen, holds the point — so every old shape can be picked again
   objectAt(e) {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el || !this.world.contains(el)) return null;
-    const la = this.layers.find((l) => l.kind !== 'raster' && l.el.contains(el) && l.el !== el && l.visible && !l.locked);
-    if (!la) return null;
-    let top = el;
-    while (top.parentNode && top.parentNode !== la.el) top = top.parentNode;
-    return top.parentNode === la.el ? top : null;
+    const ok = (el) => el && el.getAttribute('visibility') !== 'hidden' && !el.dataset.locked && el.tagName.toLowerCase() !== 'defs';
+    const topOf = (el) => {
+      const la = this.layers.find((l) => l.kind !== 'raster' && l.el.contains(el) && l.el !== el && l.visible && !l.locked);
+      if (!la) return null;
+      let top = el;
+      while (top.parentNode && top.parentNode !== la.el) top = top.parentNode;
+      return top.parentNode === la.el && ok(top) ? top : null;
+    };
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      if (!this.world.contains(el)) continue;
+      const t = topOf(el);
+      if (t) return t;
+    }
+    const [x, y] = this.toImage(e), m = 7 / this.z;
+    let best = null, area = Infinity;
+    for (const la of [...this.layers].reverse()) {
+      if (la.kind === 'raster' || !la.visible || la.locked) continue;
+      for (const el of [...la.el.children].reverse()) {
+        if (!ok(el)) continue;
+        const b = this.bboxOf([el]);
+        if (!b || x < b[0] - m || x > b[2] + m || y < b[1] - m || y > b[3] + m) continue;
+        const a = Math.max(1, (b[2] - b[0]) * (b[3] - b[1]));
+        if (a < area) { best = el; area = a; }
+      }
+      if (best) return best;
+    }
+    return null;
   }
 
   layerOf(el) { return this.layers.find((l) => l.el === el.parentNode); }
@@ -1592,7 +1676,8 @@ export class ImageEditor {
       const [x0, y0, x1, y1] = this.box(a.a, a.b, false);
       if (x1 - x0 > 1 || y1 - y0 > 1) {
         const hit = [];
-        for (const la of this.layers) if (la.kind !== 'raster' && la.visible && !la.locked) for (const el of la.el.children) {
+        for (const la of this.layers) if (la.kind !== 'raster' && la.visible && !la.locked) for (const el of this.objs(la)) {
+          if (el.getAttribute('visibility') === 'hidden' || el.dataset.locked) continue;
           const b = this.bboxOf([el]); if (b && b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0) hit.push(el);
         }
         this.picked = a.add ? [...new Set([...this.picked, ...hit])] : hit;
@@ -1608,7 +1693,7 @@ export class ImageEditor {
     if (!this.picked.length) return;
     const els = this.picked;
     this.step('Delete', [], () => { els.forEach((el) => el.remove()); });
-    this.picked = []; this.renderOpts(); this.drawUi();
+    this.picked = []; this.renderOpts(); this.drawUi(); this.renderSide();
   }
 
   duplicateObjects() {
@@ -1874,6 +1959,7 @@ export class ImageEditor {
         });
       }
     }
+    s += this.overlayExtras(k);
     ui.innerHTML = s;
     ui.style.pointerEvents = 'none';
     for (const hd of ui.querySelectorAll('.ie-handle')) hd.style.pointerEvents = 'auto';
@@ -1914,15 +2000,15 @@ export class ImageEditor {
         h('span', { class: 'muted small-text' }, [where, this.info.file && this.info.file !== this.info.title ? this.info.file : '', `${this.W} × ${this.H}`].filter(Boolean).join(' · '))),
       h('span', { class: 'spacer' }),
       button('Undo', { icon: 'undo', iconOnly: true, kind: 'ghost small', title: 'Undo (Ctrl+Z)' + (this.undoStack.length ? ': ' + this.undoStack[this.undoStack.length - 1].label : ''), disabled: !this.undoStack.length && !this.info.can_undo, onclick: () => this.undo() }),
-      button('Redo', { icon: 'redo', iconOnly: true, kind: 'ghost small', title: 'Redo (Ctrl+Shift+Z)', disabled: !this.redoStack.length, onclick: () => this.redo() }),
+      button('Redo', { icon: 'redo', iconOnly: true, kind: 'ghost small', title: 'Redo (Ctrl+Shift+Z)', disabled: !this.redoStack.length && !this.info.can_redo, onclick: () => this.redo() }),
+      button('Version history', { icon: 'history', iconOnly: true, kind: 'ghost small', title: 'Every version kept — go back to any of them, also days later (Ctrl+H)', onclick: () => this.showPanel('history') }),
       h('span', { class: 'ie-sep' }),
       button('Zoom out', { icon: 'zoom-out', iconOnly: true, kind: 'ghost small', onclick: () => this.zoomAt(this.z / 1.25) }),
       this.zoomLabel,
       button('Zoom in', { icon: 'zoom-in', iconOnly: true, kind: 'ghost small', onclick: () => this.zoomAt(this.z * 1.25) }),
       button('Fit in the window', { icon: 'fit', iconOnly: true, kind: 'ghost small', onclick: () => this.fit() }),
       h('span', { class: 'ie-sep' }),
-      button('Picture', { icon: 'image', kind: 'ghost small ie-menu-btn', title: 'Size, rotation, crop…', onclick: (e) => this.imageMenu(e.currentTarget) }),
-      button('Select', { icon: 'select-rect', kind: 'ghost small ie-menu-btn', onclick: (e) => this.selectMenu(e.currentTarget) }),
+      button('Search every tool (/)', { icon: 'search', iconOnly: true, kind: 'ghost small ie-search-top', onclick: () => this.openPalette() }),
       button('Panels', { icon: 'sidebar', iconOnly: true, kind: 'ghost small ie-panels-btn', title: 'Layers, adjustments, filters, Mona', onclick: () => this.toggleSide() }),
       o.attach ? button('Attach to the message', { icon: 'attach', kind: 'primary small', onclick: () => this.ask() }) : null);
   }
@@ -2004,11 +2090,15 @@ export class ImageEditor {
   async transformDialog() {
     const sc = h('input', { type: 'number', min: 1, max: 1000, value: 100 }), ang = h('input', { type: 'number', min: -360, max: 360, value: 0 });
     const fh = h('input', { type: 'checkbox' }), fv = h('input', { type: 'checkbox' });
-    const body = h('div', { class: 'ie-form' }, h('label', { class: 'field' }, h('span', {}, 'Scale (%)'), sc), h('label', { class: 'field' }, h('span', {}, 'Rotate (degrees, clockwise)'), ang),
+    const kx = h('input', { type: 'number', min: -80, max: 80, value: 0 }), ky = h('input', { type: 'number', min: -80, max: 80, value: 0 });
+    const mx = h('input', { type: 'number', value: 0 }), my = h('input', { type: 'number', value: 0 });
+    const body = h('div', { class: 'ie-form two' }, h('label', { class: 'field' }, h('span', {}, 'Scale (%)'), sc), h('label', { class: 'field' }, h('span', {}, 'Rotate (degrees, clockwise)'), ang),
+      h('label', { class: 'field' }, h('span', {}, 'Skew across (degrees)'), kx), h('label', { class: 'field' }, h('span', {}, 'Skew down (degrees)'), ky),
+      h('label', { class: 'field' }, h('span', {}, 'Move across (px)'), mx), h('label', { class: 'field' }, h('span', {}, 'Move down (px)'), my),
       h('label', { class: 'check' }, fh, h('span', {}, 'Flip horizontally')), h('label', { class: 'check' }, fv, h('span', {}, 'Flip vertically')),
       h('p', { class: 'muted small-text' }, this.sel ? 'Applies to what is selected.' : 'Applies to the active layer' + (this.picked.length ? ' (the shapes picked).' : '.')));
     const r = await dialog('Transform', body, [{ label: 'Cancel' }, { label: 'OK', kind: 'primary', value: () => 'ok' }]);
-    if (r === 'ok') this.transformLayer({ scale: (+sc.value || 100) / 100, angle: +ang.value || 0, flipH: fh.checked, flipV: fv.checked });
+    if (r === 'ok') this.transformLayer({ scale: (+sc.value || 100) / 100, angle: +ang.value || 0, flipH: fh.checked, flipV: fv.checked, skewX: +kx.value || 0, skewY: +ky.value || 0, dx: +mx.value || 0, dy: +my.value || 0 });
   }
 
   flatten() {
@@ -2028,6 +2118,16 @@ export class ImageEditor {
     if (!await confirmDialog('Back to the original', 'The file goes back to how it was the first time you opened it here. What you did since stays in Undo.', 'Go back', 'danger')) return;
     await this.flush();
     try { this.info = await api.post(`${B}/${this.id}/revert`, {}); await this.reload(); this.undoStack = []; this.redoStack = []; this.renderTop(); if (this.o.onSaved) this.o.onSaved(this.info, { written: true }); } catch (e) { toast(e.message, 'error'); }
+  }
+
+  exportFile(type, ext) {
+    const base = (this.info.file || this.info.title || 'picture').replace(/\.[^.]+$/, '');
+    return saveAs(`${base}.${ext}`, type, async () => {
+      if (ext === 'svg') return new Blob([this.svgDocument()], { type });
+      const c = await this.composite({ sketch: !!this.info.sketch_in_file });
+      if (ext === 'jpg') { const w = canvas(this.W, this.H), k = w.getContext('2d'); k.fillStyle = '#fff'; k.fillRect(0, 0, this.W, this.H); k.drawImage(c, 0, 0); return toBlob(w, type, 0.95); }
+      return toBlob(c, type, 0.95);
+    }, { pickFirst: true });
   }
 
   exportMenu(anchor) {
@@ -2088,6 +2188,21 @@ export class ImageEditor {
     const colour = (key, label, onKey) => h('label', { class: 'ie-opt colour' }, h('span', {}, label), h('input', { type: 'color', value: o[key], 'aria-label': label,
       oninput: (e) => { o[key] = e.target.value; save(); if (onKey) this.applyStyle(onKey, e.target.value); } }));
     const items = [h('span', { class: 'ie-opt-title' }, TOOL[t].label)];
+    const la0 = this.layer();
+    if (this.maskEdit && la0 && la0.mask && (PAINT.has(t) || ['bucket', 'gradient'].includes(t))) {
+      items.push(h('span', { class: 'ie-chip-mask' }, icon('layers'), 'On the mask: black hides, white shows'), button('Back to the layer', { kind: 'small', onclick: () => this.toggleMaskEdit() }));
+    }
+    if (t === 'measure') {
+      items.push(h('span', { class: 'ie-measure muted small-text' }, this.measureText || 'Drag along something: its length and angle (Shift: level)'));
+      if (this.measured) items.push(button('Straighten the picture', { icon: 'rotate', kind: 'primary small', title: 'Turns the picture so this line is level (or upright)', onclick: () => this.straighten() }));
+    } else if (t === 'perspective') {
+      items.push(h('span', { class: 'muted small-text' }, this.persp ? 'Drag the corners, then apply' : 'Click on the picture: four corners appear around the layer (or the selection)'));
+      if (this.persp) items.push(button('Cancel', { kind: 'small', onclick: () => this.cancelPerspective() }), button('Apply', { icon: 'check', kind: 'primary small', onclick: () => this.applyPerspective() }));
+    } else if (t === 'warp') {
+      items.push(num('size', 'Size', 4, 400, 1, ' px'), num('strength', 'Strength', 0.05, 1, 0.05));
+    } else if (t === 'vector-eraser') {
+      items.push(h('span', { class: 'muted small-text' }, 'Drag over shapes to delete them (Ctrl+Z brings them back)'));
+    }
     if (PAINT.has(t)) {
       items.push(num('size', 'Size', 1, 400, 1, ' px'));
       if (!['pencil', 'smudge', 'blurbrush', 'dodge'].includes(t)) items.push(num('hardness', 'Hardness', 0, 1, 0.05));
@@ -2129,6 +2244,10 @@ export class ImageEditor {
       if (t === 'shape-rect') items.push(num('radius', 'Corners', 0, 200, 1, ' px'));
       if (t === 'shape-polygon') items.push(num('sides', 'Corners', 3, 24), check('star', 'Star'), num('inner', 'Star depth', 0.1, 0.95, 0.05));
       if (t === 'arrow') items.push(check('bothHeads', 'Both ends'));
+      if (t === 'spiral') items.push(num('turns', 'Turns', 0.5, 20, 0.5));
+      if (t === 'calligraphy') items.push(num('nib', 'Width', 1, 120, 1, ' px'), num('nibAngle', 'Angle', -90, 90, 1, '°'), num('thinning', 'Pressure', 0, 1, 0.05));
+      if (t === 'spray') items.push(num('sprayRadius', 'Radius', 5, 400, 1, ' px'), num('sprayCount', 'Copies', 1, 20), num('sprayScale', 'Size varies', 0, 100, 1, ' %'), num('sprayRotate', 'Turns', 0, 180, 1, '°'),
+        h('span', { class: 'muted small-text' }, this.picked.length ? 'Sprays copies of the shape picked' : 'Pick a shape first to spray copies of it (or dots)'));
       if (t === 'text' || picked && this.picked.some((x) => x.tagName.toLowerCase() === 'text')) {
         const fonts = ['Inter, Helvetica, Arial, sans-serif', 'Times New Roman, Times, serif', 'Georgia, serif', 'Courier New, monospace', 'Latin Modern Roman, CMU Serif, serif', 'Arial, sans-serif', 'Helvetica, sans-serif'];
         items.push(h('label', { class: 'ie-opt' }, h('span', {}, 'Font'), h('select', { 'aria-label': 'Font', onchange: (e) => { o.font = e.target.value; save(); this.applyStyle('font-family', o.font); } },
@@ -2195,7 +2314,8 @@ export class ImageEditor {
   renderSide() {
     if (!this.sideEl || !this.info) return;
     this.sideLayers = this.layers.length + ':' + this.active;
-    const tabs = [['layers', 'Layers', 'layers'], ['adjust', 'Adjust', 'adjust'], ['filters', 'Filters', 'filters'], ...(this.o.chat || this.o.ask ? [['mona', 'Mona', 'ai']] : [])];
+    const tabs = [['layers', 'Layers', 'layers'], ['adjust', 'Colours', 'adjust'], ['filters', 'Filters', 'filters'], ['history', 'History', 'history'],
+      ...((this.o.chat || this.o.ask) && !this.o.attach ? [['mona', 'Mona', 'ai']] : [])];
     if (!tabs.some((t) => t[0] === this.panel)) this.panel = 'layers';
     const keepChat = this.panel === 'mona' && this.chatView && this.sideEl.querySelector('.ie-mona[data-mounted]');
     const head = h('div', { class: 'ie-side-tabs', role: 'tablist' }, tabs.map(([k, l, ic]) => h('button', { type: 'button', role: 'tab', class: 'ie-side-tab' + (this.panel === k ? ' on' : ''), 'aria-selected': String(this.panel === k),
@@ -2204,9 +2324,17 @@ export class ImageEditor {
     if (keepChat) { const old = this.sideEl.querySelector('.ie-side-tabs'); if (old) old.replaceWith(head); return; }
     let body;
     if (this.panel === 'layers') body = this.layersPanel();
-    else if (this.panel === 'adjust') body = h('div', { class: 'ie-list' }, h('div', { class: 'ie-live-host' }), ADJUSTMENTS.map((a) => h('button', { type: 'button', class: 'ie-item', onclick: () => this.liveEdit('adjust', a) }, h('span', {}, a[1]))));
-    else if (this.panel === 'filters') body = h('div', { class: 'ie-list' }, h('div', { class: 'ie-live-host' }), FILTERS.map((f) => h('button', { type: 'button', class: 'ie-item', onclick: () => this.liveEdit('filter', f) }, h('span', {}, f[1]))));
-    else body = this.monaPanel();
+    else if (this.panel === 'adjust' || this.panel === 'filters') {
+      const kind = this.panel === 'adjust' ? 'adjust' : 'filter', list = kind === 'adjust' ? ALL_ADJUSTMENTS : ALL_FILTERS;
+      const groups = new Map();
+      for (const sp of list) { const g = (sp[4] || '').split(' › ')[1] || (kind === 'adjust' ? 'Colours' : 'Filters'); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(sp); }
+      body = h('div', { class: 'ie-list' }, h('div', { class: 'ie-live-host' }), [...groups.entries()].map(([g, items]) => h('details', { class: 'ie-group', open: groups.size < 4 || g === 'Colours' || g === 'Blur' },
+        h('summary', {}, g, h('span', { class: 'muted small-text' }, String(items.length))),
+        items.map((sp) => h('button', { type: 'button', class: 'ie-item', onclick: () => this.liveEdit(kind, sp) }, h('span', {}, sp[1]))))));
+    } else if (this.panel === 'history') {
+      body = h('div', { class: 'ie-list' }, h('p', { class: 'muted pad' }, 'Loading…'));
+      this.historyPanel().then((box) => { if (this.panel === 'history' && body.isConnected) put(body, box); });
+    } else body = this.monaPanel();
     put(this.sideEl, head, body);
   }
 
@@ -2214,7 +2342,8 @@ export class ImageEditor {
     const chips = ['Do what I sketched, properly, and remove my sketches', 'Remove the background', 'Clean it up for a publication', 'Make the text and lines sharper and larger', 'Straighten it and crop the edges'];
     const quick = h('div', { class: 'ie-chips' }, chips.map((c) => h('button', { type: 'button', class: 'chip', onclick: () => this.ask(c) }, c)));
     if (this.o.chat) return h('div', { class: 'ie-mona-wrap' }, quick, h('div', { class: 'ie-mona' }, h('p', { class: 'muted pad' }, 'Opening the chat…')));
-    return h('div', { class: 'ie-mona-wrap' }, h('p', { class: 'muted small-text pad' }, 'Sketch on the picture what you want (the red pen), then tell Mona. She sees the picture and your sketch, and every change she makes can be undone.'), quick);
+    return h('div', { class: 'ie-mona-wrap' }, h('p', { class: 'muted small-text pad' }, 'Sketch on the picture what you want (the red pen), then tell Mona. She sees the picture and your sketch, uses every tool of the editor, and each change she makes can be undone.'), quick,
+      h('div', { class: 'ie-ask' }, this.askBox, button('Send to Mona', { icon: 'arrow-up', iconOnly: true, kind: 'primary small', onclick: () => this.ask() })));
   }
 
   layersPanel() {
@@ -2227,13 +2356,22 @@ export class ImageEditor {
       h('button', { type: 'button', class: 'ie-eye', 'aria-label': la.visible ? 'Hide ' + la.name : 'Show ' + la.name, title: la.visible ? 'Hide' : 'Show',
         onclick: (e) => { e.stopPropagation(); this.step(la.visible ? 'Hide a layer' : 'Show a layer', [], () => { la.visible = !la.visible; this.styleLayer(la); }); this.renderSide(); } }, icon(la.visible ? 'eye' : 'eye-off')),
       thumb,
+      la.mask ? (() => { const c = canvas(40, Math.max(8, Math.round(40 * this.H / this.W))); c.getContext('2d').drawImage(la.mask, 0, 0, c.width, c.height);
+        c.className = 'ie-thumb mask' + (this.maskEdit && la.id === this.active ? ' editing' : ''); c.title = 'The mask: click to paint on it (black hides, white shows)';
+        c.addEventListener('click', (e) => { e.stopPropagation(); this.active = la.id; this.toggleMaskEdit(); }); return c; })() : null,
       h('span', { class: 'ie-layer-name', title: { raster: 'Pixels', vector: 'Shapes', sketch: 'Sketch for Mona (not in the file)' }[la.kind] }, la.name),
+      la.kind !== 'raster' && this.objs(la).length ? h('button', { type: 'button', class: 'ie-obj-toggle', title: 'Its shapes', 'aria-label': 'Show its shapes',
+        onclick: (e) => { e.stopPropagation(); this.openObjects = { ...(this.openObjects || {}), [la.id]: !(this.openObjects || {})[la.id] }; this.renderSide(); } },
+      String(this.objs(la).length), icon((this.openObjects || {})[la.id] ? 'chevron-up' : 'chevron-down')) : null,
       la.locked ? icon('lock') : null,
       button('Layer options', { icon: 'more', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.layerMenu(e.currentTarget, la); } }));
       row.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', la.id); });
       row.addEventListener('dragover', (e) => e.preventDefault());
       row.addEventListener('drop', (e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id && id !== la.id) this.moveLayer(id, la.id); });
       list.append(row);
+      // 0.32.1: the shapes of a shapes layer, each one to pick, hide or delete — also the ones drawn days ago
+      const showObjs = (this.openObjects || {})[la.id] ?? (la.id === this.active && la.kind !== 'raster');
+      if (la.kind !== 'raster' && showObjs) list.append(h('div', { class: 'ie-objs' }, this.objectRows(la)));
     }
     const la = this.layer();
     const props = la ? h('div', { class: 'ie-layer-props' },
@@ -2331,7 +2469,7 @@ export class ImageEditor {
     if (k === ' ' && !mod) { if (!this.spaceDown) { this.spaceDown = true; this.viewport.classList.add('panning'); window.addEventListener('keyup', (ev) => { if (ev.key === ' ') { this.spaceDown = false; this.viewport.classList.remove('panning'); } }, { once: true }); } handled(); return; }
     if (mod && (k === 'z' || k === 'Z')) { if (e.shiftKey) this.redo(); else this.undo(); handled(); return; }
     if (mod && k === 'y') { this.redo(); handled(); return; }
-    if (mod && (k === 'a' || k === 'A')) { if (e.shiftKey) this.selectNone(); else if ((this.layer() || {}).kind !== 'raster') { this.picked = [...this.layer().el.children]; this.drawUi(); this.renderOpts(); } else this.selectAll(); handled(); return; }
+    if (mod && (k === 'a' || k === 'A')) { if (e.shiftKey) this.selectNone(); else if ((this.layer() || {}).kind !== 'raster') { this.picked = this.objs(this.layer()); this.drawUi(); this.renderOpts(); } else this.selectAll(); handled(); return; }
     if (mod && k === 'i') { this.selectInvert(); handled(); return; }
     if (mod && k === 'c') { this.copySelection(); handled(); return; }
     if (mod && k === 'x') { this.copySelection(true); handled(); return; }
@@ -2339,9 +2477,19 @@ export class ImageEditor {
     if (mod && (k === 'g' || k === 'G')) { if (e.shiftKey) this.ungroup(); else this.group(); handled(); return; }
     if (mod && k === 's') { this.flush(); handled(); return; }
     if (mod && (k === '0')) { this.fit(); handled(); return; }
-    if (mod) return;
+    if (mod) {                                       // the other shortcuts of the menus
+      const want = 'Ctrl+' + (e.altKey ? 'Alt+' : '') + (e.shiftKey && k.length !== 1 ? 'Shift+' : e.shiftKey && /[a-z]/i.test(k) ? 'Shift+' : '') + (k.length === 1 ? k.toUpperCase() : k);
+      const all = this.commandList().filter((c) => c.keys && (c.keys === want || c.keys.replace('Shift+Ctrl+', 'Ctrl+Shift+') === want) && (!c.when || c.when(this)));
+      // shapes picked: the shape and path commands first (Ctrl+K combines them, on pixels it is Curves)
+      const cmd = (this.picked.length && all.find((c) => /^(Path|Shapes|Text)/.test(c.menu))) || all.find((c) => !/^(Path|Shapes)/.test(c.menu)) || all[0];
+      if (cmd) { this.runCommand(cmd.id, {}, true); handled(); }
+      return;
+    }
     if (k === 'Escape') {
-      if (this.pen) { this.pen = null; this.act = null; this.drawUi(); }
+      if (this.menuOpen && this.closeMenus) this.closeMenus();
+      else if (this.root.querySelector('.ie-palette')) this.root.querySelector('.ie-palette').remove();
+      else if (this.persp) this.cancelPerspective();
+      else if (this.pen) { this.pen = null; this.act = null; this.drawUi(); }
       else if (this.cropBox) { this.cropBox = null; this.renderOpts(); this.drawUi(); }
       else if (this.picked.length) { this.picked = []; this.drawUi(); this.renderOpts(); }
       else if (this.sel) this.selectNone();
@@ -2360,11 +2508,17 @@ export class ImageEditor {
     if (k === '0') { this.fit(); handled(); return; }
     if (k === '1') { this.zoomAt(1); handled(); return; }
     if (k === 'x' || k === 'X') { if (!e.shiftKey) { this.swapColours(); handled(); return; } }
+    if (k === '/') { this.openPalette(); handled(); return; }
+    if (k === 'Tab') { this.toggleSide(); handled(); return; }
     const want = (e.shiftKey ? 'Shift+' : '') + (k.length === 1 ? k.toUpperCase() : k);
     const tool = TOOLS.find((t) => t[5] === want);
-    if (tool) { this.setTool(tool[0]); handled(); }
+    if (tool) { this.setTool(tool[0]); handled(); return; }
+    const cmd = this.commandList().find((c) => c.keys === want && !c.id.startsWith('tool-'));
+    if (cmd) { this.runCommand(cmd.id, {}, true); handled(); }
   }
 }
+
+Object.assign(ImageEditor.prototype, extras);        // 0.32.1: masks, guides, the new tools, path operations, history, Mona's commands
 
 // a blur that only needs ImageData (the blur and sharpen brush)
 function blurCopy(img, r) {

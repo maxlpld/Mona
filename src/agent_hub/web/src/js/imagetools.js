@@ -133,7 +133,7 @@ export const ADJUSTMENTS = [
 
 export function adjust(key, data, params) {
   const a = ADJUSTMENTS.find((x) => x[0] === key);
-  if (a) a[3](data.data, params);
+  if (a) a[3](data.data, params, data);
   return data;
 }
 

@@ -75,6 +75,13 @@ TOOLS = [
           '{op: "new_layer", kind: raster|vector, name, fill?}; {op: "layer", layer, name?, visible?, opacity?, blend?, delete?, to: top|bottom}. '
           '"undo": true takes back the last change. Returns the picture as it is after the change: look at it and correct.',
           {'image': _I, 'steps': {'type': 'array', 'items': {'type': 'object'}}, 'undo': {'type': 'boolean'}}),
+    _tool('image_commands', 'Every command of the picture editor open beside the chat (all the tools of its menus: Edit, Select, Image, Layer, Colours, Filters, '
+          'Shapes, Path, Text, View), with their parameters. "search" narrows the list.', {'search': {'type': 'string'}}),
+    _tool('image_run', 'Run commands of the picture editor (as the user would from its menus; one change each, the user can undo it). '
+          '"command" (an id from image_commands) and "params"; or "commands": [{command, params}, …] in a row. Common params: '
+          '"select": {box|polygon|ellipse} (pixels) to act on a region, "layer" (name or id) to act on that layer, "shapes": [data-id…] for shape commands. '
+          'Returns the picture afterwards.',
+          {'image': _I, 'command': {'type': 'string'}, 'params': {'type': 'object'}, 'commands': {'type': 'array', 'items': {'type': 'object'}}}),
     _tool('image_open', 'Open a picture file (PNG, JPEG, WebP, GIF, BMP, TIFF, SVG, a one-page PDF figure) in the picture editor beside the chat; its edits are written back into that file.',
           {'file': {'type': 'string', 'description': 'full path of the file'}, 'title': {'type': 'string'}}, ['file']),
     _tool('astro_list', 'The user\'s sky pictures in Astrophoto (stacked TIFF, FITS …), latest first, with the editing steps that are on.'),

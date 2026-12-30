@@ -20,7 +20,8 @@ VIDEO_RE = re.compile(r'\.(ser|avi|mp4|mov|mkv|m4v|webm|mjpe?g)$', re.I)
 # calendar, Purrview, Purrsuit, agents, skills …) — never the engine's own folder (device tokens), secrets, caches,
 # work folders or uploads in progress
 DATA_TOP = {'chats', 'projects.json', 'organizer', 'files', 'newspaper', 'learn', 'skills', 'agents', 'crew',
-            'profile.json', 'reminders.json', 'suggestions.json', 'themes', 'apps', 'context'}
+            'profile.json', 'reminders.json', 'suggestions.json', 'themes', 'apps', 'context',
+            'images'}          # 0.32.1: the layers and the versions of the pictures edited (the same id on every computer)
 DATA_SKIP_RE = re.compile(r'(\.lock|\.json\.tmp|\.bak)$|(^|/)(secrets?|tokens?|vault|oauth)[^/]*$', re.I)
 # The record stores merged record by record (never copied over the other side's file)
 RECORD_STORES = {'projects': 'projects.json', 'notes': 'organizer/notes.json', 'todo': 'organizer/todo.json',

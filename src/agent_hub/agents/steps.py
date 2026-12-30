@@ -13,7 +13,7 @@ MCP = {'model_create': 'Making a 3D model', 'model_build': 'Building the 3D mode
        'telescope_look': 'Looking through the telescope', 'telescope_targets': 'Seeing what is up tonight', 'telescope_point': 'Pointing the telescope', 'telescope_camera': 'Adjusting the camera',
        'telescope_mosaic': 'Working on the mosaic', 'telescope_stack': 'Adding the capture to a project',
        'astro_list': 'Looking at your sky pictures', 'astro_look': 'Looking at the picture', 'astro_edit': 'Editing the picture', 'astro_import': 'Bringing in the picture', 'astro_stack': 'Stacking the video',
-       'images_list': 'Looking at your pictures', 'image_look': 'Looking at the picture and your sketch', 'image_edit': 'Working on the picture', 'image_open': 'Opening the picture',
+       'images_list': 'Looking at your pictures', 'image_look': 'Looking at the picture and your sketch', 'image_edit': 'Working on the picture', 'image_open': 'Opening the picture', 'image_commands': 'Looking at the editor\'s tools', 'image_run': 'Using the picture editor',
        'zotero_search': 'Searching your Zotero library', 'zotero_item': 'Reading a Zotero item', 'zotero_fulltext': 'Reading a paper', 'consensus_search': 'Searching Consensus',
        'notes_list': 'Looking at your notes', 'note_read': 'Reading a note', 'note_create': 'Writing a note', 'note_update': 'Changing a note'}
 KINDS = {'read': 'file', 'edit': 'edit', 'run': 'script', 'search': 'search', 'web': 'web', 'tool': 'tool', 'agent': 'agent', 'plan': 'plan', 'other': 'tool'}

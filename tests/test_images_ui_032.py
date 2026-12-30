@@ -199,3 +199,117 @@ def test_the_open_editor_follows_what_mona_changes(page, served):  # noqa: F811
     # the page drew Mona's version: its picture is there for her to look at
     wait(lambda: api.get(f'{B}/{doc["id"]}')['flat_rev'] == api.get(f'{B}/{doc["id"]}')['rev'])
     assert not page.errors
+
+
+# ================================================================ 0.32.1
+def open_upload(page, api, handle, w=800, hh=500):
+    buf = io.BytesIO()
+    im = Image.new('RGB', (w, hh), (250, 250, 250))
+    ImageDraw.Draw(im).rectangle([100, 100, 300, 300], fill=(200, 40, 40))
+    im.save(buf, 'PNG')
+    doc = api.call('POST', f'{B}/upload?name=scheme.png', raw=buf.getvalue(), headers={'Content-Type': 'application/octet-stream'})
+    if not page.url.startswith(handle.url):
+        page.goto(handle.url + '/#/chat')
+        page.wait_for_selector('.sidebar .brand')
+    page.evaluate(f"() => import('./js/imageedit.js').then((m) => {{ m.openImageEditor({{ doc: {json.dumps(doc)} }}); }})")
+    page.wait_for_selector('.ie-overlay .ie-world canvas.ie-layer')
+    page.wait_for_function("() => /Saved/.test((document.querySelector('.ie-status') || {}).textContent || '')")
+    return doc, page.locator('.ie-viewport').bounding_box()
+
+
+def svg_of(api, doc):
+    return ''.join(la.get('svg') or '' for la in api.get(f'{B}/{doc["id"]}')['layers'])
+
+
+def test_old_shapes_can_be_picked_changed_and_undone_after_coming_back(page, served):  # noqa: F811
+    handle, api = served
+    doc, vp = open_upload(page, api, handle)
+    page.click('.ie-tool[data-tool="arrow"]')
+    drag(page, vp, [(400, 300), (500, 250), (600, 200)])
+    wait(lambda: 'data-kind="arrow"' in svg_of(api, doc))
+    page.click('.ie-top button[aria-label="Done"]')
+    page.wait_for_selector('.ie-overlay', state='detached')
+    # days later: opened again
+    page.evaluate(f"() => import('./js/imageedit.js').then((m) => {{ m.openImageEditor({{ doc: {json.dumps(api.get(f'{B}/{doc['id']}'))} }}); }})")
+    page.wait_for_selector('.ie-overlay .ie-world svg.ie-layer g[data-kind="arrow"]')
+    vp = page.locator('.ie-viewport').bounding_box()
+    # the shapes of the layer are listed, the arrow is picked on its thin line and deleted
+    page.wait_for_selector('.ie-obj-row:has-text("Arrow")')
+    page.click('.ie-tool[data-tool="objects"]')
+    page.mouse.click(vp['x'] + 500, vp['y'] + 250)
+    page.wait_for_selector('.ie-ui .ie-handle')
+    page.keyboard.press('Delete')
+    wait(lambda: 'arrow' not in svg_of(api, doc))
+    assert page.locator('.ie-obj-row:has-text("Arrow")').count() == 0
+    # Ctrl+Z, then again after closing and coming back: the versions kept on the engine
+    page.keyboard.press('Control+z')
+    wait(lambda: 'arrow' in svg_of(api, doc))
+    page.keyboard.press('Control+Shift+z')
+    wait(lambda: 'arrow' not in svg_of(api, doc))
+    page.click('.ie-top button[aria-label="Done"]')
+    page.wait_for_selector('.ie-overlay', state='detached')
+    page.evaluate(f"() => import('./js/imageedit.js').then((m) => {{ m.openImageEditor({{ doc: {json.dumps(api.get(f'{B}/{doc['id']}'))} }}); }})")
+    page.wait_for_selector('.ie-overlay .ie-world canvas.ie-layer')
+    page.click('.ie-top button[aria-label="Undo"]')
+    wait(lambda: 'arrow' in svg_of(api, doc))
+    page.wait_for_selector('.ie-world svg.ie-layer g[data-kind="arrow"]')
+    # the history panel lists the versions, any of them can be brought back
+    page.click('.ie-top button[aria-label="Version history"]')
+    page.wait_for_selector('.ie-hist-row .ie-hist-thumb')
+    assert not page.errors
+
+
+def test_the_menus_and_the_search_reach_every_tool(page, served):  # noqa: F811
+    handle, api = served
+    doc, vp = open_upload(page, api, handle)
+    names = page.locator('.ie-menubar .ie-menu').all_inner_texts()
+    assert names[:4] == ['Picture', 'Edit', 'Select', 'View'] and 'Path' in names and 'Filters' in names
+    page.click('.ie-menu:has-text("Filters")')
+    assert page.locator('.ie-menupanel .ie-mp-item').count() > 40
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.ie-menupanel', state='detached')
+    assert page.locator('.ie-overlay').count() == 1                   # Escape closed the menu, not the editor
+    # two shapes, united from the Path menu
+    page.click('.ie-tool[data-tool="shape-ellipse"]')
+    drag(page, vp, [(500, 350), (650, 450)])
+    page.click('.ie-tool[data-tool="shape-rect"]')
+    drag(page, vp, [(560, 380), (700, 480)])
+    page.click('.ie-tool[data-tool="objects"]')
+    drag(page, vp, [(470, 320), (730, 500)])
+    page.click('.ie-menu:has-text("Path")')
+    page.click('.ie-mp-item:has-text("Union")')
+    wait(lambda: '<path' in svg_of(api, doc) and '<ellipse' not in svg_of(api, doc))
+    # the search finds a filter and opens it
+    page.keyboard.press('/')
+    page.fill('.ie-pal-input', 'motion blur')
+    page.keyboard.press('Enter')
+    page.wait_for_selector('.ie-live:has-text("Motion blur")')
+    page.click('.ie-live button:has-text("Apply")')
+    # a mask on the picture: painted black, it hides
+    page.locator('.ie-side-tab').first.click()                      # the Layers panel
+    page.click('.ie-layer-row:has-text("Picture")')
+    page.click('.ie-menu:has-text("Layer")')
+    page.click('.ie-mp-item:has-text("Add a mask (all visible)")')
+    wait(lambda: any(la.get('mask') for la in api.get(f'{B}/{doc["id"]}')['layers']))
+    assert not page.errors
+
+
+def test_mona_runs_the_commands_of_the_open_editor(page, served):  # noqa: F811
+    handle, api = served
+    doc, vp = open_upload(page, api, handle)
+    wait(lambda: len(api.get(B + '/catalog')['commands']) > 150)
+    chat = api.post('/api/v1/chats', {'project': '', 'backend': 'fake'})['id']
+    api.call('PUT', f'/api/v1/chats/{chat}/desk', {'tabs': [{'id': 't1', 'kind': 'image', 'ref': doc['id'], 'title': 'scheme'}], 'active': 't1', 'open': False})
+    listed = api.post('/api/v1/desk/tool', {'chat': chat, 'tool': 'image_commands', 'args': {'search': 'kaleidoscope'}})
+    assert 'filter-kaleidoscope' in listed['content'][0]['text']
+    r = api.post('/api/v1/desk/tool', {'chat': chat, 'tool': 'image_run', 'args': {'commands': [
+        {'command': 'colour-invert', 'params': {'select': {'box': [100, 100, 300, 300]}}},
+        {'command': 'layer-new-shapes', 'params': {'name': 'Notes'}},
+        {'command': 'text-add', 'params': {'text': 'Peak A', 'x': 420, 'y': 120, 'size': 30}}]}})
+    assert 'error' not in r, r
+    assert 'Done in the editor' in r['content'][0]['text']
+    got = api.get(f'{B}/{doc["id"]}')
+    assert 'Peak A' in svg_of(api, doc) and any(la['name'] == 'Notes' for la in got['layers'])
+    bad = api.post('/api/v1/desk/tool', {'chat': chat, 'tool': 'image_run', 'args': {'command': 'no-such-thing'}})
+    assert 'no-such-thing' in bad['error']
+    assert not page.errors

@@ -298,6 +298,20 @@ ICONS = {
     'bezier': '<path d="M5 18C7 9 17 15 19 6"/><rect x="3" y="16" width="4" height="4" rx=".5"/><rect x="17" y="4" width="4" height="4" rx=".5"/><path d="M5 18 11 9" stroke-dasharray="1.500 2"/>',
     'adjust': '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17"/><path d="M12 7.500h3.500M12 11.500h5M12 15.500h4"/>',
     'canvas-size': '<rect x="6" y="6" width="12" height="12" rx="1"/><path d="M3 9V3h6M21 15v6h-6"/>',
+    # ---- 0.32.1: the menus of the picture editor
+    'dot': '<circle cx="12" cy="12" r="2.500"/>',
+    'align-top': '<path d="M4 4h16"/><rect x="6" y="7" width="4" height="12" rx="1"/><rect x="14" y="7" width="4" height="7" rx="1"/>',
+    'align-middle': '<path d="M4 12h16"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/>',
+    'align-bottom': '<path d="M4 20h16"/><rect x="6" y="5" width="4" height="12" rx="1"/><rect x="14" y="10" width="4" height="7" rx="1"/>',
+    'grid': '<rect x="3.500" y="3.500" width="17" height="17" rx="1.500"/><path d="M9.200 3.500v17M14.800 3.500v17M3.500 9.200h17M3.500 14.800h17"/>',
+    'magnet': '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4"/><path d="M10 4v8a2 2 0 0 0 4 0V4"/>',
+    'paste': '<rect x="5" y="4.500" width="14" height="16" rx="1.500"/><rect x="9" y="3" width="6" height="3" rx="1"/><path d="M9 11h6M9 15h4"/>',
+    'ruler': '<rect x="2.500" y="8" width="19" height="8" rx="1"/><path d="M6 8v3M9.500 8v2M13 8v3M16.500 8v2M20 8v3"/>',
+    'scissors': '<circle cx="6" cy="7" r="2.500"/><circle cx="6" cy="17" r="2.500"/><path d="M8 8.500 20 17M8 15.500 20 7"/>',
+    'calligraphy': '<path d="M14.500 4.500l5 5L10 19l-6 1 1-6z"/><path d="M4 20l6-6"/><path d="M12.500 6.500l5 5"/>',
+    'spiral': '<path d="M12 12a1.500 1.500 0 1 1 1.500 1.500 3 3 0 0 1-3-3 4.500 4.500 0 0 1 4.500-4.500 6 6 0 0 1 6 6 7.500 7.500 0 0 1-7.500 7.500A9 9 0 0 1 4.500 10.500"/>',
+    'spray': '<rect x="4" y="9" width="7" height="12" rx="1.500"/><path d="M5.500 9V6.500h4V9M9.500 6.500H12"/><path d="M15 5v.1M18 4v.1M17 8v.1M20 7v.1M15 10v.1M19 11v.1"/>',
+    'warp': '<path d="M4 7c4-3 6 3 10 0s4-3 6-1"/><path d="M4 12c4-3 6 3 10 0s4-3 6-1"/><path d="M4 17c4-3 6 3 10 0s4-3 6-1"/>',
 }
 
 _cache = {}

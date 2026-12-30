@@ -672,8 +672,12 @@ its own format (PNG, JPEG, WebP, GIF, BMP, TIFF, one-page PDF figures, SVG — a
 `{kind: latex, path, file}`, `{kind: slides, path, file}` (presentations and posters), `{kind: poster, project, file}`
 (figures of abstracts), `{kind: path, path}` (a file of this computer: devices that may use the Code page), `{kind: file,
 id}` (a file sent in a chat: a copy). After a write: `docs.changed` (`by: image`, `file` or `media`) for the page that
-uses it. Events: `image.changed` (`image`, `rev`, `by`: you | mona | undo, `client`). Mona's tools: `image_look`,
-`image_edit`, `image_open`, `images_list` (`agent_hub/desk_tools.py`); desk tab kind `image`. Code:
+uses it. Events: `image.changed` (`image`, `rev`, `by`: you | mona | undo, `client`), `image.command` (`image`, `request`,
+`command`, `params`: Mona runs a command of the open editor). Mona's tools: `image_look`, `image_edit`, `image_open`,
+`images_list`, `image_commands`, `image_run` (`agent_hub/desk_tools.py`); desk tab kind `image`. 0.32.1: a picture inside
+the documents folder has the same id on every computer (from its path there; the file is recognised by its bytes), a
+pixel layer may have a mask (`mask: true`, `M_<layer>.png`; sent in a save as `rasters['mask:<layer>']`), a save may
+carry `label` (kept with the version before it), `history: false` (no version kept) and `dpi` (written into the file). Code:
 `agent_hub/imaging/` (documents, Mona's steps), `web/src/js/imageedit.js` (the editor), `imagetools.js` (pixels).
 
 | Method | Path | |
@@ -691,6 +695,14 @@ uses it. Events: `image.changed` (`image`, `rev`, `by`: you | mona | undo, `clie
 | POST | `/api/v1/images/{id}/revert` | the file back to the original (the layers since stay in Undo) |
 | POST | `/api/v1/images/{id}/undo` | `{client?}`: takes back the last change kept on the engine (Mona's, a revert) |
 | POST | `/api/v1/images/{id}/edit` | `{steps}`: Mona's steps (see `image_edit`), as the user |
+| POST | `/api/v1/images/{id}/redo` | `{client?}`: forward again after an undo (0.32.1) |
+| GET | `/api/v1/images/{id}/history` | `{versions: [{id, when, why, by, layers, width, height, undone}]}` latest first: every save is kept (40), also days later and on another device (0.32.1) |
+| GET | `/api/v1/images/{id}/history/{version}` | a small picture of that version, PNG |
+| POST | `/api/v1/images/{id}/history/{version}/restore` | back to that version (the picture as it was is kept too) |
+| PUT | `/api/v1/images/catalog` | `{commands: [{id, label, menu, params}]}`: the editor's commands, sent by a page (Mona's `image_commands`) |
+| GET | `/api/v1/images/catalog` | the last list sent |
+| POST | `/api/v1/images/commands/{request}/claim` | `{client}` → `{ok}`: the first page that shows the picture runs Mona's command (`image.command` event) |
+| POST | `/api/v1/images/commands/{request}/done` | `{ok, error?, note?, rev?}`: its result, for `image_run` |
 
 ## Telescope (0.31)
 

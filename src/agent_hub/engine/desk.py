@@ -174,7 +174,8 @@ class Desk:
                '- **Pictures** (the picture editor: a figure of a LaTeX document, a picture of a slide or a poster, a photo the user drew on): `image_look` (the picture, '
                'its layers and — when the user sketched what they want — their sketch over a pale copy), `image_edit` (steps: draw clean SVG shapes and text, heal a region so '
                'something disappears, adjust, filter, crop, rotate, resize, fill, place or replace with a picture you made in Python, hide the sketches), `image_open` '
-               '(a picture file → beside the chat), `images_list`. Each edit is written back into the file at once (the LaTeX PDF, the slide or the poster updates) and the '
+               '(a picture file → beside the chat), `images_list`; `image_commands` lists every tool of the editor (all its menus: selections, layers and masks, '
+               'colours, filters, paths, objects, text…) and `image_run` runs them in the open editor, one or several in a row. Each edit is written back into the file at once (the LaTeX PDF, the slide or the poster updates) and the '
                'user can undo it. When the user sketched over a picture and asks you to do it properly: look, do it with clean shapes, text or real pixels on the other '
                'layers, hide the sketches, look again and correct. For what needs real pixel work (a background removed, a photo retouched), write a short Python script '
                'with Pillow or numpy on the file, then `replace` or `place` its result.',
@@ -455,7 +456,7 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
 
     # ================================================================ Mona's tools
     READS = {'model_state', 'app_check', 'terminal_read', 'board_read', 'board_draw', 'printers_list', 'printer_camera', 'models_list', 'astro_list', 'astro_look', 'telescope_look', 'telescope_targets',
-             'image_look', 'images_list'}
+             'image_look', 'images_list', 'image_commands'}
 
     def tool(self, chat_id: str, name: str, a: dict) -> list[dict]:
         chat = self.engine.call(lambda: self.engine.store.get_chat(chat_id)) if chat_id else None
@@ -719,6 +720,36 @@ scale(size_percent / 100) rotate([turn_x, turn_y, turn_z]) original();
             words, pics = self._images().look(pid, region=[float(v) for v in a['region']][:4])
             return [text(f'1:1 view of {a["region"]} (pixels)')] + [picture(pics[0][0], pics[0][1])]
         return self._image_seen(pid)
+
+    def do_image_commands(self, chat, a):
+        cat = self._images().catalog
+        if not cat:
+            return [text('The list comes from the picture editor: open the picture beside the chat first (image_open), then ask again.')]
+        q = str(a.get('search') or '').lower()
+        items = [c for c in cat if not q or q in (c.get('id', '') + ' ' + c.get('label', '') + ' ' + c.get('menu', '')).lower()]
+        return [text('\n'.join(f"{c['id']} — {c.get('menu', '')} › {c.get('label', '')}" + (f"  params: {c['params']}" if c.get('params') else '')
+                               for c in items[:400]) or 'no command matches')]
+
+    def do_image_run(self, chat, a):
+        lib = self._images()
+        pid = self._image_pick(chat, str(a.get('image') or ''))
+        self._show(chat, 'image', pid, lib.get(pid)['title'])
+        from ..imaging.library import ImageError
+        steps = a.get('commands') or [{'command': a.get('command'), 'params': a.get('params') or {}}]
+        notes = []
+        for st in steps[:30]:
+            if not isinstance(st, dict) or not st.get('command'):
+                raise DeskError('each command is {"command": id, "params": {…}} (image_commands lists them)')
+            try:
+                r = lib.run_command(pid, st['command'], st.get('params') or {})
+            except ImageError as exc:
+                raise DeskError(str(exc)) from exc
+            if not r['ok']:
+                raise DeskError(f'{st["command"]}: {r["error"] or "it did not work"}' + (f' (done before it: {"; ".join(notes)})' if notes else ''))
+            notes.append(st['command'] + (f' ({r["note"]})' if r.get('note') else ''))
+        rev = lib.get(pid)['rev']
+        lib.wait_drawn(pid, rev, 8)
+        return self._image_seen(pid, 'Done in the editor (the user can undo it): ' + '; '.join(notes))
 
     def do_image_open(self, chat, a):
         from .images_api import open_source

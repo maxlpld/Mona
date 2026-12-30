@@ -211,3 +211,47 @@ def test_mona_opens_a_file_and_places_a_picture_she_made(hub, tmp_path):
         assert im.convert('RGB').getpixel((15, 15)) == (0, 0, 0)
     names = [p['file'] for p in json.loads(said(tool(api, 'images_list', chat=chat)))]
     assert 'pic.png' in names
+
+
+# ================================================================ 0.32.1: every save kept, on any device
+def test_every_save_is_kept_and_can_be_brought_back_later(hub):
+    handle, api = hub
+    doc = api.call('POST', f'{B}/upload?name=photo.png', raw=png(), headers={'Content-Type': 'application/octet-stream'})
+    layers = doc['layers']
+    rev = doc['rev']
+    for i, svg in enumerate(['<rect x="1" y="1" width="5" height="5"/>', '<rect x="1" y="1" width="5" height="5"/><circle cx="9" cy="9" r="3"/>']):
+        r = api.call('PUT', f'{B}/{doc["id"]}', {'base_rev': rev, 'layers': layers + [{'id': 'v1', 'name': 'Shapes', 'kind': 'vector', 'svg': svg}], 'label': f'step {i}'})
+        rev = r['rev']
+    versions = api.get(f'{B}/{doc["id"]}/history')['versions']
+    assert [v['why'] for v in versions] == ['step 1', 'step 0']
+    assert api.call('GET', f'{B}/{doc["id"]}/history/{versions[0]["id"]}')[:4] == b'\x89PNG'      # its picture, for the list
+    back = api.post(f'{B}/{doc["id"]}/undo', {})
+    assert 'circle' not in ''.join(la.get('svg', '') for la in back['layers']) and back['can_redo']
+    again = api.post(f'{B}/{doc["id"]}/redo', {})
+    assert 'circle' in ''.join(la.get('svg', '') for la in again['layers'])
+    first = [v for v in api.get(f'{B}/{doc["id"]}/history')['versions'] if v['why'] == 'step 0'][0]
+    old = api.post(f'{B}/{doc["id"]}/history/{first["id"]}/restore', {})
+    assert [la['kind'] for la in old['layers']] == ['raster']
+    # the picture as it was is kept too
+    assert any('restore' in v['why'] or 'older' in v['why'] for v in api.get(f'{B}/{doc["id"]}/history')['versions'])
+
+
+def test_a_picture_of_the_documents_folder_keeps_its_layers_on_another_computer(tmp_path):
+    from agent_hub.imaging.library import Images
+    a, b = tmp_path / 'server', tmp_path / 'laptop'
+    for root in (a, b):
+        (root / 'docs' / 'LaTeX' / 'P').mkdir(parents=True)
+        Image.new('RGB', (20, 10), (1, 2, 3)).save(root / 'docs' / 'LaTeX' / 'P' / 'fig.png')
+    one = Images(a / 'images', base=lambda: a / 'docs')
+    two = Images(b / 'images', base=lambda: b / 'docs')
+    assert one.id_for(a / 'docs' / 'LaTeX' / 'P' / 'fig.png') == two.id_for(b / 'docs' / 'LaTeX' / 'P' / 'fig.png')
+    doc = one.open_file(a / 'docs' / 'LaTeX' / 'P' / 'fig.png', {'kind': 'latex'})
+    one.save(doc['id'], {'base_rev': doc['rev'], 'layers': doc['layers'] + [{'id': 'v1', 'name': 'Shapes', 'kind': 'vector', 'svg': '<rect width="3" height="3"/>'}]})
+    # the offline copy brings the folder and the file over (another path, another time stamp, the same bytes)
+    import shutil
+    shutil.copytree(a / 'images', b / 'images', dirs_exist_ok=True)
+    shutil.copy(a / 'docs' / 'LaTeX' / 'P' / 'fig.png', b / 'docs' / 'LaTeX' / 'P' / 'fig.png')
+    import os
+    os.utime(b / 'docs' / 'LaTeX' / 'P' / 'fig.png', (1, 1))
+    there = two.open_file(b / 'docs' / 'LaTeX' / 'P' / 'fig.png', {'kind': 'latex'})
+    assert [la['kind'] for la in there['layers']] == ['raster', 'vector']

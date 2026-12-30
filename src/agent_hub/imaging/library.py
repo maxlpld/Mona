@@ -16,6 +16,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import secrets
 import shutil
 import threading
@@ -68,10 +69,33 @@ def _uid() -> str:
     return secrets.token_hex(4)
 
 
+def _write(path: Path, data: bytes):
+    """A new file in place of the old one (never written into: the copies of the history share the old one)."""
+    tmp = path.with_name(path.name + '.w')
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def _pixel_files(folder: Path) -> list[Path]:
+    """The pixels of the layers (L_) and of their masks (M_)."""
+    return [*folder.glob('L_*.png'), *folder.glob('M_*.png')]
+
+
+def _sha(path: Path) -> str:
+    h = hashlib.sha1()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 class Images:
     """root: where the documents live; publish(type, **data): the engine's events."""
 
-    def __init__(self, root: Path, publish=None):
+    def __init__(self, root: Path, publish=None, base=None):
+        self.base = base                  # () → the documents folder: a picture inside it has the same id on every device
+        self.commands = {}                # request → {'claimed': client, 'done': result}  (Mona running a command of the editor)
+        self.catalog = []                 # the editor's commands, as the page last sent them
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.publish = publish or (lambda *a, **k: None)
@@ -95,9 +119,18 @@ class Images:
         tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding='utf8')
         tmp.replace(folder / 'doc.json')
 
-    @staticmethod
-    def id_for(target: Path) -> str:
-        return 'f' + hashlib.sha1(str(Path(target).resolve()).encode('utf8')).hexdigest()[:15]
+    def id_for(self, target: Path) -> str:
+        """From the path inside the documents folder when the picture is there (the same on the server and on the
+        computers that have an offline copy), else from the full path."""
+        target = Path(target).resolve()
+        key = str(target)
+        try:
+            base = Path(self.base()).resolve() if self.base else None
+            if base and target.is_relative_to(base):
+                key = 'docs:' + target.relative_to(base).as_posix()
+        except Exception:                                  # noqa: BLE001
+            pass
+        return 'f' + hashlib.sha1(key.encode('utf8')).hexdigest()[:15]
 
     # ================================================================ opening
     def open_file(self, target: Path, source: dict, title: str = '', on_written=None, sketch_in_file: bool = False) -> dict:
@@ -117,8 +150,11 @@ class Images:
             if (folder / 'doc.json').is_file():
                 doc = json.loads((folder / 'doc.json').read_text(encoding='utf8'))
                 mtime = target.stat().st_mtime
-                if abs(mtime - float(doc.get('file_mtime') or 0)) < 0.002 or doc.get('pending_write'):
-                    doc['source'] = source
+                same = abs(mtime - float(doc.get('file_mtime') or 0)) < 0.002
+                if not same and doc.get('file_sha'):                    # copied to another computer: the same bytes
+                    same = _sha(target) == doc['file_sha']
+                if same or doc.get('pending_write'):
+                    doc.update(source=source, target=str(target), file_mtime=mtime)
                     self._store(folder, doc)
                     return self.public(doc)
                 self._snapshot(folder, doc, 'the file changed elsewhere')     # the layers made before stay in Undo
@@ -129,6 +165,7 @@ class Images:
             doc = self._from_file(folder, target, source, title or target.name, sketch_in_file)
             doc['target'] = str(target)
             doc['file_mtime'] = target.stat().st_mtime
+            doc['file_sha'] = _sha(target)
             doc['rev'] = prev_rev + 1
             self._store(folder, doc)
             return self.public(doc)
@@ -160,7 +197,7 @@ class Images:
         return self.open_bytes(_png(Image.new('RGBA', (width, height), col)), (title or 'drawing') + '.png', {'kind': 'new'}, title or 'New picture')
 
     def _from_file(self, folder: Path, target: Path, source: dict, title: str, sketch_in_file: bool) -> dict:
-        for f in folder.glob('L_*.png'):
+        for f in _pixel_files(folder):
             f.unlink()
         suffix = target.suffix.lower()
         layers = []
@@ -173,7 +210,7 @@ class Images:
             im = self._read_picture(target)
             w, hh = im.size
             lid = _uid()
-            (folder / f'L_{lid}.png').write_bytes(_png(im))
+            _write(folder / f'L_{lid}.png', _png(im))
             layers.append({'id': lid, 'name': 'Picture', 'kind': 'raster', 'visible': True, 'opacity': 1, 'blend': 'normal', 'locked': False})
         if w * hh > MAX_PIXELS:
             raise ImageError('This picture is too large to edit here (60 megapixels at most)')
@@ -205,10 +242,12 @@ class Images:
     def public(self, doc: dict) -> dict:
         folder = self.root / doc['id']
         hist = folder / 'history'
+        redo = folder / 'redo'
         return {k: doc.get(k) for k in ('id', 'title', 'source', 'format', 'width', 'height', 'rev', 'flat_rev', 'sketch_in_file',
-                                         'pending_write', 'by', 'changed', 'note', 'name')} | {
+                                         'pending_write', 'by', 'changed', 'note', 'name', 'dpi')} | {
             'layers': doc['layers'], 'file': Path(doc.get('target') or '').name,
-            'can_undo': hist.is_dir() and any(hist.iterdir()), 'has_original': any(folder.glob('original.*'))}
+            'can_undo': hist.is_dir() and any(hist.iterdir()), 'can_redo': redo.is_dir() and any(redo.iterdir()),
+            'has_original': any(folder.glob('original.*'))}
 
     def get(self, did: str) -> dict:
         with self.lock:
@@ -225,8 +264,8 @@ class Images:
                         'width': d.get('width'), 'height': d.get('height'), 'changed': d.get('changed')})
         return sorted(out, key=lambda d: -(d.get('changed') or 0))
 
-    def layer_png(self, did: str, lid: str) -> bytes:
-        f = self.folder(did) / f'L_{"".join(c for c in str(lid) if c.isalnum())}.png'
+    def layer_png(self, did: str, lid: str, mask: bool = False) -> bytes:
+        f = self.folder(did) / f'{"M" if mask else "L"}_{"".join(c for c in str(lid) if c.isalnum())}.png'
         if not f.is_file():
             raise KeyError('no such layer')
         return f.read_bytes()
@@ -264,6 +303,8 @@ class Images:
                     'blend': la.get('blend') if la.get('blend') in ops.BLENDS else 'normal', 'locked': bool(la.get('locked'))}
             if la['kind'] != 'raster':
                 item['svg'] = ops.clean_svg(la.get('svg') or '')
+            elif la.get('mask'):
+                item['mask'] = True
             out.append(item)
         return out
 
@@ -278,27 +319,41 @@ class Images:
                 return {'conflict': True, 'rev': doc['rev']}
             layers = self._check_layers(body.get('layers'))
             rasters = body.get('rasters') or {}
+            if body.get('history', True) and (rasters or layers != doc['layers'] or body.get('width') not in (None, doc['width'])
+                                               or body.get('height') not in (None, doc['height'])):
+                self._snapshot(folder, doc, str(body.get('label') or 'your change')[:80])   # kept: it can be undone later
             w, hh = int(body.get('width') or doc['width']), int(body.get('height') or doc['height'])
             if w * hh > MAX_PIXELS or w < 1 or hh < 1:
                 raise ImageError('too large: 60 megapixels at most')
             for lid, data in rasters.items():
+                if lid.startswith('mask:'):
+                    mid = lid[5:]
+                    if any(la['id'] == mid and la.get('mask') for la in layers):
+                        im = Image.open(io.BytesIO(_b64(data, folder))).convert('L')
+                        _write(folder / f'M_{mid}.png', _png(im.resize((w, hh)) if im.size != (w, hh) else im))
+                    continue
                 if not any(la['id'] == lid and la['kind'] == 'raster' for la in layers):
                     continue
                 im = Image.open(io.BytesIO(_b64(data, folder))).convert('RGBA')
                 if im.size != (w, hh):
                     im = im.resize((w, hh))
-                (folder / f'L_{lid}.png').write_bytes(_png(im))
+                _write(folder / f'L_{lid}.png', _png(im))
             for la in layers:
                 if la['kind'] == 'raster' and not (folder / f'L_{la["id"]}.png').is_file():
-                    (folder / f'L_{la["id"]}.png').write_bytes(_png(Image.new('RGBA', (w, hh), (0, 0, 0, 0))))
-            keep = {f'L_{la["id"]}.png' for la in layers if la['kind'] == 'raster'}
-            for f in folder.glob('L_*.png'):
+                    _write(folder / f'L_{la["id"]}.png', _png(Image.new('RGBA', (w, hh), (0, 0, 0, 0))))
+            keep = {f'L_{la["id"]}.png' for la in layers if la['kind'] == 'raster'} | {f'M_{la["id"]}.png' for la in layers if la.get('mask')}
+            for la in layers:
+                if la.get('mask') and not (folder / f'M_{la["id"]}.png').is_file():
+                    _write(folder / f'M_{la["id"]}.png', _png(Image.new('L', (w, hh), 255)))
+            for f in _pixel_files(folder):
                 if f.name not in keep:
                     f.unlink()
             doc.update(layers=layers, width=w, height=hh, rev=int(doc['rev']) + 1, changed=time.time(), by='you',
-                       pending_write=False)
+                       pending_write=False, last_why=str(body.get('label') or 'your change')[:80])
             if body.get('title'):
                 doc['title'] = str(body['title'])[:120]
+            if body.get('dpi'):
+                doc['dpi'] = int(max(1, min(10000, float(body['dpi']))))
             if body.get('flat'):
                 (folder / 'flat.png').write_bytes(_b64(body['flat'], folder))
                 doc['flat_rev'] = doc['rev']
@@ -354,7 +409,13 @@ class Images:
             if la['kind'] == 'raster':
                 f = folder / f'L_{la["id"]}.png'
                 if f.is_file():
-                    parts.append((Image.open(f).convert('RGBA'), la.get('opacity', 1), la.get('blend', 'normal')))
+                    im = Image.open(f).convert('RGBA')
+                    m = folder / f'M_{la["id"]}.png'
+                    if la.get('mask') and m.is_file():
+                        from PIL import ImageChops
+                        mk = Image.open(m).convert('L').resize(im.size)
+                        im.putalpha(ImageChops.multiply(im.getchannel('A'), mk))
+                    parts.append((im, la.get('opacity', 1), la.get('blend', 'normal')))
             elif (la.get('svg') or '').strip():
                 im = ops.render_svg(la['svg'], size)
                 if im is None:
@@ -400,8 +461,10 @@ class Images:
                 bg = Image.new('RGB', im.size, (255, 255, 255))
                 bg.paste(im, mask=im.getchannel('A'))
                 im = bg
-            kw = {'JPEG': {'quality': 95, 'subsampling': 0}, 'WEBP': {'quality': 95}, 'PDF': {'resolution': 300.0},
+            kw = {'JPEG': {'quality': 95, 'subsampling': 0}, 'WEBP': {'quality': 95}, 'PDF': {'resolution': float(doc.get('dpi') or 300)},
                   'TIFF': {'compression': 'tiff_deflate'}, 'PNG': {'compress_level': 6}}.get(fmt, {})
+            if doc.get('dpi') and fmt in ('JPEG', 'PNG', 'TIFF', 'BMP'):
+                kw['dpi'] = (int(doc['dpi']), int(doc['dpi']))
             if fmt == 'GIF':
                 im = im.convert('RGBA').quantize(255)
             tmp_io = io.BytesIO()
@@ -409,6 +472,7 @@ class Images:
             tmp.write_bytes(tmp_io.getvalue())
         tmp.replace(target)
         doc['file_mtime'] = target.stat().st_mtime
+        doc['file_sha'] = _sha(target)
         doc['pending_write'] = False
         return True
 
@@ -430,33 +494,102 @@ class Images:
         return self.public(fresh)
 
     # ================================================================ history (Mona's changes can be undone)
-    def _snapshot(self, folder: Path, doc: dict, why: str = ''):
-        hist = folder / 'history'
+    def _snapshot(self, folder: Path, doc: dict, why: str = '', into: str = 'history', keep_redo: bool = False):
+        """The document as it is, kept to go back to (its pixel layers shared with it, not copied: a layer file is
+        always replaced, never written into)."""
+        hist = folder / into
         hist.mkdir(exist_ok=True)
         snap = hist / f'{time.time():.6f}'
         snap.mkdir()
-        for f in folder.glob('L_*.png'):
-            shutil.copy2(f, snap / f.name)
-        (snap / 'doc.json').write_text(json.dumps(doc | {'why': why}, ensure_ascii=False), encoding='utf8')
+        for f in _pixel_files(folder):
+            try:
+                os.link(f, snap / f.name)
+            except OSError:
+                shutil.copy2(f, snap / f.name)
+        (snap / 'doc.json').write_text(json.dumps(doc | {'why': why, 'when': time.time()}, ensure_ascii=False), encoding='utf8')
         for old in sorted(hist.iterdir())[:-HISTORY]:
             shutil.rmtree(old, ignore_errors=True)
+        if into == 'history' and not keep_redo:
+            shutil.rmtree(folder / 'redo', ignore_errors=True)        # a new change: what was undone is gone
+        return snap
 
-    def undo(self, did: str, client: str = '') -> dict:
+    def _restore_snap(self, folder: Path, snap: Path, doc: dict) -> dict:
+        back = json.loads((snap / 'doc.json').read_text(encoding='utf8'))
+        for f in _pixel_files(folder):
+            f.unlink()
+        for f in _pixel_files(snap):
+            try:
+                os.link(f, folder / f.name)
+            except OSError:
+                shutil.copy2(f, folder / f.name)
+        for k in ('why', 'when'):
+            back.pop(k, None)
+        back.update(rev=int(doc['rev']) + 1, target=doc.get('target'), source=doc.get('source'), changed=time.time(),
+                    flat_rev=0, own=doc.get('own'))
+        return back
+
+    def history(self, did: str) -> list[dict]:
+        """The versions kept (latest first): when, what came after, by whom."""
+        folder = self.folder(did)
+        out = []
+        for into in ('history', 'redo'):
+            d = folder / into
+            for snap in sorted(d.iterdir(), reverse=True) if d.is_dir() else []:
+                try:
+                    j = json.loads((snap / 'doc.json').read_text(encoding='utf8'))
+                except (OSError, ValueError):
+                    continue
+                out.append({'id': f'{into}-{snap.name}', 'when': j.get('when') or float(snap.name), 'why': j.get('why') or '',
+                            'by': j.get('by') or 'you', 'layers': len(j.get('layers') or []), 'width': j.get('width'),
+                            'height': j.get('height'), 'undone': into == 'redo'})
+        return out
+
+    def snapshot_png(self, did: str, sid: str) -> bytes:
+        folder = self.folder(did)
+        into, _, name = str(sid).partition('-')
+        snap = folder / ('redo' if into == 'redo' else 'history') / ''.join(c for c in name if c.isdigit() or c == '.')
+        if not (snap / 'doc.json').is_file():
+            raise KeyError('no such version')
+        j = json.loads((snap / 'doc.json').read_text(encoding='utf8'))
+        im, _ = self._composite(snap, j)
+        im.thumbnail((360, 360))
+        return _png(im)
+
+    def restore(self, did: str, sid: str, client: str = '') -> dict:
+        """Go back to a version kept (the picture as it is now is kept too, so nothing is lost)."""
         with self.lock:
             folder = self.folder(did)
-            hist = folder / 'history'
+            into, _, name = str(sid).partition('-')
+            snap = folder / ('redo' if into == 'redo' else 'history') / ''.join(c for c in name if c.isdigit() or c == '.')
+            if not (snap / 'doc.json').is_file():
+                raise ImageError('this version is not kept any more')
+            doc = self.load(did)
+            self._snapshot(folder, doc, 'before going back to an older version')
+            back = self._restore_snap(folder, snap, doc)
+            back['by'] = 'you'
+            written = bool(back.get('target')) and self._write_target(folder, back)
+            self._store(folder, back)
+            self.saved.notify_all()
+        self.publish('image.changed', image=did, rev=back['rev'], by='undo', client=client)
+        if written:
+            self._after_write(did, back)
+        return self.public(back)
+
+    def undo(self, did: str, client: str = '', redo: bool = False) -> dict:
+        """One step back (or forward again) in the versions kept — also days later, on any device."""
+        with self.lock:
+            folder = self.folder(did)
+            hist = folder / ('redo' if redo else 'history')
             snaps = sorted(hist.iterdir()) if hist.is_dir() else []
             if not snaps:
-                raise ImageError('nothing to undo')
+                raise ImageError('nothing to redo' if redo else 'nothing to undo')
             snap = snaps[-1]
             doc = self.load(did)
-            back = json.loads((snap / 'doc.json').read_text(encoding='utf8'))
-            for f in folder.glob('L_*.png'):
-                f.unlink()
-            for f in snap.glob('L_*.png'):
-                shutil.copy2(f, folder / f.name)
-            back.pop('why', None)
-            back.update(rev=int(doc['rev']) + 1, target=doc.get('target'), source=doc.get('source'), by='you', changed=time.time())
+            self._snapshot(folder, doc, doc.get('last_why') or 'a change', into='history' if redo else 'redo', keep_redo=True)
+            why = json.loads((snap / 'doc.json').read_text(encoding='utf8')).get('why') or ''
+            back = self._restore_snap(folder, snap, doc)
+            back['by'] = 'you'
+            back['last_why'] = why
             shutil.rmtree(snap, ignore_errors=True)
             written = bool(back.get('target')) and self._write_target(folder, back)
             self._store(folder, back)
@@ -483,9 +616,9 @@ class Images:
                     notes.append(self._step(folder, doc, st, roots))
             except Exception:
                 snap = sorted((folder / 'history').iterdir())[-1]           # nothing half done
-                for f in folder.glob('L_*.png'):
+                for f in _pixel_files(folder):
                     f.unlink()
-                for f in snap.glob('L_*.png'):
+                for f in _pixel_files(snap):
                     shutil.copy2(f, folder / f.name)
                 shutil.rmtree(snap, ignore_errors=True)
                 raise
@@ -524,8 +657,15 @@ class Images:
         f = folder / f'L_{la["id"]}.png'
         return Image.open(f).convert('RGBA') if f.is_file() else Image.new('RGBA', (doc['width'], doc['height']), (0, 0, 0, 0))
 
+    def _tx(self, folder: Path, doc: dict, la: dict, fn):
+        """Change the pixels of a layer, and its mask the same way (crop, rotate, flip, resize)."""
+        self._put(folder, la, fn(self._pixels(folder, doc, la)))
+        m = folder / f'M_{la["id"]}.png'
+        if la.get('mask') and m.is_file():
+            _write(m, _png(fn(Image.open(m).convert('L'))))
+
     def _put(self, folder: Path, la: dict, im: Image.Image):
-        (folder / f'L_{la["id"]}.png').write_bytes(_png(im))
+        _write(folder / f'L_{la["id"]}.png', _png(im))
 
     def _rasters(self, doc):
         return [la for la in doc['layers'] if la['kind'] == 'raster']
@@ -612,7 +752,7 @@ class Images:
                 raise ImageError('the crop box is empty')
             for la in doc['layers']:
                 if la['kind'] == 'raster':
-                    self._put(folder, la, self._pixels(folder, doc, la).crop((x0, y0, x1, y1)))
+                    self._tx(folder, doc, la, lambda im: im.crop((x0, y0, x1, y1)))
                 else:
                     la['svg'] = ops.wrap(la.get('svg') or '', f'translate({-x0} {-y0})')
             doc['width'], doc['height'] = x1 - x0, y1 - y0
@@ -625,7 +765,7 @@ class Images:
             svg_t = {90: f'translate({H} 0) rotate(90)', 180: f'translate({W} {H}) rotate(180)', 270: f'translate(0 {W}) rotate(-90)'}[ang]
             for la in doc['layers']:
                 if la['kind'] == 'raster':
-                    self._put(folder, la, self._pixels(folder, doc, la).transpose(tr))
+                    self._tx(folder, doc, la, lambda im: im.transpose(tr))
                 else:
                     la['svg'] = ops.wrap(la.get('svg') or '', svg_t)
             if ang != 180:
@@ -635,7 +775,7 @@ class Images:
             horiz = str(st.get('axis') or 'h').startswith('h')
             for la in doc['layers']:
                 if la['kind'] == 'raster':
-                    self._put(folder, la, self._pixels(folder, doc, la).transpose(Image.Transpose.FLIP_LEFT_RIGHT if horiz else Image.Transpose.FLIP_TOP_BOTTOM))
+                    self._tx(folder, doc, la, lambda im: im.transpose(Image.Transpose.FLIP_LEFT_RIGHT if horiz else Image.Transpose.FLIP_TOP_BOTTOM))
                 else:
                     la['svg'] = ops.wrap(la.get('svg') or '', f'translate({W} 0) scale(-1 1)' if horiz else f'translate(0 {H}) scale(1 -1)')
             return ''
@@ -649,7 +789,7 @@ class Images:
                 raise ImageError('too large: 60 megapixels at most')
             for la in doc['layers']:
                 if la['kind'] == 'raster':
-                    self._put(folder, la, self._pixels(folder, doc, la).resize((nw, nh), Image.LANCZOS))
+                    self._tx(folder, doc, la, lambda im: im.resize((nw, nh), Image.LANCZOS))
                 else:
                     la['svg'] = ops.wrap(la.get('svg') or '', f'scale({nw / W:.6g} {nh / H:.6g})')
             doc['width'], doc['height'] = nw, nh
@@ -683,6 +823,47 @@ class Images:
             self._put(folder, la, canvas)
             return f'placed {p.name} on a new layer “{la["name"]}”'
         raise ImageError(f'unknown op “{op}”')
+
+    # ================================================================ Mona using the editor's own commands
+    def set_catalog(self, items) -> dict:
+        if isinstance(items, list) and items:
+            self.catalog = [i for i in items if isinstance(i, dict) and i.get('id')][:600]
+        return {'commands': len(self.catalog)}
+
+    def run_command(self, did: str, command: str, params: dict | None = None, seconds: float = 45.0) -> dict:
+        """Ask a page that shows the picture to run one of its commands (every tool of the editor), wait for it."""
+        self.folder(did)
+        req = secrets.token_hex(6)
+        with self.saved:
+            self.commands[req] = {'claimed': '', 'done': None}
+        self.publish('image.command', image=did, request=req, command=str(command), params=params or {})
+        end = time.time() + seconds
+        with self.saved:
+            while self.commands[req]['done'] is None:
+                left = end - time.time()
+                if left <= 0:
+                    claimed = self.commands.pop(req)['claimed']
+                    raise ImageError('the picture editor did not answer: ' + ('it is still working on it' if claimed else
+                                     'open the picture beside the chat (image_open, or the user opens it) so its tools can be used'))
+                self.saved.wait(min(left, 0.5))
+            return self.commands.pop(req)['done']
+
+    def claim(self, req: str, client: str) -> dict:
+        with self.saved:
+            c = self.commands.get(req)
+            if not c or c['claimed']:
+                return {'ok': False}
+            c['claimed'] = client or '?'
+            return {'ok': True}
+
+    def command_done(self, req: str, result: dict) -> dict:
+        with self.saved:
+            c = self.commands.get(req)
+            if c is not None:
+                c['done'] = {'ok': bool(result.get('ok')), 'error': str(result.get('error') or ''), 'note': str(result.get('note') or ''),
+                             'rev': result.get('rev')}
+                self.saved.notify_all()
+        return {'ok': True}
 
     # ================================================================ what Mona sees
     def wait_drawn(self, did: str, rev: int, seconds: float = 8.0) -> bool:

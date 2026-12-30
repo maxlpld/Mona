@@ -21,7 +21,8 @@ def images(engine):
         lib = getattr(engine, '_images', None)
         if lib is None:
             from ..imaging.library import Images
-            lib = Images(Path(engine.root) / 'images', engine.events.publish)
+            from ..documents import settings as docsettings
+            lib = Images(Path(engine.root) / 'images', engine.events.publish, base=lambda: docsettings.documents_home(docsettings.load()))
             engine._images = lib
     return lib
 
@@ -92,18 +93,26 @@ class ImagesRoutes:
         r = lambda m, path, fn: r_(m, '/api/v1/images' + path, _plain(fn))      # noqa: E731
         i = lambda q: q.params['id']                         # noqa: E731
         r('GET', '', lambda q: {'pictures': L().list()[:200]})
+        r('PUT', '/catalog', lambda q: L().set_catalog(q.get('commands')))
+        r('GET', '/catalog', lambda q: {'commands': L().catalog})
         r('POST', '/open', self.images_open)
         r('POST', '/new', lambda q: L().new(int(q.get('width') or 1600), int(q.get('height') or 1000), str(q.get('title') or ''),
                                             str(q.get('background') if q.get('background') is not None else 'white')))
         r('POST', '/upload', self.images_upload)
         r('GET', '/{id}', lambda q: L().get(i(q)))
         r('PUT', '/{id}', lambda q: self.images_save(q))
-        r('GET', '/{id}/layer/{layer}', lambda q: (200, L().layer_png(i(q), q.params['layer']), 'image/png'))
+        r('GET', '/{id}/layer/{layer}', lambda q: (200, L().layer_png(i(q), q.params['layer'], bool(q.q('mask'))), 'image/png'))
         r('PUT', '/{id}/stage/{key}', lambda q: L().stage(i(q), q.params['key'], self._image_bytes(q)))
         r('GET', '/{id}/flat', lambda q: (200, L().flat(i(q)), 'image/png'))
         r('GET', '/{id}/original', lambda q: (200, *L().original(i(q))))
         r('POST', '/{id}/revert', lambda q: L().revert(i(q)))
         r('POST', '/{id}/undo', lambda q: L().undo(i(q), str(q.get('client') or '')))
+        r('POST', '/{id}/redo', lambda q: L().undo(i(q), str(q.get('client') or ''), redo=True))
+        r('GET', '/{id}/history', lambda q: {'versions': L().history(i(q))})
+        r('GET', '/{id}/history/{version}', lambda q: (200, L().snapshot_png(i(q), q.params['version']), 'image/png'))
+        r('POST', '/{id}/history/{version}/restore', lambda q: L().restore(i(q), q.params['version'], str(q.get('client') or '')))
+        r('POST', '/commands/{request}/claim', lambda q: L().claim(q.params['request'], str(q.get('client') or '')))
+        r('POST', '/commands/{request}/done', lambda q: L().command_done(q.params['request'], q.body if isinstance(q.body, dict) else {}))
         r('POST', '/{id}/edit', lambda q: L().edit(i(q), q.get('steps') or [], by='you'))
 
     def images_open(self, q):
