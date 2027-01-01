@@ -154,8 +154,7 @@ def test_services_say_what_must_leave(tmp_path):
     rows = privacy.services({})
     names = [r['service'] for r in rows]
     assert 'Cloud models with an API key' in names and any('Local models' in t for t in privacy.LOCAL)
-    grammar = next(r for r in rows if r['service'].startswith('Spelling'))
-    assert 'the public server is off' in grammar['protection'] and grammar['when'].startswith('never')
+    assert not [n for n in names if 'Spelling' in n or 'Voice' in n]          # 0.33.2: these have no way out
     assert all(r['when'] for r in rows) and privacy.LOCAL
 
 
@@ -366,14 +365,68 @@ def test_the_latex_check_uses_the_checker_of_this_computer(tmp_path, monkeypatch
     docs = service.Documents.__new__(service.Documents)
     docs.engine = type('E', (), {'conf': {}})()
     monkeypatch.setattr(service.Documents, 'conf', lambda self: {})
-    assert docs.latex_check('Hello wrold.') == {'matches': [], 'retry': 4, 'starting': True}     # starting
+    assert docs.latex_check('Hello wrold.') == {'matches': [], 'retry': 3, 'starting': True}     # starting
     used = []
-    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: 'http://127.0.0.1:8081')
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: 'http://127.0.0.1:8092')
     monkeypatch.setattr(grammar, 'check', lambda text, lang, server, mother='': used.append(server) or {'matches': []})
     docs.latex_check('Hello wrold.')
-    assert used == ['http://127.0.0.1:8081']
+    assert used == ['http://127.0.0.1:8092']
+    # not installed yet: Mona installs it, and the editor asks again by itself; a failure sends the text nowhere
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: '')
     monkeypatch.setattr(grammar_local, 'installed', lambda: False)
-    monkeypatch.setattr(grammar, 'local_server', lambda: '')
-    monkeypatch.delenv('MONA_NO_PUBLIC_GRAMMAR', raising=False)
-    with pytest.raises(ValueError, match='Nothing is sent'):
+    monkeypatch.delenv('MONA_NO_GRAMMAR_INSTALL', raising=False)
+    monkeypatch.setattr(grammar_local, 'JOB', dict(grammar_local.JOB))
+
+    go = threading.Event()
+
+    def offline(log=None, progress=None):
+        go.wait(5)
+        raise RuntimeError('no network')
+    monkeypatch.setattr(grammar_local, 'install', offline)
+    assert docs.latex_check('Hello wrold.')['installing'] is True
+    go.set()
+    end = time.time() + 5
+    while grammar_local.JOB['running'] and time.time() < end:
+        time.sleep(0.01)
+    with pytest.raises(ValueError, match='not sent anywhere'):
         docs.latex_check('Hello wrold.')
+    assert len(used) == 1
+
+
+def test_spelling_and_dictation_have_no_way_out(tmp_path):
+    """0.33.2 (asked for): not an option that is off, but no code, no setting and no address for it."""
+    from agent_hub import settings
+    from agent_hub.documents import grammar, settings as doc_settings
+    from agent_hub.voice import speech
+    called = []
+    for server in ('https://api.languagetool.org', 'http://' + ip(192, 168, 1, 5) + ':8081', 'http://127.0.0.1.example.org', ''):
+        with pytest.raises(ValueError, match='only checked on this computer'):
+            grammar.check('Private words.', server=server, opener=lambda *a, **k: called.append(a))
+    assert called == [] and not hasattr(speech, 'transcribe_cloud')
+    old = {'voice_backend': 'cloud', 'voice_cloud_consent': True, 'voice_cloud_connection': 'x', 'privacy_public_grammar': True}
+    (tmp_path / 'settings.json').write_text(json.dumps(old))         # allowed in an older version: forgotten
+    assert not set(old) & set(settings.load(tmp_path)) and 'latex_grammar_server' not in doc_settings.DEFAULTS
+    src = __import__('pathlib').Path(privacy.__file__).parent
+    text = ''.join(p.read_text(encoding='utf8') for pat in ('*.py', 'web/src/js/*.js') for p in src.rglob(pat))
+    assert 'api.languagetool.org' not in text and '/audio/transcriptions' not in text
+    assert 'SpeechRecognition' not in text                          # the browser's own sends the voice to its maker
+
+
+def test_requests_to_this_computer_never_use_a_proxy():
+    env = {'http_proxy': 'http://proxy.example.org:3128', 'NO_PROXY': 'intranet.example.org'}
+    privacy.keep_local_direct(env)
+    assert env['no_proxy'] == env['NO_PROXY'] == 'intranet.example.org,localhost,127.0.0.1,::1'
+    assert urllib.request.proxy_bypass_environment('127.0.0.1:8092', {'no': env['no_proxy']})
+    assert not urllib.request.proxy_bypass_environment('example.org', {'no': env['no_proxy']})
+
+
+def test_the_page_connects_only_to_this_mona(tmp_path):
+    from agent_hub.engine.runner import start
+    handle = start(tmp_path / 'data', detect=False, ticker=False)
+    try:
+        csp = urllib.request.urlopen(handle.url + '/').headers['Content-Security-Policy']
+    finally:
+        handle.stop()
+    connect = next(d.split() for d in csp.split(';') if d.strip().startswith('connect-src'))
+    host = handle.url.split('//')[1].rstrip('/')
+    assert connect == ['connect-src', "'self'", 'ws://' + host, 'wss://' + host]

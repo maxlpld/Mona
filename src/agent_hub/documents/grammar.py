@@ -3,8 +3,8 @@
 The LaTeX is turned into plain text first — commands, labels, references, maths and comments taken out, the words of
 ``\\section{…}``, ``\\caption{…}``, ``\\emph{…}`` and the like kept — with each character of the plain text knowing
 where it came from, so a mistake found in the plain text is underlined at the right place of the .tex. The plain
-text is checked by a grammar server speaking the usual ``/v2/check`` protocol: the public one by default, or your
-own (Settings › LaTeX › Spelling and grammar)."""
+text is checked by the checker Mona runs on this computer (``grammar_local``, the usual ``/v2/check`` protocol).
+0.33.2: an address that is not this computer is refused; there is no public server and no setting for one."""
 from __future__ import annotations
 
 import json
@@ -13,26 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DEFAULT_SERVER = 'https://api.languagetool.org'
 MAX_CHARS = 18_000
-LOCAL_SERVER = 'http://127.0.0.1:8081'         # 0.33: LanguageTool's own default port, when it runs on this computer
-_local_seen: list = [0.0, '']
-
-
-def local_server(timeout: float = 0.4) -> str:
-    """The address of a LanguageTool server running on this computer, or '' (checked at most once a minute)."""
-    import time
-    if time.monotonic() - _local_seen[0] < 60:
-        return _local_seen[1]
-    found = ''
-    try:
-        with urllib.request.urlopen(LOCAL_SERVER + '/v2/languages', timeout=timeout) as r:
-            if r.status == 200:
-                found = LOCAL_SERVER
-    except Exception:
-        found = ''
-    _local_seen[:] = [time.monotonic(), found]
-    return found
 
 # Commands dropped with their arguments; those in PLACEHOLDER leave a word-like stand-in so the sentence still reads
 DROP = {
@@ -245,10 +226,13 @@ def map_matches(tex: str, text: str, where: list[int], matches: list[dict]) -> l
     return out
 
 
-def check(tex: str, language: str = 'auto', server: str = DEFAULT_SERVER, *, mother: str = '',
+def check(tex: str, language: str = 'auto', server: str = '', *, mother: str = '',
           opener=None) -> dict:
     """The mistakes of ``tex``: ``{matches: [{offset, length, message, short, rule, kind, replacements}],
     language}``; ``{matches: [], retry: seconds}`` when the server asks to wait."""
+    from ..privacy import is_local_url
+    if not is_local_url(server):
+        raise ValueError('spelling and grammar are only checked on this computer')
     text, where = plain(tex[:MAX_CHARS * 2])
     if not text.strip():
         return {'matches': [], 'language': ''}

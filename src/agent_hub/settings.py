@@ -67,11 +67,8 @@ DEFAULTS = {
     'brainstorm_max_tool_calls': 12,
     'brainstorm_budget_tokens': 60000,     # per brainstorming chat (reported, or estimated)
     # ---- voice
-    'voice_backend': 'vosk',               # vosk (offline) · cloud (OpenAI-compatible, explicit consent)
     'voice_language': 'en',                # en · fr · de
     'voice_device': '',                    # '' = system default microphone
-    'voice_cloud_consent': False,
-    'voice_cloud_connection': '',
     'voice_shortcut': 'F11',               # hold to talk
     # ---- local monitoring
     'monitor': True,
@@ -151,7 +148,6 @@ DEFAULTS = {
     'privacy_agent_telemetry': False,      # Claude Code / Codex may send their own statistics and crash reports
     'privacy_web': True,                   # the local agent may search the web and read pages when online
     'privacy_search_url': '',              # your own SearXNG; '' = DuckDuckGo's HTML page
-    'privacy_public_grammar': False,       # LaTeX spelling and grammar may use the public LanguageTool server
     'local_tools': True,                   # local models use Mona's tools themselves (files, Python, pictures…)
     'privacy_0331': False,                 # 0.33.1: the automatic requests nobody asked for were turned off once
 }
@@ -202,8 +198,6 @@ def load(root: Path) -> dict:
         out['app_mode'] = 'chat'
     if out['voice_language'] not in ('en', 'fr', 'de'):
         out['voice_language'] = 'en'
-    if out['voice_backend'] not in ('vosk', 'cloud'):
-        out['voice_backend'] = 'vosk'
     if out['calendar_default_view'] not in ('day', 'week', 'month', 'schedule'):
         out['calendar_default_view'] = 'week'
     out['calendar_week_start'] = 6 if out['calendar_week_start'] == 6 else 0

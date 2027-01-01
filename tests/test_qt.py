@@ -342,9 +342,8 @@ def test_voice_controller(qt, hub, monkeypatch):
     panel.voice.start()
     panel.voice.stop()
     assert 'Nothing was recorded' in errors[-1]
-    hub.save_settings({**hub.conf, 'voice_backend': 'cloud', 'voice_cloud_consent': False})
     monkeypatch.setattr(FakeRecorder, 'stop', lambda self: b'\x01\x00' * 8000)
-    panel.voice.start()                                        # no consent → offline backend
+    panel.voice.start()                                        # 0.33.2: offline is the only way
     assert panel.voice.backend_label().startswith('offline')
     panel.voice.cancel()
     w.close()
@@ -391,7 +390,7 @@ def test_settings_dialog_builds_every_page(qt, hub):
     assert d.pages == titles and d.nav.count() == 21                 # standalone: no host page (0.10: 16 pages; 0.12: 18; 0.13: + Code; 0.27: + GitHub; 0.33: + Privacy & offline AI)
     # 0.7: Calendar, To-do and Email are pages of their own (the assistant's options are on them)
     assert [t for t, _p, _s in d.extra_pages][:3] == ['Calendar', 'To-do', 'Email']
-    d.search.setText('cloud audio')
+    d.search.setText('push-to-talk')
     assert not d.nav.item(titles.index('Voice')).isHidden()
     assert not d.results.isHidden() and 'Voice' in d.results.item(0).text()
     d.search.clear()

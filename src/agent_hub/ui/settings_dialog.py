@@ -733,13 +733,8 @@ class SettingsDialog(SectionsMixin, QDialog):
     def _voice(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.addWidget(_hint('Click the microphone or hold the push-to-talk key; the text is inserted, never sent.'))
+        v.addWidget(_hint('Click the microphone or hold the push-to-talk key; your voice stays on this computer.'))
         form = QFormLayout()
-        self.voice_backend = QComboBox()
-        self.voice_backend.addItem('Offline (Vosk): audio stays here', 'vosk')
-        self.voice_backend.addItem('Cloud: one of your accounts', 'cloud')
-        self.voice_backend.setCurrentIndex(max(0, self.voice_backend.findData(self.conf['voice_backend'])))
-        form.addRow('Transcription', self.voice_backend)
         self.voice_lang = QComboBox()
         for code, name in (('en', 'English'), ('fr', 'Français'), ('de', 'Deutsch')):
             self.voice_lang.addItem(name, code)
@@ -756,20 +751,6 @@ class SettingsDialog(SectionsMixin, QDialog):
         form.addRow('Microphone', self.voice_dev)
         self.voice_key = QLineEdit(self.conf['voice_shortcut'])
         form.addRow('Push-to-talk key', self.voice_key)
-        self.voice_conn = QComboBox()
-        self.voice_conn.addItem('—', '')
-        for c in ss.load_ai()['connections']:
-            if ss.PROVIDERS.get(c['provider'], {}).get('wire') == 'openai':
-                self.voice_conn.addItem(c['label'], c['id'])
-        if self.conf['voice_cloud_connection'] and self.voice_conn.findData(self.conf['voice_cloud_connection']) < 0:
-            self.voice_conn.addItem(f"{self.conf['voice_cloud_connection']} (not found now)",
-                                    self.conf['voice_cloud_connection'])
-        self.voice_conn.setCurrentIndex(max(0, self.voice_conn.findData(self.conf['voice_cloud_connection'])))
-        form.addRow('Cloud account', self.voice_conn)
-        self.voice_consent = QCheckBox('Allow cloud audio')
-        self.voice_consent.setToolTip('Recordings are sent to that account for transcription.')
-        self.voice_consent.setChecked(self.conf['voice_cloud_consent'])
-        form.addRow('', self.voice_consent)
         v.addLayout(form)
         status = []
         status.append('Vosk: ' + ('installed' if speech.vosk_installed() else 'missing (pip install vosk)'))
@@ -1102,12 +1083,9 @@ class SettingsDialog(SectionsMixin, QDialog):
         c['brainstorm_research'] = self.bs_research.isChecked()
         c['brainstorm_max_tool_calls'] = self.bs_calls.value()
         c['brainstorm_budget_tokens'] = self.bs_budget.value()
-        c['voice_backend'] = self.voice_backend.currentData() or 'vosk'
         c['voice_language'] = self.voice_lang.currentData() or 'en'
         c['voice_device'] = self.voice_dev.currentData() or ''
         c['voice_shortcut'] = self.voice_key.text().strip() or 'F11'
-        c['voice_cloud_connection'] = self.voice_conn.currentData() or ''
-        c['voice_cloud_consent'] = self.voice_consent.isChecked()
         c['auto_sort'] = picked(self.sort_group, 'ask')
         c['access_mode'] = picked(self.mode_group, 'app')
         c['extra_folders'] = [self.folders.item(i).text() for i in range(self.folders.count())]

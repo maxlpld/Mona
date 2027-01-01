@@ -1,5 +1,5 @@
-// Browser microphone → 16 kHz mono 16-bit PCM, sent to the engine for transcription (offline Vosk or the
-// cloud service the user allowed). Works on the iPhone (Safari) as well; nothing is uploaded elsewhere.
+// Browser microphone → 16 kHz mono 16-bit PCM, sent to the engine for transcription (offline, where
+// Mona runs). Works on the iPhone (Safari) as well; nothing is uploaded elsewhere.
 export class Recorder {
   async start() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {

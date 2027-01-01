@@ -46,13 +46,11 @@ class PrivacyRoutes:
     # ---- 0.33.1: spelling and grammar on this computer
     def grammar_status(self, q):
         from ..documents import grammar_local
-        out = grammar_local.status()
-        out['job'] = dict(self._local_job) if self._local_job.get('kind') == 'grammar' else {}
-        return out
+        return grammar_local.status()
 
     def grammar_install(self, q):
         from ..documents import grammar_local
-        return self._job('grammar', lambda log, progress: grammar_local.install(log=log, progress=progress))
+        return {'job': grammar_local.start_install(lambda job: self.engine.events.publish('local.job', job=job))}
 
     # ---- the local model
     def local_status(self, q):

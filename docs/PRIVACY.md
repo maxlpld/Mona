@@ -25,10 +25,11 @@ make a cloud model help with a text it does not see. What Mona can do:
 
 Chats, projects, notes, to-do, calendar entries, files, pictures, boards, 3D models, LaTeX, slides, posters, learning
 and Astrophoto projects (in Mona's folder, or on your own server reached through Tailscale); spelling and grammar with
-Mona's own checker; local models and the privacy filter; dictation; LaTeX compiling, PDF tools, the picture editor,
+Mona's own checker (**0.33.2**: the only one; an address that is not this computer is refused in the code); local
+models and the privacy filter; dictation (**0.33.2**: offline only, the cloud option is removed); LaTeX compiling, PDF tools, the picture editor,
 slicing, stacking, the CAD; printers in LAN mode and the telescope; the web interface loads nothing from other sites.
 
-## What can leave, when, and why (0.33.1: every network call in the code checked)
+## What can leave, when, and why (every network call in the code checked)
 
 Nothing in this table happens by itself unless you set it up. The **When** column says what starts it. A fresh Mona,
 started and left alone, contacts no other computer (checked by `test_a_started_engine_contacts_no_other_computer`).
@@ -43,13 +44,14 @@ started and left alone, contacts no other computer (checked by `test_a_started_e
 | E-mail, calendar | your providers | only for accounts you added | Sign-in; what syncing and sending need | A mail leaves only after your yes |
 | Notifications | Apple's or Google's push service | only if turned on | An encrypted message | End-to-end encrypted (RFC 8291): the service sees time and size only |
 | 3D printers with an account | the maker's cloud | only for printers added with an account | Sign-in, jobs, state | LAN-mode printers use no cloud |
-| Spelling and grammar | — with Mona's own checker | never, unless you allow the public server | With the public server: the text checked | **0.33.1**: LanguageTool installed and run by Mona on this computer |
-| Voice (cloud) | the provider you chose | only if you chose cloud dictation | Your recording | Offline dictation is the default |
 | Place search (telescope) | nominatim.openstreetmap.org | when you type a place | The place typed | — |
-| Downloads you ask for | github.com, Hugging Face, PyPI, CTAN, languagetool.org, voice models | when you press Install or Update, or the first time you use LaTeX, an animation or dictation | That this computer asks for the file (Tectonic also fetches each LaTeX package the first time a document uses it) | SHA-256 or size checked |
+| GitHub, an online LaTeX project, skills from Git | github.com, the Git address you linked | when you push, pull, publish or add one | Your sign-in and that project's files | Only what you linked; an agent's push asks first unless it has full access |
+| Terminals, programs, extra tool servers (MCP) | wherever they connect | when you or an agent runs them | Depends on the program | Mona cannot filter or log these; an agent's commands follow your approval rules |
+| Small apps an agent builds beside a chat | any site the app uses | while the app is open | What the app sends; it can load libraries from the internet | Sandboxed: it sees its own folder only |
+| Downloads you ask for | github.com, Hugging Face, PyPI, CTAN, languagetool.org, alphacephei.com (voice) | when you press Install or Update, or the first time you use LaTeX, its spelling checker, an animation or dictation | That this computer asks for the file (Tectonic also fetches each LaTeX package the first time a document uses it) | SHA-256 or size checked |
 | Update check and usage refresh at start | github.com, Anthropic | never, unless you turn them on | nothing personal | **0.33.1**: turned off (they ran by themselves before) |
 
-Each of these requests is written to the outbound log (Settings › Privacy & offline AI › What leaves this computer):
+Except for what agents' programs, terminals and small apps do themselves, and Git, these requests are written to the outbound log (Settings › Privacy & offline AI › What leaves this computer):
 service, address, size and what was replaced — never the content. Bulk requests (a sync, an edition) are listed once
 per ten minutes.
 
@@ -59,14 +61,16 @@ per ten minutes.
 |---|---|---|
 | Direct API chats sent the conversation as typed | e-mail addresses, numbers, host names of your tailnet reached the provider | Pseudonymiser, on by default; a local model can add names |
 | Claude Code and Codex ran with their default reporting | usage statistics and crash reports with environment details | Turned off by default (their documented switches) |
-| The LaTeX grammar check sent the text to the public LanguageTool server by default | unpublished research text sent to a third party on every pause in typing | Local LanguageTool first; public server off until allowed |
+| The LaTeX grammar check sent the text to the public LanguageTool server by default | unpublished research text sent to a third party on every pause in typing | Only Mona's own checker on this computer; the public server is removed (0.33.2) |
 | No record of what left the computer | impossible to check | Outbound log (no content), shown in Settings |
 | No offline model with tools | private work had to go to the cloud | The local agent (see [LOCAL_AI.md](LOCAL_AI.md)) |
 | Local models were chat only and got Mona's full instructions | slow on a CPU, and little use | Short instructions, tools narrowed per message |
 | (0.33.1) The usage rings sent a tiny request to Claude at each start | a request nobody asked for | Off by default (turned off once for existing installs) |
 | (0.33.1) The desktop app looked for a new version at each start | a request nobody asked for | Off by default; the Update button checks when you press it |
 | (0.33.1) Manim was downloaded 20 s after each new version started, the LaTeX engine at the first start | downloads nobody asked for | Installed the first time they are used |
-| (0.33.1) Spelling and grammar worked only with a server you ran yourself | the check was simply off | Mona installs and runs LanguageTool here, one click |
+| (0.33.2) With a web proxy set, requests to this computer (spelling, local model) went through it | the text reached the proxy | This computer is always excluded from the proxy |
+| (0.33.2) The page's rules allowed a live connection to any address | a way out for a page that was tampered with | Only to this Mona |
+| (0.33.1) Spelling and grammar worked only with a server you ran yourself | the check was simply off | Mona installs and runs LanguageTool here by herself |
 
 Unchanged and still good: the engine listens on 127.0.0.1 only, devices are paired with tokens, every outbound action
 (mail, push, upload) waits for your approval also with full access, secrets are in the keyring or an encrypted file.

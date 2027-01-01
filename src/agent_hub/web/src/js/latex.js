@@ -1442,20 +1442,18 @@ export class LatexView {
     const language = h('select', {}, [['auto', 'Found by itself'], ['en-GB', 'English (UK)'], ['en-US', 'English (US)'], ['fr', 'French'],
       ['de-CH', 'German (Switzerland)'], ['de-DE', 'German (Germany)'], ['it', 'Italian'], ['es', 'Spanish']].map(([v, l]) =>
       h('option', { value: v, selected: (c.latex_grammar_language || 'auto') === v }, l)));
-    const gserver = h('input', { type: 'text', value: c.latex_grammar_server || '', placeholder: 'empty: the public checking service' });
     const ok = await dialog('Editor settings', h('div', { class: 'form' },
       h('label', { class: 'field' }, h('span', {}, 'Font size (pt)'), size), h('label', { class: 'field' }, h('span', {}, 'Auto-compile after (ms)'), delay),
       h('label', { class: 'check' }, wrap, ' Wrap long lines'), h('label', { class: 'check' }, autosave, ' Save automatically while typing'),
       h('label', { class: 'field' }, h('span', {}, 'Author of new projects'), author), h('label', { class: 'field' }, h('span', {}, 'Figures folder'), folder),
       h('label', { class: 'check' }, grammar, ' Underline spelling and grammar mistakes'),
       h('label', { class: 'field' }, h('span', {}, 'Language of the text'), language),
-      h('label', { class: 'field' }, h('span', {}, 'Checking server'), gserver),
-      h('p', { class: 'muted small-text' }, 'The text of the paragraphs you write (without the LaTeX commands) is sent to the checking server. To keep it on your own computers, run your own checking server and put its address here.')),
+      h('p', { class: 'muted small-text' }, 'Checked where Mona runs, by Mona\'s own checker. Your text is never sent to any service.')),
     [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', value: () => 'ok' }]);
     if (ok !== 'ok') return;
     await this.setConf({ latex_font_size: +size.value, latex_autocompile_delay_ms: +delay.value, latex_wrap: wrap.checked,
       latex_autosave: autosave.checked, author: author.value, latex_figures_folder: folder.value.trim() || 'figures',
-      latex_grammar: grammar.checked, latex_grammar_language: language.value, latex_grammar_server: gserver.value.trim() });
+      latex_grammar: grammar.checked, latex_grammar_language: language.value });
     if (this.checker) { this.checker.off = false; this.checker.cache.clear(); this.checker.refresh(); }
     this.editor.setFontSize(Math.round(+size.value * 1.25));
     this.editor.setWrap(wrap.checked);

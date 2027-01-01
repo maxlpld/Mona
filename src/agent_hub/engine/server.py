@@ -270,10 +270,13 @@ class Server:
                 self.send_header('X-Content-Type-Options', 'nosniff')
                 self.send_header('Referrer-Policy', 'no-referrer')
                 if ctype.startswith('text/html') and 'Content-Security-Policy' not in headers:
+                    # 0.33.2: the event stream only to this Mona, not to any address
+                    host = self.headers.get('Host') or ''
+                    ws = f' ws://{host} wss://{host}' if re.fullmatch(r'[A-Za-z0-9.:\[\]-]{1,255}', host) else ''
                     self.send_header('Content-Security-Policy',
                                      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;"
                                      " img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
-                                     " connect-src 'self' ws: wss:; media-src 'self' blob:; frame-src 'self' blob:;"
+                                     f" connect-src 'self'{ws}; media-src 'self' blob:; frame-src 'self' blob:;"
                                      " object-src 'self' blob:; frame-ancestors 'none'")
                 for k, v in headers.items():
                     self.send_header(k, v)

@@ -45,7 +45,6 @@ DEFAULTS = {
     'privacy_agent_telemetry': False,  # Claude Code and Codex may send their own usage statistics and crash reports
     'privacy_web': True,               # the local agent may search the web and read pages (only when online)
     'privacy_search_url': '',          # your own SearXNG (e.g. http://127.0.0.1:8888); '' = DuckDuckGo's HTML page
-    'privacy_public_grammar': False,   # LaTeX spelling and grammar may use the public LanguageTool server
 }
 
 _lock = threading.Lock()
@@ -56,6 +55,16 @@ def configure(root) -> None:
     """Where the outbound log is kept (the engine's folder)."""
     global _root
     _root = Path(root) if root else None
+    keep_local_direct()
+
+
+def keep_local_direct(env=os.environ) -> None:
+    """0.33.2: with a proxy set (``http_proxy``, usual at a university), programs send even the requests to this
+    computer through it: the text for the spelling checker and the local model would leave. Exclude this computer."""
+    names = [x.strip() for x in (env.get('no_proxy') or env.get('NO_PROXY') or '').split(',') if x.strip()]
+    if '*' not in names:
+        names += [h for h in ('localhost', '127.0.0.1', '::1') if h not in names]
+    env['no_proxy'] = env['NO_PROXY'] = ','.join(names)
 
 
 def setting(conf: dict | None, key: str):
@@ -366,13 +375,13 @@ def clear_log() -> None:
 LOCAL = [
     'Chats, projects, notes, to-do, calendar entries, files, pictures, boards, 3D models, LaTeX, slides, posters, '
     'learning, Astrophoto projects — stored in Mona\'s folder on your computer (or your own server)',
-    'Spelling and grammar with Mona\'s own checker (LanguageTool on this computer)',
+    'Spelling and grammar: only Mona\'s own checker, where Mona runs; there is no other option',
     'Local models (llama.cpp, Ollama, LM Studio) and the privacy filter',
-    'Dictation (offline voice recognition)',
+    'Dictation: your voice is turned into text where Mona runs; there is no other option',
     'LaTeX compiling, the PDF tools, the picture editor and its filters, slicing, stacking, the CAD',
     'Your other devices reach Mona through Tailscale, your private network; nothing is open to the internet',
     'Printers on the local network (LAN mode) and the telescope (USB or its Wi-Fi)',
-    'The web interface loads nothing from other sites; fonts and icons are built in',
+    'The web interface loads nothing from other sites and connects only to Mona; fonts and icons are built in',
 ]
 
 
@@ -409,17 +418,19 @@ def services(conf: dict | None) -> list[dict]:
         {'service': '3D printers through your account', 'hosts': 'the printer maker\'s cloud',
          'when': 'only for printers added with an account', 'must': 'Your sign-in; the print jobs and their state.',
          'protection': 'Printers added on the local network (LAN mode) use no cloud.'},
-        {'service': 'Spelling and grammar (LaTeX)', 'hosts': 'none with Mona\'s own checker',
-         'when': 'never, unless you allow the public server', 'must': 'With the public server: the text being checked.',
-         'protection': 'Mona\'s own checker runs on this computer' + (' — the public server is allowed too.'
-                                                                      if setting(conf, 'privacy_public_grammar') else
-                                                                      '; the public server is off.')},
-        {'service': 'Voice (cloud)', 'hosts': 'the provider you chose', 'when': 'only if you chose cloud dictation',
-         'must': 'Your recording.', 'protection': 'Off: dictation runs on this computer by default.'},
         {'service': 'Place search (telescope)', 'hosts': 'nominatim.openstreetmap.org', 'when': 'when you type a place',
          'must': 'The place you typed.', 'protection': 'Nothing else; or give the coordinates yourself.'},
-        {'service': 'Downloads you ask for', 'hosts': 'github.com, Hugging Face, PyPI, CTAN, languagetool.org, the voice models',
-         'when': 'when you press Install or Update, or the first time you use LaTeX, an animation or dictation',
+        {'service': 'GitHub · online LaTeX project · skills from Git', 'hosts': 'github.com, the Git address you linked',
+         'when': 'when you push, pull, publish or add one', 'must': 'Your sign-in and the files of that project.',
+         'protection': 'Only projects you linked; a push by an agent asks first unless you gave it full access.'},
+        {'service': 'Terminals, programs you run, extra tool servers', 'hosts': 'wherever they connect',
+         'when': 'when you or an agent runs them', 'must': 'Depends on the program (ssh, pip, your own scripts, MCP servers).',
+         'protection': 'Mona cannot filter or log these; an agent\'s commands follow your approval rules.'},
+        {'service': 'Small apps an agent builds beside a chat', 'hosts': 'any site the app uses',
+         'when': 'while such an app is open', 'must': 'What the app sends; it can load libraries from the internet.',
+         'protection': 'Closed in a sandbox: it sees its own folder only, not your chats or other files.'},
+        {'service': 'Downloads you ask for', 'hosts': 'github.com, Hugging Face, PyPI, CTAN, languagetool.org, alphacephei.com (voice)',
+         'when': 'when you press Install or Update, or the first time you use LaTeX, its spelling checker, an animation or dictation',
          'must': 'That this computer asks for the file (and which LaTeX package a document needs, the first time).',
          'protection': 'Checked files (SHA-256 or size); nothing about you.'},
         {'service': 'Update check and usage refresh at start', 'hosts': 'github.com, Anthropic',

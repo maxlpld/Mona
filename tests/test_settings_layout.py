@@ -17,8 +17,8 @@ CHANGED = {
     'recent_models': {'claude-code': ['claude-opus-5-5']}, 'app_mode': 'code',
     'replace_classic': False, 'layout': 'grid', 'sidebar': False, 'send_with_enter': False,
     'brainstorm_backend': 'codex', 'brainstorm_research': True,
-    'brainstorm_max_tool_calls': 7, 'brainstorm_budget_tokens': 12345, 'voice_backend': 'cloud',
-    'voice_language': 'fr', 'voice_device': 'usb-mic-7', 'voice_cloud_consent': True, 'voice_cloud_connection': 'c9',
+    'brainstorm_max_tool_calls': 7, 'brainstorm_budget_tokens': 12345,
+    'voice_language': 'fr', 'voice_device': 'usb-mic-7',
     'voice_shortcut': 'F10', 'monitor': False, 'monitor_interval_ms': 2000, 'usage_warn_tokens_5h': 50000,
     'open_mode': 'window', 'detached_close': 'redock', 'standalone_theme': 'dark', 'font_scale': 120,
     'assistant_organizer': False, 'assistant_mail': False, 'assistant_reminders': False,
@@ -48,7 +48,7 @@ CHANGED = {
     'show_confirmations': True, 'agent_accounts': [{'id': 'work01', 'kind': 'codex', 'name': 'Work'}],   # 0.27
     'privacy_pseudonymise': False, 'privacy_terms': ['Acme'], 'privacy_local_filter': False,               # 0.33
     'privacy_agent_telemetry': True, 'privacy_web': False, 'privacy_search_url': 'http://127.0.0.1:8888',
-    'privacy_public_grammar': True, 'local_tools': False, 'privacy_0331': True,
+    'local_tools': False, 'privacy_0331': True,
 }
 
 

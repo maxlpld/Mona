@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.33.2 — No way out for your voice and your words
+
+- **Cloud dictation is removed** (asked for): the option, the account choice, the consent switch and the code. Your
+  voice is turned into text where Mona runs, and nowhere else. An older setting that allowed it is forgotten.
+- **Spelling and grammar use only Mona's own checker** (asked for): the public server and the "Checking server"
+  address are removed, from the settings and from the code, which now refuses any address that is not this computer.
+  Nothing to install by hand: the checker (the open-source LanguageTool, run by Mona) is downloaded once, the first
+  time the LaTeX editor checks a text, and works offline from then on. It is tested for real with the network cut.
+- **The underlines now appear by themselves** once the checker has started (in 0.33.1 you had to type again), and
+  changes are checked faster: the pauses the public server required are gone.
+- **A web proxy no longer sees local text**: with a proxy set on the computer, even requests to the computer itself
+  (the spelling checker, the local model) went through it. This computer is now always excluded.
+- **Mona's page can open a live connection only to your Mona**, no longer to any address.
+- **The list of what can leave is completed** with what it lacked: Git (GitHub, an online LaTeX project, skills),
+  terminals and programs, extra tool servers, and the small apps an agent builds beside a chat.
+- The checker and the local model stop when Mona stops. The voice model's download is in the outbound log.
+
 ## 0.33.1 — Spelling and grammar on your computer, and nothing leaves by itself
 
 - **Spelling and grammar in LaTeX work again, entirely on your computer** (reported: 0.33.0 had only turned the public

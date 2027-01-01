@@ -523,9 +523,7 @@ export class SettingsView {
       toggle('Local model uses web', c.privacy_web !== false, (v) => this.save({ privacy_web: v }),
         'When online: a private search and public pages only (no cookies, no referrer, nothing of your home network).'),
       field('Own search (SearXNG)', search, 'For example http://127.0.0.1:8888.'),
-      h('div', { class: 'row' }, button('Save the address', { kind: 'small', icon: 'save', onclick: () => this.save({ privacy_search_url: search.value.trim() }) })),
-      toggle('Public grammar server', !!c.privacy_public_grammar, (v) => this.save({ privacy_public_grammar: v }),
-        'Let the LaTeX editor send the text being checked to api.languagetool.org. Off: only your own server (or one running on this computer).')));
+      h('div', { class: 'row' }, button('Save the address', { kind: 'small', icon: 'save', onclick: () => this.save({ privacy_search_url: search.value.trim() }) }))));
   }
 
   async sec_privacy_out(p) {
@@ -1790,11 +1788,9 @@ export class SettingsView {
     let st = {};
     try { st = await api.get('/api/v1/voice/status'); } catch {}
     p.append(h('h2', {}, 'Voice'),
-      h('p', { class: 'muted' }, 'Hold F11 or press the microphone; the text is inserted, never sent.'),
+      h('p', { class: 'muted' }, 'Hold F11 or press the microphone; the text is inserted, never sent. Your voice is turned into text where Mona runs; the recording goes nowhere else.'),
       h('div', { class: 'section' },
-        field('Transcription', select([['vosk', 'Offline (Vosk): audio stays on the engine'], ['cloud', 'Cloud: one of your accounts']], c.voice_backend, (v) => this.save({ voice_backend: v }))),
         field('Language', select([['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch']], c.voice_language, (v) => this.save({ voice_language: v }))),
-        toggle('Allow cloud audio', c.voice_cloud_consent, (v) => this.save({ voice_cloud_consent: v }), 'Recordings are sent to that account for transcription.'),
         h('p', { class: 'muted small-text' }, `Vosk: ${st.vosk ? 'installed' : 'not installed'} · language model ${st.model ? 'present' : 'missing'}.`)));
   }
 

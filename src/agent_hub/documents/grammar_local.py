@@ -7,7 +7,7 @@ download "does not contact any server on the internet". Mona installs it into it
   releases, checked against the SHA-256 published next to it;
 * **LanguageTool 6.6** (``LanguageTool-6.6.zip``, 252 MB) from languagetool.org, checked against its exact size
   (LanguageTool publishes no checksum file);
-* Mona starts the server on ``127.0.0.1:8081`` when the editor first asks for a check (a few seconds), with 600 MB of
+* Mona starts the server on ``127.0.0.1:8092`` when the editor first asks for a check (a few seconds), with 600 MB of
   memory at most, and stops it after 15 quiet minutes. It is never reachable from another computer.
 
 ``python -m agent_hub.documents.grammar_local install`` does the same from a terminal.
@@ -29,7 +29,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-PORT = 8081
+PORT = 8092                    # Mona's own (8081 is LanguageTool's usual one, and often taken)
 LT_VERSION = '6.6'
 LT_URL = f'https://languagetool.org/download/LanguageTool-{LT_VERSION}.zip'
 LT_SIZE = 251998221
@@ -172,8 +172,49 @@ def install(log=print, progress=None, opener=_open) -> dict:
     return status()
 
 
+# 0.33.2: one install at a time, in the background: from Settings, or the first time the LaTeX editor checks a text
+JOB: dict = {'kind': 'grammar', 'running': False, 'lines': [], 'percent': 0, 'error': ''}
+_job_lock = threading.Lock()
+
+
+def start_install(on_change=None) -> dict:
+    """Install in the background; returns the job. ``on_change(job)`` after each line and percent."""
+    def tell():
+        if on_change:
+            on_change(dict(JOB))
+
+    def log(line):
+        JOB['lines'] = (JOB['lines'] + [str(line)])[-20:]
+        tell()
+
+    def progress(done, total):
+        pct = int(100 * done / max(1, total))
+        if pct != JOB['percent']:
+            JOB['percent'] = pct
+            tell()
+
+    def work():
+        try:
+            install(log=log, progress=progress)
+        except Exception as exc:
+            JOB['error'] = str(exc)[:300] or type(exc).__name__
+        finally:
+            JOB['running'] = False
+            tell()
+    with _job_lock:
+        if not JOB['running']:
+            JOB.update(running=True, lines=[], percent=0, error='')
+            threading.Thread(target=work, daemon=True, name='mona-grammar-install').start()
+    return dict(JOB)
+
+
+def auto_install() -> dict:
+    """The install the editor starts when it first needs the checker; after a failure only Settings tries again."""
+    return dict(JOB) if JOB['running'] or JOB['error'] else start_install()
+
+
 class Server:
-    """Mona's own LanguageTool server on 127.0.0.1:8081, started on first use, stopped when quiet."""
+    """Mona's own LanguageTool server on 127.0.0.1, started on first use, stopped when quiet."""
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
@@ -234,7 +275,7 @@ SERVER = Server()
 
 def status() -> dict:
     return {'installed': installed(), 'java': java(), 'languagetool': server_jar(), 'running': SERVER.healthy(0.3),
-            'version': LT_VERSION, 'size_mb': round(LT_SIZE / 1e6)}
+            'version': LT_VERSION, 'size_mb': round(LT_SIZE / 1e6), 'job': dict(JOB)}
 
 
 def main(argv=None) -> int:

@@ -97,7 +97,7 @@ interface stays the default and the web interface is chosen in Settings › Gene
 |---|---|---|---|---|
 | Push-to-talk (F11 hold / click), offline Vosk en / fr / de | ✓ | ✓ | ✓ | web: the browser microphone records, the engine transcribes |
 | Microphone choice | n/a | ✓ | ✓ | web: the browser's microphone setting |
-| Optional cloud transcription with explicit consent | ✓ | ✓ | ✓ | |
+| Cloud transcription | removed | removed | removed | 0.33.2, asked for: recordings never leave |
 | Download the offline model | — | — | ✓ | native settings |
 
 ## Usage
@@ -450,5 +450,5 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | Local model uses Mona's tools (files, Python, picture editor, board, terminal, 3D) with the usual approvals | ✓ | ✓ | ✓ | tools narrowed per message |
 | Private web search and page reading for the local model; web text cannot act through the tools | ✓ | ✓ | ✓ | |
 | Measured speed, first word, memory and small tasks on each computer | ✓ | ✓ | — | |
-| Spelling and grammar checked on this computer (LanguageTool installed and run by Mona) | ✓ | ✓ | n/a | 0.33.1 |
+| Spelling and grammar checked only on this computer, installed on first use; no other server possible | ✓ | ✓ | n/a | 0.33.1, 0.33.2 |
 | Inventory of what stays and what can leave, with when; a fresh Mona contacts no other computer | ✓ | ✓ | — | 0.33.1 |
