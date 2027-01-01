@@ -107,7 +107,8 @@ def test_stale_values_are_refreshed_at_start_only_when_allowed(tmp_path, monkeyp
         time.sleep(0.02)
     assert refreshed == ['anthropic'] and done
     from agent_hub import settings
-    assert settings.DEFAULTS['usage_auto_refresh'] is True
+    # 0.33.1 (asked for: nothing leaves without a reason): off by default, one switch in Settings turns it on
+    assert settings.DEFAULTS['usage_auto_refresh'] is False
 
 
 def test_usage_api_lists_rings_reasons_and_refresh(tmp_path, monkeypatch):

@@ -753,4 +753,6 @@ How it works, states and setup: docs/TELESCOPE.md. Event: `astro.projects`.
 | POST | `/api/v1/local/install` | `{model?}`: download llama-server and the model (checked by SHA-256) in the background → `{job}`; `local.job` events |
 | POST | `/api/v1/local/benchmark` | measure the installed model on this computer in the background → `{job}` |
 | POST | `/api/v1/local/stop` | stop the local model now |
+| GET | `/api/v1/grammar/local` | 0.33.1: `{installed, java, languagetool, running, version, size_mb, job}`: the spelling and grammar checker of this computer |
+| POST | `/api/v1/grammar/local/install` | 0.33.1: download Java (when needed, SHA-256 checked) and LanguageTool into Mona's folder → `{job}` |
 

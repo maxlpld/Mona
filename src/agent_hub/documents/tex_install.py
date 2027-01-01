@@ -64,6 +64,8 @@ def target(system: str | None = None, machine: str | None = None) -> tuple[str, 
 
 
 def _open(url: str, timeout: float = 120):
+    from .. import privacy
+    privacy.record_url('LaTeX', url, 'download the engine or a package you asked for')
     return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mona'}), timeout=timeout)
 
 

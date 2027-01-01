@@ -24,6 +24,8 @@ def call(region: str, method: str, path: str, body=None, token: str = '', timeou
     req = urllib.request.Request(API[region] + path, method=method, headers=headers,
                                  data=json.dumps(body).encode() if body is not None else None)
     try:
+        from .. import privacy
+        privacy.record_url('3D printers (account)', req.full_url, 'the printers of your account')
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read()
     except urllib.error.HTTPError as exc:

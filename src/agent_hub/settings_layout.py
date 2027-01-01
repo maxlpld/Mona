@@ -207,6 +207,8 @@ SETTINGS = {
                            'The address of your SearXNG; empty: DuckDuckGo\'s page without cookies.'),
     'privacy_public_grammar': ('privacy', 'Protections', 'Public grammar server',
                                'The LaTeX editor may send the text it checks to api.languagetool.org.'),
+    'privacy_0331': ('privacy', 'Protections', 'Automatic requests off',
+                     'Set once in 0.33.1: the usage refresh at start and the update check at start were turned off.'),
     'local_tools': ('privacy', 'Offline AI', 'Local models use tools',
                     'A model on this computer edits files, runs Python and uses the picture editor, with approvals.'),
     'code_remote': ('code', 'Access', 'Use from paired devices', 'Your paired phones, laptops and browsers may '

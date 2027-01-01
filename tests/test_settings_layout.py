@@ -26,12 +26,12 @@ CHANGED = {
     'calendar_work_start': 8, 'calendar_work_end': 17, 'calendar_default_view': 'month',
     'calendar_default_reminder': 30, 'calendar_notifications': False, 'calendar_start_summary': False,
     'todo_default_list': '', 'todo_show_completed': False, 'todo_on_calendar': False, 'mail_poll': False,
-    'usage_rings': False, 'usage_auto_refresh': False, 'mode': 'local', 'interface': 'web', 'first_run_done': True,
+    'usage_rings': False, 'usage_auto_refresh': True, 'mode': 'local', 'interface': 'web', 'first_run_done': True,
     'keep_running': True, 'remote_url': 'https://myserver.tail1234.ts.net', 'serve_hosts': ['myserver.tail1234.ts.net'],
     'listen_everywhere': True, 'listen_everywhere_acknowledged': True, 'server_port': 8800, 'worktrees': False,
     'worktrees_root': '/tmp/wt', 'repos_root': '/tmp/repos', 'ci_command': 'make test', 'push_approval': False,
     'push_run_finished': False, 'push_reminder': False, 'mcp_servers': [{'name': 'tool', 'enabled': False}],
-    'update_check_at_start': False,
+    'update_check_at_start': True,
     'theme_name': 'mona-night', 'usage_icons': 'rings',
     # 0.12: research sources
     'host_theme': 'own', 'zotero_enabled': True, 'zotero_mode': 'web',
@@ -48,7 +48,7 @@ CHANGED = {
     'show_confirmations': True, 'agent_accounts': [{'id': 'work01', 'kind': 'codex', 'name': 'Work'}],   # 0.27
     'privacy_pseudonymise': False, 'privacy_terms': ['Acme'], 'privacy_local_filter': False,               # 0.33
     'privacy_agent_telemetry': True, 'privacy_web': False, 'privacy_search_url': 'http://127.0.0.1:8888',
-    'privacy_public_grammar': True, 'local_tools': False,
+    'privacy_public_grammar': True, 'local_tools': False, 'privacy_0331': True,
 }
 
 

@@ -218,6 +218,8 @@ def install(dest: Path | None = None, opener=None) -> dict:
         raise RuntimeError(f'No GitHub CLI build for this processor ({platform.machine()}).')
     get = opener or (lambda url: urllib.request.urlopen(urllib.request.Request(
         url, headers={'User-Agent': 'Mona', 'Accept': 'application/octet-stream, application/json'}), timeout=60).read())
+    from . import privacy
+    privacy.record_url('GitHub', 'https://api.github.com/', 'download the GitHub program you asked for')
     release = json.loads(get('https://api.github.com/repos/cli/cli/releases/latest'))
     version = str(release.get('tag_name', '')).lstrip('v')
     assets = {a.get('name'): a.get('browser_download_url') for a in release.get('assets') or []}

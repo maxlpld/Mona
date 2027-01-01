@@ -39,7 +39,7 @@ const SECTIONS = {
   permissions: [['', 'page_permissions']],
   // 0.33: what leaves this computer, a filter you can test, and a model that works offline
   privacy: [['Protections', 'sec_privacy_protect'], ['What leaves this computer', 'sec_privacy_out'], ['Test the filter', 'sec_privacy_test'],
-    ['Offline AI', 'sec_local_ai']],
+    ['Spelling and grammar', 'sec_grammar_local'], ['Offline AI', 'sec_local_ai']],
   mode: [['', 'page_mode'], ['Server guide', 'sec_guide'], ['Devices', 'page_devices']],
   personalization: [['Theme', 'sec_themes'], ['Usage', 'sec_usage_icons']],
   devices: [['', 'page_devices']],
@@ -535,9 +535,13 @@ export class SettingsView {
       USER: 'user name', SECRET: 'secret', PRIVATE: 'private word', NAME: 'name', PLACE: 'place', ORG: 'organisation' };
     const replaced = (r) => Object.entries(r || {}).map(([k, n]) => `${n} ${labels[k] || k}`).join(', ');
     p.append(h('div', { class: 'section' },
-      h('p', { class: 'muted small-text' }, 'Every service Mona talks to, what it must receive to work, and what Mona does about it.'),
+      h('h4', {}, 'Stays on this computer'),
+      h('ul', { class: 'small-text privacy-local' }, (info.local || []).map((t) => h('li', {}, t))),
+      h('h4', {}, 'Can leave — and only then'),
+      h('p', { class: 'muted small-text' }, 'Every service Mona can talk to, when it happens, what it must receive to work, and what Mona does about it.'),
       h('div', { class: 'privacy-services' }, info.services.map((x) => h('div', { class: 'privacy-service' },
         h('div', {}, h('strong', {}, x.service), h('span', { class: 'muted small-text' }, ' · ' + x.hosts)),
+        h('div', { class: 'small-text' }, h('span', { class: 'muted' }, 'When: '), x.when || ''),
         h('div', { class: 'small-text' }, h('span', { class: 'muted' }, 'Must receive: '), x.must),
         h('div', { class: 'small-text' }, h('span', { class: 'muted' }, 'Protection: '), x.protection)))),
       h('h4', {}, 'Recent requests'),
@@ -561,6 +565,36 @@ export class SettingsView {
       note.textContent = (parts.length ? 'Replaced: ' + parts.join(', ') + '.' : 'Nothing personal found.') +
         (r.local_filter ? ' The local model helped.' : '') + ` A web search would send: “${r.search_words}”.`;
     } })), out, note));
+  }
+
+  async sec_grammar_local(p) {
+    const box = h('div', { class: 'section' });
+    p.append(box);
+    let timer = 0;
+    const draw = async () => {
+      const s = await api.get('/api/v1/grammar/local');
+      clear(box);
+      box.append(
+        h('p', { class: 'small-text' }, s.installed
+          ? `Installed: LanguageTool ${s.version} runs on this computer when the LaTeX editor checks a text${s.running ? ' (running now)' : ''}. Nothing is sent to the internet.`
+          : `The LaTeX editor checks spelling and grammar with a checker that runs on this computer. Install it once (about ${s.size_mb} MB, and Java when the computer has none).`),
+        s.installed ? null : h('div', { class: 'row' }, button('Install', { icon: 'download', disabled: s.job && s.job.running, onclick: async () => {
+          await api.post('/api/v1/grammar/local/install', {}); follow(); } })),
+        s.job && (s.job.running || (s.job.lines || []).length) ? h('div', { class: 'privacy-job small-text' },
+          s.job.running && s.job.percent ? h('progress', { max: 100, value: s.job.percent }) : null,
+          h('pre', {}, (s.job.lines || []).slice(-6).join('\n') + (s.job.error ? '\n' + s.job.error : ''))) : null);
+      return s;
+    };
+    const follow = () => {
+      clearInterval(timer);
+      timer = setInterval(async () => {
+        if (!box.isConnected) { clearInterval(timer); return; }
+        const s = await draw();
+        if (!s.job || !s.job.running) clearInterval(timer);
+      }, 1500);
+    };
+    const s = await draw();
+    if (s.job && s.job.running) follow();
   }
 
   async sec_local_ai(p) {
@@ -621,7 +655,7 @@ export class SettingsView {
     p.append(h('div', { class: 'section' },
       toggle('Usage rings', c.usage_rings !== false, (v) => this.save({ usage_rings: v }),
         'One ring per cloud account in the sidebar, as reported by the provider.'),
-      toggle('Refresh at start', c.usage_auto_refresh !== false, (v) => this.save({ usage_auto_refresh: v }),
+      toggle('Refresh at start', !!c.usage_auto_refresh, (v) => this.save({ usage_auto_refresh: v }),
         'Update values older than 3 hours. For Claude this sends one tiny request.')));
   }
 
@@ -772,7 +806,7 @@ export class SettingsView {
       hosted && hosted.note ? h('p', { class: 'warn-text small-text' }, hosted.note) : null,
       h('div', { class: 'row' }, button(hosted ? 'Check for Mona updates' : 'Check now', { icon: 'refresh', onclick: check }), install), bars,
       back,
-      toggle('Check at start', this.conf.update_check_at_start !== false, (v) => this.save({ update_check_at_start: v }),
+      toggle('Check at start', !!this.conf.update_check_at_start, (v) => this.save({ update_check_at_start: v }),
         'Look for a new release once when the app opens.'),
       status, remote ? h('p', { class: 'muted small-text' }, withApp ? 'Updates your server and this app together; nothing to type anywhere.' : 'The update is installed on your server, whichever device you press it on; nothing to type there.') : null));
     // 0.21.3: the app window on this computer is from before 0.11 — it has no update of its own, and the button

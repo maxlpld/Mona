@@ -63,6 +63,8 @@ def geocode(q: str) -> list[dict]:
     from .. import __version__
     req = urllib.request.Request(GEOCODER + urllib.parse.urlencode({'q': q, 'format': 'jsonv2', 'limit': 6}), headers={'User-Agent': f'Mona/{__version__} (https://github.com/maxlpld/Mona)'})
     try:
+        from .. import privacy
+        privacy.record_url('Place search (telescope)', GEOCODER, 'find the place you typed', len(q), coalesce=False)
         with urllib.request.urlopen(req, timeout=12) as r:
             got = json.loads(r.read(500_000))
     except (OSError, ValueError) as exc:

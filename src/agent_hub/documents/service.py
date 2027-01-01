@@ -589,17 +589,22 @@ class Documents:
         conf = self.conf()
         if not conf.get('latex_grammar', True):
             return {'matches': [], 'off': True}
-        if not conf.get('latex_grammar_server') and os.environ.get('MONA_NO_PUBLIC_GRAMMAR'):
-            return {'matches': [], 'off': True}
         from .. import privacy
+        from . import grammar_local
         server = conf.get('latex_grammar_server') or ''
+        if not server and grammar_local.installed():     # 0.33.1: Mona's own checker, on this computer
+            server = grammar_local.SERVER.ensure()
+            if not server:
+                return {'matches': [], 'retry': 4, 'starting': True}      # it starts (a few seconds)
         if not server and grammar.local_server():       # 0.33: a LanguageTool running here is used first
             server = grammar.local_server()
+        if not server and os.environ.get('MONA_NO_PUBLIC_GRAMMAR'):
+            return {'matches': [], 'off': True}
         if not server:
             main = dict(getattr(self.engine, 'conf', {}) or {}) if not isinstance(self.engine, str) else {}
             if not privacy.setting(main, 'privacy_public_grammar'):
-                raise ValueError('checking would send this text to api.languagetool.org. Allow it in Settings › '
-                                 'Privacy & offline AI, or run your own LanguageTool server (LaTeX settings).')
+                raise ValueError('install the checker that runs on this computer: Settings › Privacy & offline AI › '
+                                 'Spelling and grammar (one click). Nothing is sent to the internet.')
             server = grammar.DEFAULT_SERVER
         if not privacy.is_local_url(server):
             from urllib.parse import urlsplit

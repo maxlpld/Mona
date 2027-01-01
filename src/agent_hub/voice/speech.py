@@ -263,5 +263,7 @@ def transcribe_cloud(pcm: bytes, base: str, api_key: str, language: str = '', mo
              'Content-Type: audio/wav\r\n\r\n').encode() + pcm_to_wav(pcm) + f'\r\n--{boundary}--\r\n'.encode()
     req = Request(url, data=body, method='POST', headers={'Authorization': 'Bearer ' + api_key,
                                                           'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    from .. import privacy
+    privacy.record_url('Voice (cloud)', base, 'turn your recording into text', len(pcm), coalesce=False)
     with urlopen(req, timeout=timeout) as r:
         return str(json.load(r).get('text', '')).strip()

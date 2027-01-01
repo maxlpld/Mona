@@ -203,6 +203,8 @@ class Install:
         for turn in range(3):
             digest, done = hashlib.sha256(), 0
             try:
+                from .. import privacy
+                privacy.record_url('Slicer', url, 'download the slicer')
                 with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mona'}), timeout=60) as r, open(target, 'wb') as f:
                     while True:
                         part = r.read(1 << 18)

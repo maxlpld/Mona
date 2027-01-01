@@ -493,8 +493,10 @@ class ImapClient(MailClient):
         cfg = self.account['imap']
         ctx = ssl.create_default_context()
         if cfg.get('security', 'ssl') == 'ssl':
+            _log_mail(cfg['host'], 'read your mail')
             conn = imaplib.IMAP4_SSL(cfg['host'], int(cfg.get('port') or 993), ssl_context=ctx, timeout=30)
         else:
+            _log_mail(cfg['host'], 'read your mail')
             conn = imaplib.IMAP4(cfg['host'], int(cfg.get('port') or 143), timeout=30)
             if cfg.get('security') == 'starttls':
                 conn.starttls(ssl_context=ctx)
@@ -610,8 +612,10 @@ class ImapClient(MailClient):
         cfg = self.account['smtp']
         ctx = ssl.create_default_context()
         if cfg.get('security') == 'ssl':
+            _log_mail(cfg['host'], 'send a mail you approved')
             server = smtplib.SMTP_SSL(cfg['host'], int(cfg.get('port') or 465), context=ctx, timeout=60)
         else:
+            _log_mail(cfg['host'], 'send a mail you approved')
             server = smtplib.SMTP(cfg['host'], int(cfg.get('port') or 587), timeout=60)
             if cfg.get('security', 'starttls') == 'starttls':
                 server.starttls(context=ctx)
@@ -768,3 +772,12 @@ def forward_draft(message: dict, to, note: str = '') -> dict:
             f"Date: {message.get('date', '')}\nSubject: {message.get('subject', '')}\nTo: {message.get('to', '')}\n\n"
             f"{message.get('body', '')}")
     return {'to': to, 'subject': subject, 'body': body}
+
+
+def _log_mail(host: str, purpose: str):
+    """0.33.1: each connection to a mail server goes into the outbound log (Settings › Privacy)."""
+    try:
+        from .. import privacy
+        privacy.record_url('E-mail', 'imaps://' + str(host), purpose)
+    except Exception:
+        pass

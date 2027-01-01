@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.33.1 — Spelling and grammar on your computer, and nothing leaves by itself
+
+- **Spelling and grammar in LaTeX work again, entirely on your computer** (reported: 0.33.0 had only turned the public
+  server off). Settings › Privacy & offline AI › **Spelling and grammar** › Install puts LanguageTool 6.6 (and Java 21
+  when the computer has none, checked against its published SHA-256) into Mona's own folder — no administrator. Mona
+  starts it when the editor checks a text (the first check waits a few seconds), on 127.0.0.1 only, with 600 MB of
+  memory at most, and stops it after 15 quiet minutes. Also `python -m agent_hub.documents.grammar_local install`.
+- **Every network call in Mona was checked** (asked for). What stays on the computer and what can leave — with *when*
+  it happens, what the service must receive and what Mona does — is listed in Settings › Privacy & offline AI and in
+  docs/PRIVACY.md. A fresh Mona started and left alone contacts no other computer (a new test checks it).
+- **Two requests that ran by themselves are off** (turned off once for existing installs; each can be turned on
+  again): the usage refresh at start (a tiny Claude request for the usage rings — the rings still follow your own
+  use) and the update check at start (the Update button still checks when you press it).
+- **The outbound log now covers every way out**: Purrview, Zotero web, Consensus, e-mail, calendar, notifications,
+  printers through an account, cloud dictation, the place search, updates and every download you ask for — service,
+  address and size, never the content; bulk requests once per ten minutes.
+
 ## 0.33.0 — Privacy first, and Mona offline on your own computer
 
 - **Personal details stay on your computer** (asked for). Before a message goes to a cloud model through an API key,

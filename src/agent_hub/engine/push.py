@@ -159,6 +159,9 @@ class Push:
                 'Authorization': self.vapid_header(sub['endpoint']), 'Content-Encoding': 'aes128gcm',
                 'Content-Type': 'application/octet-stream', 'TTL': '86400',
                 'Urgency': 'high' if kind in ('approval', 'meeting') else 'normal'})
+            from .. import privacy
+            privacy.record_url('Notifications', sub['endpoint'], 'a notification to your phone (encrypted: the push '
+                               'service sees only its time and size)')
             try:
                 with opener(req, timeout=15) as resp:
                     status = getattr(resp, 'status', 201)

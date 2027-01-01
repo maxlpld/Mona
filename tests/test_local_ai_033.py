@@ -293,7 +293,7 @@ def test_the_privacy_page_in_the_browser(tmp_path, monkeypatch):
             page.goto(f'{handle.url}/#/settings/privacy')
             page.wait_for_selector('.page-intro:has-text("What leaves this computer")')
             titles = [t.strip() for t in page.locator('details.settings-fold summary').all_inner_texts()]
-            assert titles == ['Protections', 'What leaves this computer', 'Test the filter', 'Offline AI']
+            assert titles == ['Protections', 'What leaves this computer', 'Test the filter', 'Spelling and grammar', 'Offline AI']
             for t in titles:
                 page.locator(f'details.settings-fold summary:has-text("{t}")').first.evaluate('s => s.parentElement.open = true')
             page.fill('textarea[aria-label="Text to test"]', 'Send the draft to ana@example.org')

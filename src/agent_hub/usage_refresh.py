@@ -115,7 +115,7 @@ def stale_groups(limits, groups, now: float | None = None, max_age: float = STAL
 def auto_refresh(conf: dict, limits, backends: list[dict], on_done=None) -> list[str]:
     """At start: refresh the stale rings in a background thread when the setting is on. Returns the groups."""
     import os
-    if not conf.get('usage_auto_refresh', True) or not conf.get('usage_rings', True) or \
+    if not conf.get('usage_auto_refresh', False) or not conf.get('usage_rings', True) or \
             os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
         return []
     groups = sorted({b.get('group') for b in backends if b.get('kind') in ('claude-code', 'codex')})

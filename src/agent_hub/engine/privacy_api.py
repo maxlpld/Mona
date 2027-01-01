@@ -19,11 +19,13 @@ class PrivacyRoutes:
         r('POST', '/api/v1/local/install', self.local_install)
         r('POST', '/api/v1/local/benchmark', self.local_benchmark)
         r('POST', '/api/v1/local/stop', lambda q: (localai.SERVER.stop(), {'ok': True})[1])
+        r('GET', '/api/v1/grammar/local', self.grammar_status)                       # 0.33.1
+        r('POST', '/api/v1/grammar/local/install', self.grammar_install)
 
     # ---- privacy
     def privacy_status(self, q):
         conf = dict(self.engine.conf)
-        return {'services': privacy.services(conf), 'log': privacy.recent(int(q.q('limit') or 150)),
+        return {'services': privacy.services(conf), 'local': privacy.LOCAL, 'log': privacy.recent(int(q.q('limit') or 150)),
                 'settings': {k: privacy.setting(conf, k) for k in privacy.DEFAULTS}}
 
     def privacy_preview(self, q):
@@ -41,6 +43,17 @@ class PrivacyRoutes:
         return {'sent': scrubbed, 'replaced': pseudo.summary(), 'labels': privacy.LABELS,
                 'local_filter': bool(found), 'search_words': privacy.search_words(text, self.engine.conf)[0]}
 
+    # ---- 0.33.1: spelling and grammar on this computer
+    def grammar_status(self, q):
+        from ..documents import grammar_local
+        out = grammar_local.status()
+        out['job'] = dict(self._local_job) if self._local_job.get('kind') == 'grammar' else {}
+        return out
+
+    def grammar_install(self, q):
+        from ..documents import grammar_local
+        return self._job('grammar', lambda log, progress: grammar_local.install(log=log, progress=progress))
+
     # ---- the local model
     def local_status(self, q):
         out = localai.status()
@@ -56,7 +69,7 @@ class PrivacyRoutes:
 
     def _job(self, kind: str, fn):
         if self._local_job.get('running'):
-            raise RuntimeError('the local model is already being ' + ('installed' if self._local_job['kind'] == 'install' else 'measured'))
+            raise RuntimeError('wait until the current download or measurement has finished')
         job = PrivacyRoutes._local_job
         job.clear()
         job.update(kind=kind, running=True, lines=[], percent=0, error='', result=None)
