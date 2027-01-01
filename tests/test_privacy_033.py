@@ -327,7 +327,7 @@ def test_mona_s_own_spelling_checker_is_installed_and_checked(tmp_path, monkeypa
     lt = tmp_path / 'lt.zip'
     with zipfile.ZipFile(lt, 'w') as z:
         z.writestr('LanguageTool-6.6/languagetool-server.jar', b'jar')
-    monkeypatch.setattr(grammar_local, 'LT_SIZE', lt.stat().st_size)
+    monkeypatch.setattr(grammar_local, 'LT_SHA256', hashlib.sha256(lt.read_bytes()).hexdigest())
     name = 'OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz'
     monkeypatch.setattr(grammar_local.platform, 'machine', lambda: 'x86_64')
     files = {'api': json.dumps([{'assets': [{'name': name, 'browser_download_url': 'https://github.com/jre', 'size': 1},

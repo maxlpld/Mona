@@ -7,7 +7,9 @@
 - **Spelling and grammar use only Mona's own checker** (asked for): the public server and the "Checking server"
   address are removed, from the settings and from the code, which now refuses any address that is not this computer.
   Nothing to install by hand: the checker (the open-source LanguageTool, run by Mona) is downloaded once, the first
-  time the LaTeX editor checks a text, and works offline from then on. It is tested for real with the network cut.
+  time the LaTeX editor checks a text, and works offline from then on. It is
+  tested for real with the network cut (English, French, German), its download is checked against a fixed SHA-256, and
+  it takes about 0.8 GB of memory while you write, freed after 15 quiet minutes.
 - **The underlines now appear by themselves** once the checker has started (in 0.33.1 you had to type again), and
   changes are checked faster: the pauses the public server required are gone.
 - **A web proxy no longer sees local text**: with a proxy set on the computer, even requests to the computer itself
@@ -22,8 +24,7 @@
 - **Spelling and grammar in LaTeX work again, entirely on your computer** (reported: 0.33.0 had only turned the public
   server off). Settings › Privacy & offline AI › **Spelling and grammar** › Install puts LanguageTool 6.6 (and Java 21
   when the computer has none, checked against its published SHA-256) into Mona's own folder — no administrator. Mona
-  starts it when the editor checks a text (the first check waits a few seconds), on 127.0.0.1 only, with 600 MB of
-  memory at most, and stops it after 15 quiet minutes. Also `python -m agent_hub.documents.grammar_local install`.
+  starts it when the editor checks a text (the first check waits a few seconds), on 127.0.0.1 only, and stops it after 15 quiet minutes. Also `python -m agent_hub.documents.grammar_local install`.
 - **Every network call in Mona was checked** (asked for). What stays on the computer and what can leave — with *when*
   it happens, what the service must receive and what Mona does — is listed in Settings › Privacy & offline AI and in
   docs/PRIVACY.md. A fresh Mona started and left alone contacts no other computer (a new test checks it).

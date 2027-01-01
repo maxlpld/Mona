@@ -5,10 +5,10 @@ download "does not contact any server on the internet". Mona installs it into it
 
 * **Java** — the one of the computer when it is version 17 or newer, else Eclipse Temurin's JRE 21 from its GitHub
   releases, checked against the SHA-256 published next to it;
-* **LanguageTool 6.6** (``LanguageTool-6.6.zip``, 252 MB) from languagetool.org, checked against its exact size
-  (LanguageTool publishes no checksum file);
-* Mona starts the server on ``127.0.0.1:8092`` when the editor first asks for a check (a few seconds), with 600 MB of
-  memory at most, and stops it after 15 quiet minutes. It is never reachable from another computer.
+* **LanguageTool 6.6** (``LanguageTool-6.6.zip``, 252 MB) from languagetool.org, checked against the SHA-256
+  fixed below;
+* Mona starts the server on ``127.0.0.1:8092`` when the editor first asks for a check (a few seconds), about 0.8 GB of
+  memory with three languages in use, and stops it after 15 quiet minutes. It is never reachable from another computer.
 
 ``python -m agent_hub.documents.grammar_local install`` does the same from a terminal.
 """
@@ -33,6 +33,9 @@ PORT = 8092                    # Mona's own (8081 is LanguageTool's usual one, a
 LT_VERSION = '6.6'
 LT_URL = f'https://languagetool.org/download/LanguageTool-{LT_VERSION}.zip'
 LT_SIZE = 251998221
+# LanguageTool publishes no checksum: this one was taken from its download by Mona's CI on 2027-01-01 (0.33.2), and any
+# other file is refused
+LT_SHA256 = '53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631'
 TEMURIN = 'https://api.github.com/repos/adoptium/temurin21-binaries/releases?per_page=5'
 IDLE_MINUTES = 15
 MEMORY = '-Xmx600m'
@@ -158,9 +161,9 @@ def install(log=print, progress=None, opener=_open) -> dict:
     if not server_jar():
         log(f'Downloading LanguageTool {LT_VERSION} ({LT_SIZE / 1e6:.0f} MB)…')
         archive = _download(LT_URL, base / f'LanguageTool-{LT_VERSION}.zip', progress, opener)
-        if archive.stat().st_size != LT_SIZE:
+        if _sha256(archive) != LT_SHA256:
             archive.unlink()
-            raise RuntimeError('the LanguageTool download does not have its published size (removed)')
+            raise RuntimeError('the LanguageTool download is not the expected file (removed)')
         with zipfile.ZipFile(archive) as z:
             for name in z.namelist():
                 _inside(base, name)

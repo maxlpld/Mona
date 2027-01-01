@@ -432,7 +432,7 @@ def services(conf: dict | None) -> list[dict]:
         {'service': 'Downloads you ask for', 'hosts': 'github.com, Hugging Face, PyPI, CTAN, languagetool.org, alphacephei.com (voice)',
          'when': 'when you press Install or Update, or the first time you use LaTeX, its spelling checker, an animation or dictation',
          'must': 'That this computer asks for the file (and which LaTeX package a document needs, the first time).',
-         'protection': 'Checked files (SHA-256 or size); nothing about you.'},
+         'protection': 'Mona\'s own downloads are checked (SHA-256) where a checksum exists; nothing about you.'},
         {'service': 'Update check and usage refresh at start', 'hosts': 'github.com, Anthropic',
          'when': 'never, unless you turn them on', 'must': 'Nothing personal.',
          'protection': 'Off since 0.33.1 (Settings › Updates, Settings › Models & usage).'},
