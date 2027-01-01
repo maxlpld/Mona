@@ -84,10 +84,8 @@ def start(root: Path | None = None, host: str = '127.0.0.1', port: int = 0, tick
             tick = Ticker(engine)
             engine.ticker = tick
             engine.loop.call_soon(tick.start)
-            try:                                          # 0.22: no LaTeX here yet → Mona's own engine, once
-                engine.documents.auto_latex()
-            except Exception:
-                pass
+            # 0.33.1: Mona's own LaTeX engine is no longer downloaded at start: the LaTeX page installs it the first
+            # time it is opened on a computer without LaTeX (Documents.latex_overview)
         handle = Handle(engine, server, lock, tick)
         engine.handle = handle
         return handle

@@ -13,6 +13,10 @@
 - **Two requests that ran by themselves are off** (turned off once for existing installs; each can be turned on
   again): the usage refresh at start (a tiny Claude request for the usage rings — the rings still follow your own
   use) and the update check at start (the Update button still checks when you press it).
+- **Two downloads that started by themselves now wait until you need them** (found by the new test): Manim, for
+  Purrsuit's animations, is installed the first time an animation is asked for (it waits for it), no longer 20 seconds
+  after each new version starts; Mona's own LaTeX engine is installed the first time the LaTeX page opens on a
+  computer without LaTeX, no longer at the first start.
 - **The outbound log now covers every way out**: Purrview, Zotero web, Consensus, e-mail, calendar, notifications,
   printers through an account, cloud dictation, the place search, updates and every download you ask for — service,
   address and size, never the content; bulk requests once per ten minutes.

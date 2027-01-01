@@ -46,7 +46,7 @@ started and left alone, contacts no other computer (checked by `test_a_started_e
 | Spelling and grammar | — with Mona's own checker | never, unless you allow the public server | With the public server: the text checked | **0.33.1**: LanguageTool installed and run by Mona on this computer |
 | Voice (cloud) | the provider you chose | only if you chose cloud dictation | Your recording | Offline dictation is the default |
 | Place search (telescope) | nominatim.openstreetmap.org | when you type a place | The place typed | — |
-| Downloads you ask for | github.com, Hugging Face, CTAN, languagetool.org, voice models | when you press Install or Update | That this computer asks for the file (Tectonic also fetches each LaTeX package the first time a document uses it) | SHA-256 or size checked |
+| Downloads you ask for | github.com, Hugging Face, PyPI, CTAN, languagetool.org, voice models | when you press Install or Update, or the first time you use LaTeX, an animation or dictation | That this computer asks for the file (Tectonic also fetches each LaTeX package the first time a document uses it) | SHA-256 or size checked |
 | Update check and usage refresh at start | github.com, Anthropic | never, unless you turn them on | nothing personal | **0.33.1**: turned off (they ran by themselves before) |
 
 Each of these requests is written to the outbound log (Settings › Privacy & offline AI › What leaves this computer):
@@ -65,6 +65,7 @@ per ten minutes.
 | Local models were chat only and got Mona's full instructions | slow on a CPU, and little use | Short instructions, tools narrowed per message |
 | (0.33.1) The usage rings sent a tiny request to Claude at each start | a request nobody asked for | Off by default (turned off once for existing installs) |
 | (0.33.1) The desktop app looked for a new version at each start | a request nobody asked for | Off by default; the Update button checks when you press it |
+| (0.33.1) Manim was downloaded 20 s after each new version started, the LaTeX engine at the first start | downloads nobody asked for | Installed the first time they are used |
 | (0.33.1) Spelling and grammar worked only with a server you ran yourself | the check was simply off | Mona installs and runs LanguageTool here, one click |
 
 Unchanged and still good: the engine listens on 127.0.0.1 only, devices are paired with tokens, every outbound action

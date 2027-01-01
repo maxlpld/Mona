@@ -281,6 +281,8 @@ class Documents:
         recent = [self._latex_entry(p, latex_project.main_file(p)) for p in settings.recent('latex')
                   if p.is_dir() and latex_project.main_file(p) is not None]
         found = tex.available_engines()
+        if not found:                                    # 0.33.1: installed when LaTeX is first used, not at start
+            self.auto_latex()
         return {'root': str(root), 'projects': projects, 'recent': recent,
                 'templates': [self._template(t) for t in templates.list_templates('latex')],
                 'engines': {'labels': settings.ENGINE_LABELS, 'found': sorted(found)},
@@ -805,7 +807,7 @@ class Documents:
                 'hint': tex.install_hint()}
 
     def auto_latex(self) -> dict | None:
-        """0.22: at the first start on a computer without LaTeX, Mona's own engine is installed in the background
+        """0.22: the first time LaTeX is used on a computer without LaTeX (0.33.1: not at start), Mona's own engine is installed in the background
         (once; Settings › Code › LaTeX turns this off). Returns the job, or ``None`` when there is nothing to do."""
         if os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
             return None

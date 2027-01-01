@@ -24,7 +24,8 @@ class Purrsuit:
         self.record = Record(Path(engine.root))
         self.anim = Animator(Path(engine.root), engine.events.publish, lambda: engine.conf)
         self.fixes: dict[str, int] = {}               # chat → corrections asked since the learner's last message
-        self.anim.auto_install()                      # Manim, by itself, once per version when it is missing
+        # 0.33.1: Manim is no longer downloaded when the engine starts (nothing leaves by itself): it is installed the
+        # first time an animation is asked for (Animator._render), or from Settings › Purrsuit
 
     # ---------------------------------------------------------------- sessions
     @staticmethod
