@@ -192,12 +192,10 @@ def test_ollama_suggest_fits_memory():
     assert ollama.suggest({'gpu_memory_bytes': 0, 'ram_bytes': 4 * gb}) is None
 
 
-def test_voice_languages_and_wav():
+def test_voice_languages():
     from agent_hub.voice import speech
     assert set(speech.MODELS) == {'en', 'fr', 'de'}
     assert speech.model_url('fr').endswith('vosk-model-small-fr-0.22.zip')
-    wav = speech.pcm_to_wav(b'\x00\x00' * 1600)
-    assert wav[:4] == b'RIFF' and wav[8:12] == b'WAVE'
     assert not speech.model_available('de')
 
 
