@@ -22,6 +22,10 @@ answer as soon as possible; fixes are released as a new version with a changelog
   scripts, pinned to the exact content approved; updates ask again.
 * **Secrets** stay in the system keyring (or, on a server without one, an encrypted file readable only by the
   Agent Hub user). They never go into files you share, logs, exports or prompts.
+* **Privacy (0.33)**: personal details are replaced before a message goes to a cloud model through an API key or
+  a search; the agents run with their telemetry off; each request that leaves is logged without its content; the
+  local model reads only public web addresses and cannot act on what a page says without your approval
+  (docs/PRIVACY.md).
 * **No numbers are invented**: usage limits are shown only as reported by each provider.
 
 ## Supported versions

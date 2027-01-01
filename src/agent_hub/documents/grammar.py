@@ -15,6 +15,24 @@ import urllib.request
 
 DEFAULT_SERVER = 'https://api.languagetool.org'
 MAX_CHARS = 18_000
+LOCAL_SERVER = 'http://127.0.0.1:8081'         # 0.33: LanguageTool's own default port, when it runs on this computer
+_local_seen: list = [0.0, '']
+
+
+def local_server(timeout: float = 0.4) -> str:
+    """The address of a LanguageTool server running on this computer, or '' (checked at most once a minute)."""
+    import time
+    if time.monotonic() - _local_seen[0] < 60:
+        return _local_seen[1]
+    found = ''
+    try:
+        with urllib.request.urlopen(LOCAL_SERVER + '/v2/languages', timeout=timeout) as r:
+            if r.status == 200:
+                found = LOCAL_SERVER
+    except Exception:
+        found = ''
+    _local_seen[:] = [time.monotonic(), found]
+    return found
 
 # Commands dropped with their arguments; those in PLACEHOLDER leave a word-like stand-in so the sentence still reads
 DROP = {

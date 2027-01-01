@@ -25,6 +25,7 @@ from ..agents.security import atomic_json
 from ..host import current as current_host
 from ..textsafe import merge_final, plain
 from .. import commands, desk_tools, mentions, usage_refresh
+from .. import privacy
 from ..limits import Limits, from_claude, from_codex, from_headers
 from ..store import Store
 from ..usage import Ledger
@@ -514,6 +515,15 @@ class Run(Owner):
             self.info(note)
         chat['last_backend'] = key
         self.engine.store.save_chat(chat)
+        if info['kind'] in ('ollama', 'api', 'fake') and getattr(self.backend, 'compact', False):
+            from . import local_agent                           # 0.33: short instructions, few tools, a small context
+            extra = self.engine.learn.instructions(chat) if chat.get('mode') == 'learn' else ''
+            history = [{'role': 'system', 'content': local_agent.preamble(
+                str(workspace), (project or {}).get('name', ''), local_agent.online_now(), extra)}]
+            history += [{'role': m['role'], 'content': (m.get('prompt') or m['content']) if m['role'] == 'user'
+                         else m['content']} for m in messages if m['role'] in ('user', 'assistant')][-local_agent.KEEP_MESSAGES:]
+            self.backend.prompt_messages(history)
+            return
         if info['kind'] in ('ollama', 'api', 'fake'):
             preamble = ctx.hub_text(project, self.engine.store.projects(), conf, roots, False,
                                    setup_text=self.engine.setup_text(route_info))
@@ -569,8 +579,13 @@ class Run(Owner):
             backend = engine_backends.CliBackend(self.loop, info['kind'], info['executable'], workspace, state,
                                                  roots=roots, full=full, mcp_config=mcp_config,
                                                  read_only=brainstorming, system_append=context_file)
+        elif info.get('group') == 'local' and info['kind'] in ('ollama', 'api') and conf.get('local_tools', True) \
+                and (info['kind'] == 'ollama' or info.get('wire', 'openai') in ('openai', 'ollama')) and not brainstorming:
+            from .local_agent import LocalAgentBackend          # 0.33: the local model uses Mona's tools itself
+            backend = LocalAgentBackend(self.loop, info, run=self)
         else:
             backend = engine_backends.DirectBackend(self.loop, info)
+        backend.privacy_conf = lambda: self.engine.conf          # 0.33: pseudonymising, the agents' telemetry
         backend.usage.connect(self._usage)
         backend.stats.connect(self._stats)
         backend.limits.connect(lambda payload: self.engine.record_limits(          # 0.27: an extra account's own rings
@@ -1099,6 +1114,7 @@ class Engine:
             self.ledger = Ledger(self.root)
             self.limits = Limits(self.root)
             self.conf = hubsettings.load(self.root)
+            privacy.configure(self.root)                      # 0.33: the outbound log
             self.approval_server = ApprovalServer(self.loop, self._mcp_request)
             from . import skills as skills_mod, worktrees as worktrees_mod
             self.skills = skills_mod.Library(self)

@@ -85,6 +85,12 @@ class CliBackend(_Base):
     def running(self) -> bool:
         return bool(self.executable)
 
+    def _conf(self) -> dict:
+        try:
+            return dict(self.privacy_conf() or {})
+        except Exception:
+            return {}
+
     def start(self):
         try:
             pu.resolve_command(self.executable)
@@ -136,7 +142,9 @@ class CliBackend(_Base):
                      '-c', 'sandbox_workspace_write.network_access=false',
                      '-c', 'sandbox_workspace_write.writable_roots=[' +
                      ','.join(json.dumps(d) for d in dict.fromkeys(roots)) + ']']
-        extra = extra + list(self.tier_args) + list(getattr(self, 'research_args', []))
+        from .. import privacy                                   # 0.33: Codex's analytics off
+        extra = extra + list(self.tier_args) + list(getattr(self, 'research_args', [])) + \
+            privacy.agent_args(self.agent, self._conf())
         if self._session:
             return ['exec', 'resume', self._session, '--json', '--skip-git-repo-check'] + extra + ['-']
         return ['exec', '--json', '--skip-git-repo-check'] + extra + ['-']
@@ -156,6 +164,8 @@ class CliBackend(_Base):
         env = pu.command_env()
         env['MCP_TOOL_TIMEOUT'] = str(24 * 3600 * 1000)          # the user may take time to answer
         env.update(self.extra_env or {})                         # 0.24: the effort the user chose
+        from .. import privacy                                   # 0.33: the agent's own telemetry off
+        env.update(privacy.agent_env(self.agent, self._conf()))
         self._buffer.clear()
         self._reducer = CliEvents(self.agent)
         self._had_error = False
@@ -289,6 +299,21 @@ def direct_chat(backend: dict, messages: list[dict], on_text, cancelled) -> dict
     return result
 
 
+def _local_filter_backend() -> dict | None:
+    """0.33: a local model already running that can look for names before a message goes to a cloud model (it is
+    never started only for this)."""
+    try:
+        from .. import localai
+        if localai.SERVER.healthy(0.3):
+            return {'base': localai.SERVER.base, 'model': 'local', 'wire': 'openai'}
+        found = localai.detect(0.3)
+        if found:
+            return {'base': found[0]['base'], 'model': found[0]['model'], 'wire': 'openai'}
+    except Exception:
+        pass
+    return None
+
+
 class DirectBackend(_Base):
     """Local model or direct API: chat only, same signals as the agents."""
     chat_function = staticmethod(direct_chat)
@@ -305,18 +330,53 @@ class DirectBackend(_Base):
         self.ready.emit()
         self.model.emit(self.backend.get('model', ''))
 
+    def _cloud(self) -> bool:
+        """0.33: does this model run somewhere else than this computer?"""
+        from .. import privacy, settings_store as ss
+        b = self.backend
+        base = b.get('base') or ss.PROVIDERS.get(b.get('provider', ''), {}).get('base', '') or \
+            ('http://127.0.0.1:11434' if b.get('kind') == 'ollama' else '')
+        return b.get('kind') != 'fake' and not privacy.is_local_url(base)
+
     def prompt_messages(self, messages: list[dict]):
         self.pending = True
         self._streamed = False
         state = {'cancelled': False}
         self._state = state
+        from .. import privacy
+        try:
+            conf = dict(self.privacy_conf() or {}) if hasattr(self, 'privacy_conf') else {}
+        except Exception:
+            conf = {}
+        pseudo = None
+        if self._cloud() and privacy.setting(conf, 'privacy_pseudonymise'):
+            pseudo = privacy.for_conf(conf)            # 0.33: personal details stay here (turned back in the answer)
 
         def chunk(piece, st=state):
-            if not st['cancelled']:
+            if not st['cancelled'] and pseudo is None:   # a pseudonymised answer is shown whole, turned back
                 self.loop.call_soon(self._chunk, piece, owner=self)
 
         def work(st=state):
-            return self.chat_function(self.backend, list(messages), chunk, lambda: st['cancelled'])
+            sent = list(messages)
+            if pseudo is not None:
+                if privacy.setting(conf, 'privacy_local_filter'):
+                    local = _local_filter_backend()
+                    if local:
+                        privacy.apply_found(pseudo, privacy.find_terms(
+                            '\n'.join(m.get('content', '') for m in sent if m.get('role') == 'user'), local))
+                sent = privacy.scrub_messages(sent, pseudo)
+            result = self.chat_function(self.backend, sent, chunk, lambda: st['cancelled'])
+            if self._cloud():
+                from urllib.parse import urlsplit
+                from .. import settings_store as ss
+                base = self.backend.get('base') or ss.PROVIDERS.get(self.backend.get('provider', ''), {}).get('base', '')
+                privacy.record('Cloud model (API key)', urlsplit(base).hostname or self.backend.get('provider', ''),
+                               'chat with ' + str(self.backend.get('model', ''))[:60],
+                               sum(len(m.get('content', '')) for m in sent), pseudo.summary() if pseudo else {},
+                               '' if pseudo else 'pseudonymising off')
+            if pseudo is not None:
+                result = dict(result, text=pseudo.restore(result.get('text', '')))
+            return result
         self.worker = Worker(self.loop, work, self._answer, self._failed)
 
     def _chunk(self, piece):

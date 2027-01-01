@@ -436,3 +436,18 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 | 0.32.1: 26 colour tools (colorize, channel mixer, shadows and highlights, colour temperature, equalize, white balance, colour enhance, gradient map, extract a component, dither, value and linear invert…) and 54 filters (motion, zoom, selective blur, high pass, despeckle, red eyes, lens distortion, ripple, waves, whirl and pinch, polar coordinates, spherize, kaleidoscope, newsprint, engrave, long shadow, lens flare, soft glow, noises, Laplace, difference of Gaussians, neon, convolution matrix, dilate, erode, cartoon, oil painting, photocopy, pencil drawing, border, round corners, tile, mirror, checkerboard, grid, plasma…) | — | ✓ | — | `imagefx.js` |
 | 0.32.1: Path menu (union, difference, intersection, exclusion, division, combine, break apart, outset, inset, stroke to path, simplify, reverse), calligraphy pen, spiral, spray, shape eraser, gradients, arrow heads, blur, shadow and glow of shapes, clip and mask, text on a path, arrange in a grid, transform by numbers | — | ✓ | — | `imagepaths.js`, vendor `polyclip` |
 | 0.32.1: Mona uses every command of the open editor (`image_commands`, `image_run`) | ✓ | ✓ | — | |
+
+## 0.33: privacy and offline AI
+
+| Feature | Engine | Web | Native | Note |
+|---|---|---|---|---|
+| Personal details replaced before a cloud model (API key) or a search, turned back in the answer | ✓ | ✓ | ✓ | docs/PRIVACY.md |
+| Private words; a running local model also finds names, places, organisations | ✓ | ✓ | — | Settings › Privacy & offline AI |
+| Claude Code and Codex run with their telemetry, crash reports and surveys off | ✓ | ✓ | ✓ | can be allowed |
+| Outbound log (service, address, size, what was replaced; never the text) and a test box | ✓ | ✓ | — | |
+| Grammar check: a local LanguageTool first, the public server only when allowed | ✓ | ✓ | n/a | |
+| Local model installed in one click (llama.cpp + Qwen3.5 fitted to the computer), started and stopped by Mona | ✓ | ✓ | — | docs/LOCAL_AI.md |
+| Local model uses Mona's tools (files, Python, picture editor, board, terminal, 3D) with the usual approvals | ✓ | ✓ | ✓ | tools narrowed per message |
+| Private web search and page reading for the local model; web text cannot act through the tools | ✓ | ✓ | ✓ | |
+| Measured speed, first word, memory and small tasks on each computer | ✓ | ✓ | — | |
+

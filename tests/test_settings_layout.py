@@ -46,6 +46,9 @@ CHANGED = {
     'print_ask': False, 'slicer_path': '/opt/slicer.AppImage', 'push_print': False,           # 0.26
     'manim_quality': 'high', 'manim_python': '/opt/manim/bin/python',                         # 0.28
     'show_confirmations': True, 'agent_accounts': [{'id': 'work01', 'kind': 'codex', 'name': 'Work'}],   # 0.27
+    'privacy_pseudonymise': False, 'privacy_terms': ['Acme'], 'privacy_local_filter': False,               # 0.33
+    'privacy_agent_telemetry': True, 'privacy_web': False, 'privacy_search_url': 'http://127.0.0.1:8888',
+    'privacy_public_grammar': True, 'local_tools': False,
 }
 
 

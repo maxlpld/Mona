@@ -740,3 +740,17 @@ How it works, states and setup: docs/TELESCOPE.md. Event: `astro.projects`.
 | POST | `/api/v1/astro/projects/{id}/runs` | `{upload, name}` or `{path}`, `options?`, `meta?` → the job |
 | POST | `/api/v1/astro/projects/{id}/runs/{run}/stack` | `{options}`: stack a run again → the job |
 | GET | `/api/v1/astro/projects/{id}/runs/{run}/thumb` | JPEG |
+
+## Privacy & offline AI (0.33)
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/privacy` | `{services: [{service, hosts, must, protection}], log: [{at, service, host, purpose, bytes, replaced, note}], settings}`; `?limit=` |
+| POST | `/api/v1/privacy/preview` | `{text}` → `{sent, replaced, labels, local_filter, search_words}`: what a cloud model and a search would receive (nothing is sent) |
+| DELETE | `/api/v1/privacy/log` | clear the outbound log |
+| GET | `/api/v1/local` | `{recommendation: {hardware, accelerator, pick, models, context}, installed, running, memory_bytes, servers, benchmarks, idle_minutes, job}` |
+| PUT | `/api/v1/local` | `{idle_minutes}`: stop the local model after this many quiet minutes (0: never) |
+| POST | `/api/v1/local/install` | `{model?}`: download llama-server and the model (checked by SHA-256) in the background → `{job}`; `local.job` events |
+| POST | `/api/v1/local/benchmark` | measure the installed model on this computer in the background → `{job}` |
+| POST | `/api/v1/local/stop` | stop the local model now |
+

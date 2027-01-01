@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.33.0 — Privacy first, and Mona offline on your own computer
+
+- **Personal details stay on your computer** (asked for). Before a message goes to a cloud model through an API key,
+  or a search goes to the web, e-mail addresses, phone numbers, IBANs, card numbers, IP and MAC addresses, private
+  host names (your tailnet, `.local`…), your user name in paths, keys and tokens, and the **private words** you list
+  (your name, your employer, a project code name) become placeholders such as `[EMAIL_1]`; the answer is turned back
+  before you read it. A local model, when one runs, also finds names of people, places and organisations — on this
+  computer. Secrets are never turned back. On by default.
+- **Settings › Privacy & offline AI** (new page): every service Mona talks to, what it *must* receive to work and what
+  Mona does about it; a **log of the requests** that left the computer (service, address, size, what was replaced —
+  never the text); a box to **test the filter** on any text (nothing is sent). Written out in docs/PRIVACY.md,
+  including what cannot be hidden: a cloud model must see the text it works on.
+- **Claude Code and Codex run with their own reporting off**: telemetry, crash reports, `/bug` reports and surveys
+  (their documented switches; Claude Code's updater keeps working). Their work itself still goes to Anthropic and
+  OpenAI — they read your files to work on them, so they are not pseudonymised. Can be allowed again in Settings.
+- **Spelling and grammar in LaTeX no longer send your text to the public LanguageTool server by default**: a
+  LanguageTool running on this computer (port 8081) is used first; the public one only once you allow it (the editor
+  says so, once). Your own server in the LaTeX settings works as before.
+- **Offline AI** (asked for): Settings › Privacy & offline AI › Offline AI reads this computer (memory, processor,
+  graphics chip and the memory it shares, Vulkan) and marks the model that fits — Qwen3.5 9B on a ROG Ally, 4B on a
+  4-core desktop, 2B on an 8 GB laptop. **Install** downloads llama.cpp's official `llama-server` (the Vulkan build
+  for AMD and Intel graphics, else the CPU build) and the model, each checked against its published SHA-256 (also
+  `python -m agent_hub.localai install`). Pick **Local · Qwen3.5 …** in the model picker: Mona starts the model when a
+  chat needs it and stops it after 15 quiet minutes (or 5, 60, never). A llama.cpp server or LM Studio you run
+  yourself is found too.
+- **The local model uses Mona's tools itself**: it lists, reads, searches, writes and edits files, runs Python for
+  calculations and data (plots saved as files), and uses the picture editor, the board, terminals and 3D models —
+  with the same approval cards and folders as Claude Code. Inspired by Odysseus's router, it is shown only the 4–9
+  tools the message needs instead of about 40 (a word match in English and French, no second model: on a CPU that
+  would cost more than it saves), with short instructions, thinking off and a 16K context with an 8-bit cache: the
+  first word comes much sooner on a CPU. When online (and allowed) it can **search privately** (DuckDuckGo's HTML page
+  or your SearXNG) and read public pages — no cookies, no referrer, nothing of your home network; once web text is in
+  a turn, every change and every program asks, even with full access. When it gives up, it says so: send the message
+  to Claude or ChatGPT from the picker (Mona never switches the model for you).
+- **Measure on this computer**: five small tasks (a tool call, a code fix, LaTeX, a calculation, a question) with the
+  time to the first word, words per second (llama-server's own timings) and the memory of the model — measured, kept
+  per computer, shown next to the estimates. docs/LOCAL_AI.md explains models, inference engines, RAM, VRAM and the
+  recommendation for each of your computers.
+- Engine: `agent_hub/privacy.py`, `agent_hub/localai.py`, `engine/local_agent.py`, `engine/privacy_api.py`; routes in
+  docs/API.md; settings `privacy_*` and `local_tools`. Nothing was removed: local models can still be used chat only
+  (turn off "Local models use Mona's tools").
+
 ## 0.32.2 — Full access is a paw, Mona's panel is live, the context is measured right, and the picture editor by hand
 
 - **Full access: the cat's paw, always in the message bar** (asked for): no longer in the **+** menu, no octopus. Off,

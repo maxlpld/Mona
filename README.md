@@ -91,6 +91,8 @@ What Mona adds on top:
 | **Skills** | One library in the open Agent Skills format for every agent; each skill is shown and approved before it is installed. |
 | **Research sources** | Your Zotero library and Consensus: the agents search them first and cite exactly. [docs/RESEARCH.md](docs/RESEARCH.md) |
 | **Usage** | One ring per account, with the share of the limit and the reset time as the provider reports them — never guessed. |
+| **Privacy** | Personal details (addresses, numbers, host names, your private words) are replaced before a message reaches a cloud model through an API key or a search, and turned back in the answer; the agents run with their own statistics off; every request that leaves is logged. [docs/PRIVACY.md](docs/PRIVACY.md) |
+| **Offline** | A local model (llama.cpp and Qwen3.5, fitted to your computer in one click) that uses Mona's tools itself — files, Python, the picture editor, the board. [docs/LOCAL_AI.md](docs/LOCAL_AI.md) |
 
 ## Purrview: papers read, not skimmed
 
@@ -135,6 +137,7 @@ the fish (Claude), the kibble bowl (ChatGPT) and the yarn (other accounts), each
 | Zotero and Consensus | [docs/RESEARCH.md](docs/RESEARCH.md) |
 | E-mail and calendar accounts | [docs/EMAIL_CALENDAR_OAUTH.md](docs/EMAIL_CALENDAR_OAUTH.md) |
 | Models and providers | [docs/PROVIDERS.md](docs/PROVIDERS.md) |
+| Privacy, offline AI | [docs/PRIVACY.md](docs/PRIVACY.md) · [docs/LOCAL_AI.md](docs/LOCAL_AI.md) · [0.33 report](docs/REPORT_0.33.md) |
 | Architecture, API | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/API.md](docs/API.md) |
 | Linking another application | [docs/INTEGRATION_CONTRACT.md](docs/INTEGRATION_CONTRACT.md) |
 | Security, contributing | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |

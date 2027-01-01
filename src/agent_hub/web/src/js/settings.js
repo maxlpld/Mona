@@ -15,7 +15,7 @@ import { VERSIONS, EFFORT_LABELS, effortsFor, agentMark } from './picker.js';
 
 const FALLBACK_PAGES = [
   ['general', 'General', 'settings'], ['accounts', 'AI accounts', 'key'], ['agents', 'Agents', 'users'],
-  ['routing', 'Models & usage', 'usage'], ['permissions', 'Permissions', 'shield'], ['mode', 'Mode & server', 'server'],
+  ['routing', 'Models & usage', 'usage'], ['permissions', 'Permissions', 'shield'], ['privacy', 'Privacy & offline AI', 'eye-off'], ['mode', 'Mode & server', 'server'],
   ['research', 'Research sources', 'book'], ['commands', 'Commands', 'prompt'], ['code', 'Code', 'code'], ['skills', 'Skills', 'skill'], ['calendar', 'Calendar', 'calendar'], ['todo', 'To-do', 'todo'], ['email', 'Email', 'mail'],
   ['voice', 'Voice', 'mic'], ['newspaper', 'Purrview', 'newspaper'],
   ['personalization', 'Personalisation', 'palette'], ['devices', 'Devices', 'devices'],
@@ -37,6 +37,9 @@ const SECTIONS = {
   code: [['Editor', 'sec_code_editor'], ['Python', 'sec_code_python'], ['Access', 'sec_code_access'], ['Git', 'sec_worktrees_advanced'], ['', 'sec_code_latex']],
   routing: [['New chats', 'page_routing'], ['Usage rings', 'sec_rings'], ['Observed usage', 'page_usage']],
   permissions: [['', 'page_permissions']],
+  // 0.33: what leaves this computer, a filter you can test, and a model that works offline
+  privacy: [['Protections', 'sec_privacy_protect'], ['What leaves this computer', 'sec_privacy_out'], ['Test the filter', 'sec_privacy_test'],
+    ['Offline AI', 'sec_local_ai']],
   mode: [['', 'page_mode'], ['Server guide', 'sec_guide'], ['Devices', 'page_devices']],
   personalization: [['Theme', 'sec_themes'], ['Usage', 'sec_usage_icons']],
   devices: [['', 'page_devices']],
@@ -56,7 +59,7 @@ const SECTIONS = {
 // 0.19: the settings pages in groups (a page not named here, such as a host's page, goes to "Pages")
 const NAV_GROUPS = [
   ['Basics', ['general', 'personalization', 'voice']],
-  ['AI', ['accounts', 'agents', 'routing', 'permissions', 'skills', 'commands', 'research']],
+  ['AI', ['accounts', 'agents', 'routing', 'permissions', 'privacy', 'skills', 'commands', 'research']],
   ['Pages', null],
   ['System', ['mode', 'devices', 'github', 'updates', 'about']],
 ];
@@ -498,6 +501,119 @@ export class SettingsView {
       h('p', { class: 'muted small-text' }, 'Pick them with the Agents button next to the model in the message box. With none picked, all are available and the model decides which help. Write @reviewer (or another name) in a message to ask one for that message only.'),
       h('div', { class: 'agent-strip' }, list.map((a) => h('span', { class: 'chip', title: a.description || '' }, agentMark(a), a.name))),
       h('div', { class: 'row' }, button('Open the Agents page', { kind: 'primary', icon: 'users', onclick: () => { location.hash = '#/agents'; } }))));
+  }
+
+  // ------------------------------------------------------------ 0.33: Privacy & offline AI
+  sec_privacy_protect(p) {
+    const c = this.conf;
+    const terms = h('textarea', { rows: 3, placeholder: 'One per line: your name, your employer, a colleague, a project code name…',
+      'aria-label': 'Private words' }, (c.privacy_terms || []).join('\n'));
+    const search = h('input', { type: 'text', value: c.privacy_search_url || '', placeholder: 'empty: DuckDuckGo (no account, no cookies)' });
+    p.append(h('div', { class: 'section' },
+      toggle('Hide personal details', c.privacy_pseudonymise !== false, (v) => this.save({ privacy_pseudonymise: v }),
+        'Before a message goes to a cloud model through an API key, or to a web search: e-mail addresses, phone, bank and card numbers, IP addresses, '
+        + 'private host names, your user name in paths, keys and the words below become placeholders such as [EMAIL_1]. The answer is turned back here.'),
+      field('Private words', terms, 'Always replaced before anything leaves this computer.'),
+      h('div', { class: 'row' }, button('Save the words', { kind: 'small', icon: 'save', onclick: () =>
+        this.save({ privacy_terms: terms.value.split('\n').map((t) => t.trim()).filter(Boolean) }) })),
+      toggle('Local model finds names', c.privacy_local_filter !== false, (v) => this.save({ privacy_local_filter: v }),
+        'When a local model is running, it also finds names of people, places and organisations — on this computer — before a message goes out.'),
+      toggle('Agents\' own statistics', !!c.privacy_agent_telemetry, (v) => this.save({ privacy_agent_telemetry: v }),
+        'Off: Claude Code and Codex run with their telemetry, crash reports and surveys turned off. Their work itself still goes to Anthropic or OpenAI.'),
+      toggle('Local model uses web', c.privacy_web !== false, (v) => this.save({ privacy_web: v }),
+        'When online: a private search and public pages only (no cookies, no referrer, nothing of your home network).'),
+      field('Own search (SearXNG)', search, 'For example http://127.0.0.1:8888.'),
+      h('div', { class: 'row' }, button('Save the address', { kind: 'small', icon: 'save', onclick: () => this.save({ privacy_search_url: search.value.trim() }) })),
+      toggle('Public grammar server', !!c.privacy_public_grammar, (v) => this.save({ privacy_public_grammar: v }),
+        'Let the LaTeX editor send the text being checked to api.languagetool.org. Off: only your own server (or one running on this computer).')));
+  }
+
+  async sec_privacy_out(p) {
+    const info = await api.get('/api/v1/privacy');
+    const when = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    const labels = { EMAIL: 'e-mail', PHONE: 'phone', IBAN: 'bank', CARD: 'card', IP: 'IP', MAC: 'hardware address', HOST: 'host',
+      USER: 'user name', SECRET: 'secret', PRIVATE: 'private word', NAME: 'name', PLACE: 'place', ORG: 'organisation' };
+    const replaced = (r) => Object.entries(r || {}).map(([k, n]) => `${n} ${labels[k] || k}`).join(', ');
+    p.append(h('div', { class: 'section' },
+      h('p', { class: 'muted small-text' }, 'Every service Mona talks to, what it must receive to work, and what Mona does about it.'),
+      h('div', { class: 'privacy-services' }, info.services.map((x) => h('div', { class: 'privacy-service' },
+        h('div', {}, h('strong', {}, x.service), h('span', { class: 'muted small-text' }, ' · ' + x.hosts)),
+        h('div', { class: 'small-text' }, h('span', { class: 'muted' }, 'Must receive: '), x.must),
+        h('div', { class: 'small-text' }, h('span', { class: 'muted' }, 'Protection: '), x.protection)))),
+      h('h4', {}, 'Recent requests'),
+      info.log.length ? h('div', { class: 'privacy-log' }, info.log.slice(0, 60).map((r) => h('div', { class: 'privacy-log-row small-text' },
+        h('span', { class: 'muted' }, when(r.at)), h('span', {}, `${r.service} → ${r.host}`), h('span', { class: 'muted' }, r.purpose),
+        h('span', {}, replaced(r.replaced) ? 'replaced: ' + replaced(r.replaced) : (r.note || 'nothing personal found'))))) :
+        h('p', { class: 'muted' }, 'No request logged yet. Only what leaves this computer is logged: the service, the address, the size and what was replaced — never the text.'),
+      h('div', { class: 'row' }, button('Clear the log', { kind: 'small', icon: 'trash', onclick: async () => {
+        await api.request('DELETE', '/api/v1/privacy/log'); this.render(); } }))));
+  }
+
+  sec_privacy_test(p) {
+    const text = h('textarea', { rows: 4, placeholder: 'Paste a message: see exactly what a cloud model would receive. Nothing is sent anywhere.',
+      'aria-label': 'Text to test' });
+    const out = h('pre', { class: 'privacy-preview', hidden: true });
+    const note = h('p', { class: 'muted small-text' });
+    p.append(h('div', { class: 'section' }, text, h('div', { class: 'row' }, button('Show what would be sent', { icon: 'eye', onclick: async () => {
+      const r = await api.post('/api/v1/privacy/preview', { text: text.value });
+      out.hidden = false; out.textContent = r.sent;
+      const parts = Object.entries(r.replaced).map(([k, n]) => `${n} × ${r.labels[k] || k}`);
+      note.textContent = (parts.length ? 'Replaced: ' + parts.join(', ') + '.' : 'Nothing personal found.') +
+        (r.local_filter ? ' The local model helped.' : '') + ` A web search would send: “${r.search_words}”.`;
+    } })), out, note));
+  }
+
+  async sec_local_ai(p) {
+    const gb = (b) => b ? (b / 1024 ** 3).toFixed(1) + ' GB' : '?';
+    const box = h('div', { class: 'section' });
+    p.append(box);
+    const draw = async () => {
+      const s = await api.get('/api/v1/local');
+      const rec = s.recommendation;
+      const hw = rec.hardware;
+      const acc = rec.accelerator;
+      const pick = rec.pick;
+      clear(box);
+      box.append(
+        h('p', { class: 'small-text' }, h('strong', {}, hw.computer || hw.hostname), ` · ${gb(hw.ram_bytes)} RAM · ${(hw.cpu || {}).name || ''} · `
+          + acc.offload + (acc.build === 'vulkan' && !hw.vulkan ? ' (Vulkan missing: sudo apt install mesa-vulkan-drivers libvulkan1)' : '')),
+        h('p', { class: 'muted small-text' }, 'Measured on this computer. The speeds below are estimates until you run the test.'),
+        h('div', { class: 'privacy-services' }, rec.models.map((m) => h('div', { class: 'privacy-service' + (pick && m.id === pick.id ? ' picked' : '') },
+          h('div', {}, h('strong', {}, `${m.label} ${m.quant}`), h('span', { class: 'muted small-text' }, ` · ${m.gb} GB · ~${m.estimate.tokens_per_s} words/s (estimate)`),
+            pick && m.id === pick.id ? h('span', { class: 'chip' }, 'recommended') : null),
+          h('div', { class: 'small-text muted' }, m.note + (m.fits ? '' : ' — ' + m.why)),
+          h('div', { class: 'row' }, button(s.installed && s.installed.model === m.id ? 'Installed' : 'Install', {
+            kind: 'small', icon: 'download', disabled: !m.fits || (s.job && s.job.running) || (s.installed && s.installed.model === m.id),
+            onclick: async () => { await api.post('/api/v1/local/install', { model: m.id }); follow(); } }))))),
+        s.installed ? h('p', { class: 'small-text' }, `Installed: ${s.installed.label} (llama.cpp ${s.installed.llama}, ${s.installed.build === 'vulkan' ? 'GPU (Vulkan)' : 'CPU'} version). `
+          + (s.running ? `Running now, ${gb(s.memory_bytes)} in memory.` : 'Stopped: it starts when a chat on "Local · ' + s.installed.label + '" needs it.')) : null,
+        toggle('Local models use tools', this.conf.local_tools !== false, (v) => this.save({ local_tools: v }),
+          'Files, Python, the picture editor, the board and terminals, with the usual approvals. Off: chat only.'),
+        field('Stop the model after', select([['5', '5 minutes'], ['15', '15 minutes'], ['60', '1 hour'], ['0', 'never']], String(s.idle_minutes),
+          async (v) => { await api.put('/api/v1/local', { idle_minutes: Number(v) }); }), 'Quiet for this long: the model leaves the memory.'),
+        h('div', { class: 'row' },
+          button('Measure on this computer', { icon: 'usage', disabled: !s.installed || (s.job && s.job.running), onclick: async () => {
+            await api.post('/api/v1/local/benchmark', {}); follow(); } }),
+          s.running ? button('Stop it now', { icon: 'stop', kind: 'small', onclick: async () => { await api.post('/api/v1/local/stop', {}); draw(); } }) : null),
+        s.job && (s.job.running || (s.job.lines || []).length) ? h('div', { class: 'privacy-job small-text' },
+          s.job.running && s.job.percent ? h('progress', { max: 100, value: s.job.percent }) : null,
+          h('pre', {}, (s.job.lines || []).slice(-8).join('\n') + (s.job.error ? '\n' + s.job.error : ''))) : null,
+        (s.benchmarks || []).length ? h('div', { class: 'privacy-log' }, s.benchmarks.map((b) => h('div', { class: 'privacy-log-row small-text' },
+          h('span', {}, `${b.computer} · ${b.model}`), h('span', {}, `${b.decode_tps ?? '?'} words/s`), h('span', {}, `first word ${b.ttft_s ?? '?'} s`),
+          h('span', {}, `${gb(b.memory_bytes)} · ${b.passed}/${b.tasks.length} tasks`)))) : null);
+      return s;
+    };
+    let timer = 0;
+    const follow = () => {
+      clearInterval(timer);
+      timer = setInterval(async () => {
+        if (!box.isConnected) { clearInterval(timer); return; }
+        const s = await draw();
+        if (!s.job || !s.job.running) clearInterval(timer);
+      }, 1500);
+    };
+    const s = await draw();
+    if (s.job && s.job.running) follow();
   }
 
   sec_rings(p) {

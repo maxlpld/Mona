@@ -23,6 +23,7 @@ from .agents_api import AgentsRoutes
 from .pdf_api import PdfRoutes
 from .cad_api import CadRoutes
 from .desk_api import DeskRoutes
+from .privacy_api import PrivacyRoutes
 from .notes_api import NotesFileRoutes
 from .learn_api import LearnRoutes
 from .astro_api import AstroRoutes
@@ -39,7 +40,7 @@ class Route:
         self.local = local
 
 
-class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes, LearnRoutes, AstroRoutes, TelescopeRoutes, ImagesRoutes):
+class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, AgentsRoutes, PdfRoutes, CadRoutes, DeskRoutes, LearnRoutes, AstroRoutes, TelescopeRoutes, ImagesRoutes, PrivacyRoutes):
     def __init__(self, server):
         self.server = server
         self.engine = server.engine
@@ -232,6 +233,7 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
         self.telescope_routes(r)                # 0.31: Astrophoto › Telescope (before the pictures: /astro/{id})
         self.astro_routes(r)                    # 0.29: Astrophoto
         self.images_routes(r)                   # 0.32: the picture editor
+        self.privacy_routes(r)                  # 0.33: Privacy & offline AI
 
     def add(self, method, pattern, fn, public=False, local=False):
         self.routes.append(Route(method, pattern, fn, public, local))

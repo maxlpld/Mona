@@ -51,6 +51,27 @@ def detect_backends(conf=None, ollama_timeout: float = 1.5, host=None) -> list[d
                             'size': int(m.get('size') or 0), 'note': 'free, runs on this computer'})
     except Exception:
         pass
+    # --- 0.33: the local model Mona installed (started when a chat needs it), and llama.cpp / LM Studio servers
+    #     already running here; they use Mona's tools themselves (engine.local_agent)
+    try:
+        from . import localai
+        own = localai.installed()
+        if own:
+            label = own.get('label') or own.get('model', 'model')
+            out.append({'key': 'local:' + own['model'], 'kind': 'api', 'label': 'Local · ' + label, 'group': 'local',
+                        'tools': False, 'provider': 'llamacpp', 'wire': 'openai', 'model': label,
+                        'base': f"http://127.0.0.1:{int(own.get('port') or localai.PORT)}/v1", 'managed_local': True,
+                        'connection': {'id': '', 'provider': 'llamacpp'}, 'note': 'offline, runs on this computer'})
+        configured = {str(c.get('base', '')).rstrip('/') for c in conf.get('connections') or []}
+        for s in localai.detect(0.3 if ollama_timeout < 1 else 0.6):
+            if s['base'].rstrip('/') in configured or (own and s['port'] == int(own.get('port') or localai.PORT)):
+                continue
+            out.append({'key': f"localsrv:{s['port']}:{s['model']}", 'kind': 'api', 'label': f"Local · {s['model']}",
+                        'group': 'local', 'tools': False, 'provider': 'llamacpp' if 'llama' in s['server'] else 'lmstudio',
+                        'wire': 'openai', 'model': s['model'], 'base': s['base'],
+                        'connection': {'id': '', 'provider': 'llamacpp'}, 'note': f"{s['server']}, runs on this computer"})
+    except Exception:
+        pass
     # --- direct connections (API keys, LM Studio, llama.cpp, custom endpoints), chat only
     try:
         from . import settings_store as ss
@@ -148,11 +169,11 @@ def describe(b: dict) -> dict:
         short, desc = 'Codex', 'Agent; uses your ChatGPT / OpenAI sign-in'
     elif kind == 'ollama':
         short = str(b.get('model') or b['label']).replace(':', ' ')
-        desc = 'Runs on this computer, free; chat only'
+        desc = 'Runs on this computer, offline; uses Mona\'s tools'
     elif kind == 'api':
         model = str(b.get('model') or '')
         short = model.split('/')[-1][:28] or b['label']
-        desc = ('Runs on this computer; chat only' if group == 'local' else
+        desc = ('Runs on this computer, offline; uses Mona\'s tools' if group == 'local' else
                 f"{(b.get('connection') or {}).get('label') or b.get('provider', 'API')} key, billed per token; "
                 'chat only')
     else:
