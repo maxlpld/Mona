@@ -254,7 +254,7 @@ def test_a_chat_on_a_local_model_uses_the_tools_and_short_instructions(served, t
 def test_the_privacy_page_routes(served):
     _handle, api = served
     status = api.get('/api/v1/privacy')
-    assert status['settings']['privacy_pseudonymise'] is True and status['settings']['privacy_public_grammar'] is False
+    assert status['settings']['privacy_pseudonymise'] is True and 'privacy_public_grammar' not in status['settings']
     assert any(s['service'].startswith('Claude Code') for s in status['services'])
     preview = api.post('/api/v1/privacy/preview', {'text': 'write to ana@example.org about the AFM'})
     assert preview['sent'].endswith('write to [EMAIL_1] about the AFM') and preview['replaced'] == {'EMAIL': 1}
@@ -293,7 +293,7 @@ def test_the_privacy_page_in_the_browser(tmp_path, monkeypatch):
             page.goto(f'{handle.url}/#/settings/privacy')
             page.wait_for_selector('.page-intro:has-text("What leaves this computer")')
             titles = [t.strip() for t in page.locator('details.settings-fold summary').all_inner_texts()]
-            assert titles == ['Protections', 'What leaves this computer', 'Test the filter', 'Offline AI']
+            assert titles == ['Protections', 'What leaves this computer', 'Test the filter', 'Spelling and grammar', 'Offline AI']
             for t in titles:
                 page.locator(f'details.settings-fold summary:has-text("{t}")').first.evaluate('s => s.parentElement.open = true')
             page.fill('textarea[aria-label="Text to test"]', 'Send the draft to ana@example.org')
@@ -311,9 +311,9 @@ def test_the_privacy_page_in_the_browser(tmp_path, monkeypatch):
         ctx.add_init_script(f"localStorage.setItem('agent-hub-token', '{api.token}')")
         page = ctx.new_page()
         page.goto(f'{handle.url}/#/settings/privacy')
-        page.wait_for_selector('label.toggle:has-text("Public grammar server")')
-        page.locator('label.toggle:has-text("Public grammar server") .switch').click()
-        api.wait(lambda: api.get('/api/v1/settings').get('privacy_public_grammar') is True)
+        page.wait_for_selector('label.toggle:has-text("Local model uses web")')
+        page.locator('label.toggle:has-text("Local model uses web") .switch').click()
+        api.wait(lambda: api.get('/api/v1/settings').get('privacy_web') is False)
         browser.close()
     finally:
         pw.stop()

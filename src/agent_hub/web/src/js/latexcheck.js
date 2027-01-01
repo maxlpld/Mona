@@ -8,7 +8,7 @@ import { h, toast } from './ui.js';
 const ROUTE = '/api/v1/docs/latex/check';
 const IGNORE_KEY = 'mona-latex-ignore';
 const MAX_BATCH = 12000;
-const GAP_MS = 3200;                       // the public server takes about 20 checks a minute
+const GAP_MS = 400;                        // 0.33.2: the checker runs where Mona runs, no need to wait
 
 function hash(s) {
   let x = 5381;
@@ -158,7 +158,12 @@ export class GrammarChecker {
     try {
       const r = await api.post(ROUTE, { text: joined });
       if (r.off) { this.off = true; return; }
-      if (r.retry) { this.waitUntil = Date.now() + r.retry * 1000; return; }
+      if (r.retry) {                              // it is being installed or started: ask again by itself
+        if (r.installing && !this.told) { this.told = true; toast('Installing Mona\'s own spelling and grammar checker, once. The underlines appear when it is ready.'); }
+        this.waitUntil = Date.now() + r.retry * 1000;
+        this.schedule(r.retry * 1000);
+        return;
+      }
       let base = 0;
       for (const p of batch) {
         const end = base + p.text.length;

@@ -13,8 +13,8 @@ os.environ['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
 os.environ['AGENT_HUB_NO_AUTO_REFRESH'] = '1'
 # 0.28: tests never install Manim by themselves (a test calls the install explicitly)
 os.environ['MONA_NO_MANIM_INSTALL'] = '1'
-# 0.31.6: tests never send text to the public spelling and grammar server (a test sets its own server)
-os.environ['MONA_NO_PUBLIC_GRAMMAR'] = '1'
+# 0.33.2: tests never download the spelling and grammar checker by themselves
+os.environ['MONA_NO_GRAMMAR_INSTALL'] = '1'
 
 
 @pytest.fixture(autouse=True)

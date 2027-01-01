@@ -929,7 +929,7 @@ async function renderRings() {
 
 // Settings › Updates › Check at start (standalone, on the engine computer): once a day, a banner when newer.
 async function checkUpdates() {
-  if (state.settings.update_check_at_start === false || !(state.device && state.device.kind === 'local')) return;
+  if (!state.settings.update_check_at_start || !(state.device && state.device.kind === 'local')) return;
   if (bridge()) { try { const hu = JSON.parse(await call('hostUpdate')); if (hu && hu.host) return; } catch {} }
   const today = new Date().toISOString().slice(0, 10);
   if (safeGet('agent-hub-update-check') === today) return;

@@ -95,7 +95,7 @@ def main(argv=None) -> int:
     window.show()
     from PySide6.QtCore import QTimer
     QTimer.singleShot(300, lambda: maybe_run(core, window.hub))
-    if core.conf.get('update_check_at_start', True) and not os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
+    if core.conf.get('update_check_at_start', False) and not os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
         check_updates_later(window.hub)
     notifier = start_reminders(core, window)
     code = app.exec()

@@ -1628,8 +1628,7 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
     def voice_status(self, q):
         from ..voice import speech
         lang = self.engine.conf.get('voice_language', 'en')
-        return {'vosk': speech.vosk_installed(), 'model': speech.model_available(lang), 'language': lang,
-                'cloud': bool(self.engine.conf.get('voice_cloud_consent'))}
+        return {'vosk': speech.vosk_installed(), 'model': speech.model_available(lang), 'language': lang}
 
     def transcribe(self, q):
         """Audio recorded by a browser microphone: 16 kHz mono 16-bit PCM (``application/octet-stream``) or WAV."""
@@ -1648,19 +1647,10 @@ class Api(NewspaperRoutes, CodeRoutes, NotesFileRoutes, AppsRoutes, DocsRoutes, 
             rate, pcm = int(q.q('rate', '16000') or 16000), raw
         conf = self.engine.conf
         lang = q.q('language') or conf.get('voice_language', 'en')
-        if conf.get('voice_backend') == 'cloud' and conf.get('voice_cloud_consent'):
-            from .. import settings_store as ss
-            conn = next((c for c in ss.load_ai().get('connections', []) if c['id'] == conf.get('voice_cloud_connection')),
-                        None)
-            if conn is None:
-                raise ValueError('choose the cloud account in Settings › Voice')
-            text = speech.transcribe_cloud(pcm, conn.get('base') or ss.PROVIDERS[conn['provider']]['base'],
-                                           ss.api_key(conn), lang)
-        else:
-            if not speech.available(lang):
-                raise RuntimeError('offline speech recognition is not installed on the engine '
-                                   '(Settings › Voice › Download the model)')
-            text = speech.Transcriber.transcribe_pcm16(pcm, rate, lang)
+        if not speech.available(lang):
+            raise RuntimeError('offline speech recognition is not installed on the engine '
+                               '(Settings › Voice › Download the model)')
+        text = speech.Transcriber.transcribe_pcm16(pcm, rate, lang)
         return {'text': text}
 
     # ====================================================================== moving, profiles, diagnostics

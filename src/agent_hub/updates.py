@@ -39,6 +39,8 @@ def newer(latest: str, current: str | None = None) -> bool:
 
 def _get(url: str, timeout: float = 20.0) -> bytes:
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/vnd.github+json'})
+    from . import privacy
+    privacy.record_url('Updates', url, 'look for a new version', coalesce=False)
     with urllib.request.urlopen(req, timeout=timeout) as resp:          # noqa: S310 (https only, fixed host)
         return resp.read()
 
@@ -92,6 +94,8 @@ def download(release: dict, folder: Path, progress=None) -> Path:
     tmp = target.with_suffix('.part')
     if progress:                                   # 0.11: in pieces, so a progress bar can follow the download
         req = urllib.request.Request(release['wheel'], headers={'User-Agent': 'agent-hub-updater'})
+        from . import privacy
+        privacy.record_url('Updates', release['wheel'], 'download the new version', coalesce=False)
         with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, 'wb') as out:   # noqa: S310
             total = int(resp.headers.get('Content-Length') or 0)
             done = 0

@@ -153,9 +153,9 @@ def test_agents_run_with_their_reporting_off():
 def test_services_say_what_must_leave(tmp_path):
     rows = privacy.services({})
     names = [r['service'] for r in rows]
-    assert 'Cloud models with an API key' in names and 'Local models (llama.cpp, Ollama)' in names
-    grammar = next(r for r in rows if r['service'].startswith('Spelling'))
-    assert 'off until you allow it' in grammar['protection']
+    assert 'Cloud models with an API key' in names and any('Local models' in t for t in privacy.LOCAL)
+    assert not [n for n in names if 'Spelling' in n or 'Voice' in n]          # 0.33.2: these have no way out
+    assert all(r['when'] for r in rows) and privacy.LOCAL
 
 
 def test_the_local_filter_only_keeps_what_is_really_in_the_text(monkeypatch):
@@ -248,3 +248,185 @@ def test_an_agent_turn_is_logged_and_started_with_its_reporting_off(tmp_path, mo
     c = backends.CliBackend(None, 'codex', 'codex', tmp_path, tmp_path / 't.json', roots=[tmp_path], full=False)
     c.privacy_conf = lambda: {}
     assert 'analytics.enabled=false' in c.build()
+
+
+# ---------------------------------------------------------------- 0.33.1: nothing leaves without a reason you gave
+def test_a_started_engine_contacts_no_other_computer(tmp_path, monkeypatch):
+    """The engine as the app starts it (models detected, background jobs on), with the default settings, idle for a
+    few seconds: every name it looks up and every connection it opens is on this computer."""
+    import time as _time
+    seen = []
+    real_lookup, real_connect = socket.getaddrinfo, socket.create_connection
+
+    def lookup(host, *a, **k):
+        seen.append(('lookup', str(host)))
+        return real_lookup(host, *a, **k)
+
+    def connect(address, *a, **k):
+        seen.append(('connect', str(address[0])))
+        return real_connect(address, *a, **k)
+    monkeypatch.setattr(socket, 'getaddrinfo', lookup)
+    monkeypatch.setattr(socket, 'create_connection', connect)
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.delenv('AGENT_HUB_NO_AUTO_REFRESH', raising=False)
+    from agent_hub.engine.runner import start
+    handle = start(tmp_path / 'data', detect=True, ticker=True)
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(__import__('pathlib').Path(__file__).parent))
+        from engine_helpers import Api
+        api = Api(handle.url, handle.token())
+        api.get('/api/v1/privacy')
+        api.get('/api/v1/local')
+        api.get('/api/v1/backends')
+        _time.sleep(4)
+    finally:
+        handle.stop()
+    local = {'127.0.0.1', 'localhost', '::1', socket.gethostname()}
+    outside = sorted({h for _k, h in seen if h not in local and not h.startswith('127.')})
+    assert outside == [], outside
+
+
+def test_the_automatic_requests_are_off_once_and_by_default(tmp_path):
+    from agent_hub import settings
+    assert settings.DEFAULTS['usage_auto_refresh'] is False and settings.DEFAULTS['update_check_at_start'] is False
+    (tmp_path / 'settings.json').write_text(json.dumps({'usage_auto_refresh': True, 'update_check_at_start': True}))
+    conf = settings.load(tmp_path)                        # saved by an older version: turned off once
+    assert conf['usage_auto_refresh'] is False and conf['update_check_at_start'] is False and conf['privacy_0331']
+    saved = settings.save(tmp_path, dict(conf, usage_auto_refresh=True))
+    assert saved['usage_auto_refresh'] is True            # turned on again by you: it stays on
+    assert settings.load(tmp_path)['usage_auto_refresh'] is True
+
+
+def test_requests_are_logged_once_per_while_and_never_for_this_computer(tmp_path):
+    privacy.configure(tmp_path)
+    privacy._seen.clear()
+    privacy.record_url('Purrview', 'https://api.openalex.org/works?search=x', 'find and read papers')
+    privacy.record_url('Purrview', 'https://api.openalex.org/works?search=y', 'find and read papers')
+    privacy.record_url('Calendar', 'http://127.0.0.1:5232/cal/', 'sync your calendar')
+    rows = privacy.recent()
+    assert [(r['service'], r['host']) for r in rows] == [('Purrview', 'api.openalex.org')]
+    assert 'x' not in json.dumps(rows[0]['purpose'])
+
+
+def test_mona_s_own_spelling_checker_is_installed_and_checked(tmp_path, monkeypatch):
+    import hashlib
+    import tarfile
+    import zipfile
+    from agent_hub.documents import grammar_local, tex_install
+    monkeypatch.setattr(tex_install, 'tools_dir', lambda: tmp_path / 'tools')
+    monkeypatch.setattr(grammar_local.shutil, 'which', lambda name: None)         # no Java on the computer
+    # a Java 21 that answers -version, packed like Temurin's
+    jre_src = tmp_path / 'src' / 'jdk-21.0.5+11-jre' / 'bin'
+    jre_src.mkdir(parents=True)
+    (jre_src / 'java').write_text('#!/bin/sh\necho \'openjdk version "21.0.5" 2024-10-15\' >&2\n')
+    (jre_src / 'java').chmod(0o755)
+    tgz = tmp_path / 'jre.tar.gz'
+    with tarfile.open(tgz, 'w:gz') as t:
+        t.add(jre_src.parent, arcname='jdk-21.0.5+11-jre')
+    lt = tmp_path / 'lt.zip'
+    with zipfile.ZipFile(lt, 'w') as z:
+        z.writestr('LanguageTool-6.6/languagetool-server.jar', b'jar')
+    monkeypatch.setattr(grammar_local, 'LT_SHA256', hashlib.sha256(lt.read_bytes()).hexdigest())
+    name = 'OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz'
+    monkeypatch.setattr(grammar_local.platform, 'machine', lambda: 'x86_64')
+    files = {'api': json.dumps([{'assets': [{'name': name, 'browser_download_url': 'https://github.com/jre', 'size': 1},
+                                             {'name': name + '.sha256.txt', 'browser_download_url': 'https://github.com/sha'}]}]).encode(),
+             'https://github.com/jre': tgz.read_bytes(),
+             'https://github.com/sha': (hashlib.sha256(tgz.read_bytes()).hexdigest() + '  ' + name).encode(),
+             grammar_local.LT_URL: lt.read_bytes()}
+
+    class R(io.BytesIO):
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(url, timeout=0, accept=''):
+        return R(files['api'] if url == grammar_local.TEMURIN else files[url])
+    assert not grammar_local.installed()
+    status = grammar_local.install(log=lambda *_: None, opener=opener)
+    assert status['installed'] and status['java'].endswith('/bin/java') and status['languagetool'].endswith('languagetool-server.jar')
+    # a Java download that does not match its checksum is refused
+    import shutil as _sh
+    _sh.rmtree(tmp_path / 'tools')
+    files['https://github.com/sha'] = b'0' * 64
+    with pytest.raises(RuntimeError, match='checksum'):
+        grammar_local.install(log=lambda *_: None, opener=opener)
+
+
+def test_the_latex_check_uses_the_checker_of_this_computer(tmp_path, monkeypatch):
+    from agent_hub.documents import grammar, grammar_local, service
+    monkeypatch.setattr(grammar_local, 'installed', lambda: True)
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: '')
+    docs = service.Documents.__new__(service.Documents)
+    docs.engine = type('E', (), {'conf': {}})()
+    monkeypatch.setattr(service.Documents, 'conf', lambda self: {})
+    assert docs.latex_check('Hello wrold.') == {'matches': [], 'retry': 3, 'starting': True}     # starting
+    used = []
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: 'http://127.0.0.1:8092')
+    monkeypatch.setattr(grammar, 'check', lambda text, lang, server, mother='': used.append(server) or {'matches': []})
+    docs.latex_check('Hello wrold.')
+    assert used == ['http://127.0.0.1:8092']
+    # not installed yet: Mona installs it, and the editor asks again by itself; a failure sends the text nowhere
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: '')
+    monkeypatch.setattr(grammar_local, 'installed', lambda: False)
+    monkeypatch.delenv('MONA_NO_GRAMMAR_INSTALL', raising=False)
+    monkeypatch.setattr(grammar_local, 'JOB', dict(grammar_local.JOB))
+
+    go = threading.Event()
+
+    def offline(log=None, progress=None):
+        go.wait(5)
+        raise RuntimeError('no network')
+    monkeypatch.setattr(grammar_local, 'install', offline)
+    assert docs.latex_check('Hello wrold.')['installing'] is True
+    go.set()
+    end = time.time() + 5
+    while grammar_local.JOB['running'] and time.time() < end:
+        time.sleep(0.01)
+    with pytest.raises(ValueError, match='not sent anywhere'):
+        docs.latex_check('Hello wrold.')
+    assert len(used) == 1
+
+
+def test_spelling_and_dictation_have_no_way_out(tmp_path):
+    """0.33.2 (asked for): not an option that is off, but no code, no setting and no address for it."""
+    from agent_hub import settings
+    from agent_hub.documents import grammar, settings as doc_settings
+    from agent_hub.voice import speech
+    called = []
+    for server in ('https://api.languagetool.org', 'http://' + ip(192, 168, 1, 5) + ':8081', 'http://127.0.0.1.example.org', ''):
+        with pytest.raises(ValueError, match='only checked on this computer'):
+            grammar.check('Private words.', server=server, opener=lambda *a, **k: called.append(a))
+    assert called == [] and not hasattr(speech, 'transcribe_cloud')
+    old = {'voice_backend': 'cloud', 'voice_cloud_consent': True, 'voice_cloud_connection': 'x', 'privacy_public_grammar': True}
+    (tmp_path / 'settings.json').write_text(json.dumps(old))         # allowed in an older version: forgotten
+    assert not set(old) & set(settings.load(tmp_path)) and 'latex_grammar_server' not in doc_settings.DEFAULTS
+    src = __import__('pathlib').Path(privacy.__file__).parent
+    text = ''.join(p.read_text(encoding='utf8') for pat in ('*.py', 'web/src/js/*.js') for p in src.rglob(pat))
+    assert 'api.languagetool.org' not in text and '/audio/transcriptions' not in text
+    assert 'SpeechRecognition' not in text                          # the browser's own sends the voice to its maker
+
+
+def test_requests_to_this_computer_never_use_a_proxy():
+    env = {'http_proxy': 'http://proxy.example.org:3128', 'NO_PROXY': 'intranet.example.org'}
+    privacy.keep_local_direct(env)
+    assert env['no_proxy'] == env['NO_PROXY'] == 'intranet.example.org,localhost,127.0.0.1,::1'
+    assert urllib.request.proxy_bypass_environment('127.0.0.1:8092', {'no': env['no_proxy']})
+    assert not urllib.request.proxy_bypass_environment('example.org', {'no': env['no_proxy']})
+
+
+def test_the_page_connects_only_to_this_mona(tmp_path):
+    from agent_hub.engine.runner import start
+    handle = start(tmp_path / 'data', detect=False, ticker=False)
+    try:
+        csp = urllib.request.urlopen(handle.url + '/').headers['Content-Security-Policy']
+    finally:
+        handle.stop()
+    connect = next(d.split() for d in csp.split(';') if d.strip().startswith('connect-src'))
+    host = handle.url.split('//')[1].rstrip('/')
+    assert connect == ['connect-src', "'self'", 'ws://' + host, 'wss://' + host]

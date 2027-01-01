@@ -25,6 +25,8 @@ MAX_BYTES = 400_000
 
 def _get(url: str, accept: str = '') -> bytes:
     req = Request(url, headers={'User-Agent': 'Mona (agent import)', **({'Accept': accept} if accept else {})})
+    from .. import privacy
+    privacy.record_url('Agent import', url, 'read the agent you linked')
     with urlopen(req, timeout=20) as r:                      # noqa: S310 (https only, checked by the caller)
         return r.read(MAX_BYTES + 1)[:MAX_BYTES + 1]
 

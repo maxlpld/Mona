@@ -82,17 +82,18 @@ class _Grammar(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def grammar_server():
+def grammar_server(monkeypatch):
     srv = ThreadingHTTPServer(('127.0.0.1', 0), _Grammar)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     _Grammar.seen = []
-    yield f'http://127.0.0.1:{srv.server_address[1]}'
+    from agent_hub.documents import grammar_local
+    monkeypatch.setattr(grammar_local.SERVER, 'ensure', lambda: f'http://127.0.0.1:{srv.server_address[1]}')
+    yield
     srv.shutdown()
 
 
 def test_the_check_route_maps_mistakes_to_the_latex(served, grammar_server):  # noqa: F811
     handle, api = served
-    api.call('PATCH', '/api/v1/docs/settings', {'latex_grammar_server': grammar_server})
     tex = r'\section{Intro} He go home \textbf{whith} us.'
     r = api.post(B + '/check', {'text': tex})
     got = {tex[m['offset']:m['offset'] + m['length']]: m['kind'] for m in r['matches']}
@@ -138,7 +139,6 @@ def test_synctex_both_ways(served, tmp_path):  # noqa: F811
 @pytest.mark.skipif(not HAS_TEX, reason='no LaTeX here')
 def test_the_latex_page_works_like_an_online_editor(served, tmp_path, grammar_server):  # noqa: F811
     handle, api = served
-    api.call('PATCH', '/api/v1/docs/settings', {'latex_grammar_server': grammar_server})
     folder = _project(api, tmp_path)
     (folder / '.spm_build' / 'x.aux').write_text('')
     (folder / 'main.aux').write_text('')

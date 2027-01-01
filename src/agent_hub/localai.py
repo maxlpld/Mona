@@ -405,6 +405,8 @@ def detect(timeout: float = 0.6) -> list[dict]:
 
 # ---------------------------------------------------------------- install (network, one time)
 def _get(url: str, accept: str = 'application/json', timeout: float = 30):
+    from . import privacy
+    privacy.record_url('Offline AI', url, 'download the model or llama.cpp')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mona', 'Accept': accept})
     return urllib.request.urlopen(req, timeout=timeout)
 
@@ -413,6 +415,8 @@ def _download(url: str, target: Path, sha256: str = '', progress=None, size: int
     """Resumable download, checked against ``sha256`` when given (the file is removed when it differs)."""
     part = target.with_suffix(target.suffix + '.part')
     have = part.stat().st_size if part.exists() else 0
+    from . import privacy
+    privacy.record_url('Offline AI', url, 'download the model or llama.cpp')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mona', **({'Range': f'bytes={have}-'} if have else {})})
     with urllib.request.urlopen(req, timeout=60) as r:
         if have and r.status != 206:

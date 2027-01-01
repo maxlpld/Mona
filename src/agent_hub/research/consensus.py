@@ -58,6 +58,8 @@ def _http(url: str, *, data=None, headers=None, timeout: float = 30):
                                      method='POST' if data is not None else 'GET')
     context = None
     try:
+        from .. import privacy
+        privacy.record_url('Consensus', url, 'search the literature', len(data or b''))
         with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
             return response.status, dict(response.headers.items()), response.read(8_000_000)
     except urllib.error.HTTPError as exc:

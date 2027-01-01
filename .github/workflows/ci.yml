@@ -37,6 +37,20 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q -rfEs
+  grammar-offline:
+    # 0.33.2: the spelling and grammar checker, installed as Mona installs it, then used with no network at all
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGENT_HUB_DATA: /tmp/mona-grammar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/check_grammar.py install
+      - name: Check three languages without a network
+        run: sudo unshare -n env AGENT_HUB_DATA="$AGENT_HUB_DATA" bash -c "ip link set lo up && '$(which python)' tools/check_grammar.py check"
   printing-in-docker:
     # 0.14: the Docker image's Purrview parts (PDF with WeasyPrint, printing through CUPS's socket), in the image's
     # own base, without and with CUPS

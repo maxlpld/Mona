@@ -281,6 +281,8 @@ class Documents:
         recent = [self._latex_entry(p, latex_project.main_file(p)) for p in settings.recent('latex')
                   if p.is_dir() and latex_project.main_file(p) is not None]
         found = tex.available_engines()
+        if not found:                                    # 0.33.1: installed when LaTeX is first used, not at start
+            self.auto_latex()
         return {'root': str(root), 'projects': projects, 'recent': recent,
                 'templates': [self._template(t) for t in templates.list_templates('latex')],
                 'engines': {'labels': settings.ENGINE_LABELS, 'found': sorted(found)},
@@ -589,21 +591,18 @@ class Documents:
         conf = self.conf()
         if not conf.get('latex_grammar', True):
             return {'matches': [], 'off': True}
-        if not conf.get('latex_grammar_server') and os.environ.get('MONA_NO_PUBLIC_GRAMMAR'):
-            return {'matches': [], 'off': True}
-        from .. import privacy
-        server = conf.get('latex_grammar_server') or ''
-        if not server and grammar.local_server():       # 0.33: a LanguageTool running here is used first
-            server = grammar.local_server()
+        from . import grammar_local                      # 0.33.2: Mona's own checker, and nothing else
+        server = grammar_local.SERVER.ensure()
         if not server:
-            main = dict(getattr(self.engine, 'conf', {}) or {}) if not isinstance(self.engine, str) else {}
-            if not privacy.setting(main, 'privacy_public_grammar'):
-                raise ValueError('checking would send this text to api.languagetool.org. Allow it in Settings › '
-                                 'Privacy & offline AI, or run your own LanguageTool server (LaTeX settings).')
-            server = grammar.DEFAULT_SERVER
-        if not privacy.is_local_url(server):
-            from urllib.parse import urlsplit
-            privacy.record('Spelling and grammar', urlsplit(server).hostname or server, 'check a LaTeX text', len(text))
+            if grammar_local.installed():
+                return {'matches': [], 'retry': 3, 'starting': True}      # it starts (a few seconds)
+            if os.environ.get('MONA_NO_GRAMMAR_INSTALL'):
+                return {'matches': [], 'off': True}
+            job = grammar_local.auto_install()
+            if job['error']:
+                raise ValueError('the checker could not be installed (' + job['error'] + '). Try again in Settings › '
+                                 'Privacy & offline AI › Spelling and grammar. Your text was not sent anywhere.')
+            return {'matches': [], 'retry': 5, 'installing': True, 'percent': job['percent']}
         return grammar.check(text, language or conf.get('latex_grammar_language') or 'auto', server,
                              mother=conf.get('latex_grammar_mother') or '')
 
@@ -800,7 +799,7 @@ class Documents:
                 'hint': tex.install_hint()}
 
     def auto_latex(self) -> dict | None:
-        """0.22: at the first start on a computer without LaTeX, Mona's own engine is installed in the background
+        """0.22: the first time LaTeX is used on a computer without LaTeX (0.33.1: not at start), Mona's own engine is installed in the background
         (once; Settings › Code › LaTeX turns this off). Returns the job, or ``None`` when there is nothing to do."""
         if os.environ.get('AGENT_HUB_NO_AUTO_REFRESH'):
             return None

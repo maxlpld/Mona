@@ -3046,3 +3046,4 @@ html.ie-open .overlay { z-index: 59; }       /* a dialog of the editor goes over
 .privacy-preview, .privacy-job pre { white-space: pre-wrap; word-break: break-word; background: var(--bg-soft, transparent);
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 12.5px; }
 .privacy-job progress { width: 100%; accent-color: var(--accent); }
+.privacy-local { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 2px; }

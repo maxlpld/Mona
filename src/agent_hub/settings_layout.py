@@ -205,8 +205,8 @@ SETTINGS = {
                     'When online: a private search and public pages, without cookies or your home network.'),
     'privacy_search_url': ('privacy', 'Protections', 'Own search (SearXNG)',
                            'The address of your SearXNG; empty: DuckDuckGo\'s page without cookies.'),
-    'privacy_public_grammar': ('privacy', 'Protections', 'Public grammar server',
-                               'The LaTeX editor may send the text it checks to api.languagetool.org.'),
+    'privacy_0331': ('privacy', 'Protections', 'Automatic requests off',
+                     'Set once in 0.33.1: the usage refresh at start and the update check at start were turned off.'),
     'local_tools': ('privacy', 'Offline AI', 'Local models use tools',
                     'A model on this computer edits files, runs Python and uses the picture editor, with approvals.'),
     'code_remote': ('code', 'Access', 'Use from paired devices', 'Your paired phones, laptops and browsers may '
@@ -268,15 +268,9 @@ SETTINGS = {
     'mail_watches': ('email', 'Assistant', 'Wait for answers',
                      'A chat waiting for an e-mail (a signed form, an offer) goes on by itself when it arrives.'),
     # ---- Voice
-    'voice_backend': ('voice', 'Voice', 'Transcription', 'Offline keeps audio on this computer; cloud uses one of '
-                                                         'your accounts.'),
     'voice_language': ('voice', 'Voice', 'Language', 'English, French or German.'),
     'voice_device': ('voice', 'Voice', 'Microphone', 'The input used for dictation.'),
     'voice_shortcut': ('voice', 'Voice', 'Push-to-talk key', 'Hold it to talk.'),
-    'voice_cloud_connection': ('voice', 'Voice', 'Cloud account', 'The account that transcribes when Transcription is '
-                                                                  'cloud.'),
-    'voice_cloud_consent': ('voice', 'Voice', 'Allow cloud audio', 'Recordings are sent to that account for '
-                                                                   'transcription.'),
     # ---- Updates
     'update_check_at_start': ('updates', 'Updates', 'Check at start', 'Look for a new release once when the app '
                                                                       'opens.'),

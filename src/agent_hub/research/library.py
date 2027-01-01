@@ -93,6 +93,8 @@ def _get(url: str, headers: dict, timeout: float = 20, raw: bool = False):
                                                    'Accept': 'application/json', **headers})
     try:
         if url.startswith('https://'):
+            from .. import privacy
+            privacy.record_url('Zotero', url, 'read your library')
             response = urllib.request.urlopen(request, timeout=timeout)
         else:
             # Local API: never through a proxy.

@@ -17,7 +17,7 @@ FORMAT = 'mona-settings'
 # kept out of every file, and ignored when a file has them (personal, this computer, internal, permissions)
 PRIVATE = {
     # personal or this computer
-    'extra_folders', 'zotero_library_id', 'zotero_data_dir', 'code_python', 'voice_device', 'voice_cloud_connection',
+    'extra_folders', 'zotero_library_id', 'zotero_data_dir', 'code_python', 'voice_device',
     'remote_url', 'serve_hosts', 'server_port', 'worktrees_root', 'repos_root', 'ci_command', 'mcp_servers',
     'file_search_roots', 'todo_default_list', 'mode', 'first_run_done', 'keep_running', 'todo_panel_width',
     'recent_models',

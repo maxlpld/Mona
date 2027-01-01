@@ -45,7 +45,6 @@ DEFAULTS = {
     'privacy_agent_telemetry': False,  # Claude Code and Codex may send their own usage statistics and crash reports
     'privacy_web': True,               # the local agent may search the web and read pages (only when online)
     'privacy_search_url': '',          # your own SearXNG (e.g. http://127.0.0.1:8888); '' = DuckDuckGo's HTML page
-    'privacy_public_grammar': False,   # LaTeX spelling and grammar may use the public LanguageTool server
 }
 
 _lock = threading.Lock()
@@ -56,6 +55,16 @@ def configure(root) -> None:
     """Where the outbound log is kept (the engine's folder)."""
     global _root
     _root = Path(root) if root else None
+    keep_local_direct()
+
+
+def keep_local_direct(env=os.environ) -> None:
+    """0.33.2: with a proxy set (``http_proxy``, usual at a university), programs send even the requests to this
+    computer through it: the text for the spelling checker and the local model would leave. Exclude this computer."""
+    names = [x.strip() for x in (env.get('no_proxy') or env.get('NO_PROXY') or '').split(',') if x.strip()]
+    if '*' not in names:
+        names += [h for h in ('localhost', '127.0.0.1', '::1') if h not in names]
+    env['no_proxy'] = env['NO_PROXY'] = ','.join(names)
 
 
 def setting(conf: dict | None, key: str):
@@ -313,6 +322,28 @@ def record(service: str, host: str, purpose: str, sent_bytes: int = 0, replaced:
             pass
 
 
+_seen: dict = {}
+COALESCE_S = 600
+
+
+def record_url(service: str, url: str, purpose: str, sent_bytes: int = 0, replaced: dict | None = None,
+               note: str = '', coalesce: bool = True) -> None:
+    """``record`` for a request to ``url``; nothing for this computer. With ``coalesce``, the same service, host and
+    purpose are written once per ten minutes (a sync or a newspaper makes hundreds of requests)."""
+    import urllib.parse as _p
+    host = (_p.urlsplit(str(url)).hostname or '').lower()
+    if not host or is_local_url('http://' + host):
+        return
+    if coalesce:
+        key = (service, host, purpose)
+        now = time.monotonic()
+        if now - _seen.get(key, -1e9) < COALESCE_S:
+            return
+        _seen[key] = now
+        note = (note + '; ' if note else '') + 'similar requests in the next 10 minutes are not listed again'
+    record(service, host, purpose, sent_bytes, replaced, note)
+
+
 def recent(limit: int = 200) -> list[dict]:
     path = _log_file()
     if path is None or not path.exists():
@@ -339,38 +370,72 @@ def clear_log() -> None:
 
 
 # ---------------------------------------------------------------- what each service must receive
+# 0.33.1: the complete inventory (checked against every network call in the code, docs/PRIVACY.md). ``when``: what
+# makes the request happen — nothing here runs by itself unless you set it up.
+LOCAL = [
+    'Chats, projects, notes, to-do, calendar entries, files, pictures, boards, 3D models, LaTeX, slides, posters, '
+    'learning, Astrophoto projects — stored in Mona\'s folder on your computer (or your own server)',
+    'Spelling and grammar: only Mona\'s own checker, where Mona runs; there is no other option',
+    'Local models (llama.cpp, Ollama, LM Studio) and the privacy filter',
+    'Dictation: your voice is turned into text where Mona runs; there is no other option',
+    'LaTeX compiling, the PDF tools, the picture editor and its filters, slicing, stacking, the CAD',
+    'Your other devices reach Mona through Tailscale, your private network; nothing is open to the internet',
+    'Printers on the local network (LAN mode) and the telescope (USB or its Wi-Fi)',
+    'The web interface loads nothing from other sites and connects only to Mona; fonts and icons are built in',
+]
+
+
 def services(conf: dict | None) -> list[dict]:
-    """Every way out of this computer, what it must receive, and the protection Mona applies (Settings › Privacy)."""
+    """Every way out of this computer, what it must receive, when it happens and the protection Mona applies."""
     conf = conf or {}
     pseudo = setting(conf, 'privacy_pseudonymise')
     return [
-        {'service': 'Claude Code · Codex (your subscriptions)', 'hosts': 'Anthropic, OpenAI',
-         'must': 'Your messages, Mona\'s instructions, and the files and command outputs the agent reads to do the work.',
+        {'service': 'Claude Code · Codex (your subscriptions)', 'hosts': 'Anthropic, OpenAI', 'when': 'when you write to them',
+         'must': 'Your messages, Mona\'s instructions, and the files, command outputs and web searches the agent uses.',
          'protection': 'Telemetry, error reports and surveys of the agents are ' +
                        ('on (you allowed them).' if setting(conf, 'privacy_agent_telemetry') else 'off.') +
                        ' Agents edit only the folders you allow. Not pseudonymised: the agent needs the real files.'},
-        {'service': 'Cloud models with an API key', 'hosts': 'the provider you chose',
+        {'service': 'Cloud models with an API key', 'hosts': 'the provider you chose', 'when': 'when you write to them',
          'must': 'The conversation (and a picture when you attach one).',
          'protection': ('Personal details are replaced by placeholders first, and turned back here.' if pseudo
                         else 'Pseudonymising is off.')},
         {'service': 'Web search and pages (local model)', 'hosts': 'DuckDuckGo or your SearXNG, then each page',
+         'when': 'when the local model searches (online only)',
          'must': 'The search words, and your IP address to the sites read.',
          'protection': 'Private details removed from the search words; no cookies, referrer or Mona name; '
                        'only public addresses; tracking parameters removed.'},
-        {'service': 'Zotero web · Consensus', 'hosts': 'api.zotero.org, mcp.consensus.app',
-         'must': 'Your search words and your sign-in.', 'protection': 'Used only when you turned them on.'},
+        {'service': 'Zotero (web) · Consensus', 'hosts': 'api.zotero.org, mcp.consensus.app',
+         'when': 'only if you turned them on, when an agent searches', 'must': 'Your search words and your sign-in.',
+         'protection': 'Off until you turn them on; Zotero can be read from your computer instead.'},
         {'service': 'Purrview', 'hosts': 'arXiv, OpenAlex, Crossref, Unpaywall, Semantic Scholar',
-         'must': 'Your interests as search words; the contact e-mail you set, if any (polite use of those APIs).',
-         'protection': 'Leave the contact e-mail empty to send none.'},
-        {'service': 'Spelling and grammar (LaTeX)', 'hosts': 'api.languagetool.org, or your own server',
-         'must': 'The text being checked.',
-         'protection': 'Your own server only' + (', or the public one (you allowed it).'
-                                                 if setting(conf, 'privacy_public_grammar') else
-                                                 ' — the public server is off until you allow it.')},
-        {'service': 'Updates', 'hosts': 'github.com', 'must': 'That this computer asks for a new version.',
-         'protection': 'Nothing about you; checked files (SHA-256).'},
-        {'service': 'Local models (llama.cpp, Ollama)', 'hosts': 'this computer', 'must': 'Nothing leaves.',
-         'protection': 'Only 127.0.0.1 servers count as local.'},
+         'when': 'only if you turned it on, at its hour', 'must': 'Your interests as search words; the contact e-mail you set, if any.',
+         'protection': 'Leave the contact e-mail empty to send none (Unpaywall then gives fewer free versions).'},
+        {'service': 'E-mail · Calendar', 'hosts': 'your mail and calendar providers', 'when': 'only for the accounts you added',
+         'must': 'Your sign-in; what syncing and sending need.', 'protection': 'A mail leaves only after your yes.'},
+        {'service': 'Notifications to your phone', 'hosts': 'Apple\'s or Google\'s push service',
+         'when': 'only if you turned them on', 'must': 'An encrypted message.',
+         'protection': 'End-to-end encrypted: the push service sees only its time and size.'},
+        {'service': '3D printers through your account', 'hosts': 'the printer maker\'s cloud',
+         'when': 'only for printers added with an account', 'must': 'Your sign-in; the print jobs and their state.',
+         'protection': 'Printers added on the local network (LAN mode) use no cloud.'},
+        {'service': 'Place search (telescope)', 'hosts': 'nominatim.openstreetmap.org', 'when': 'when you type a place',
+         'must': 'The place you typed.', 'protection': 'Nothing else; or give the coordinates yourself.'},
+        {'service': 'GitHub · online LaTeX project · skills from Git', 'hosts': 'github.com, the Git address you linked',
+         'when': 'when you push, pull, publish or add one', 'must': 'Your sign-in and the files of that project.',
+         'protection': 'Only projects you linked; a push by an agent asks first unless you gave it full access.'},
+        {'service': 'Terminals, programs you run, extra tool servers', 'hosts': 'wherever they connect',
+         'when': 'when you or an agent runs them', 'must': 'Depends on the program (ssh, pip, your own scripts, MCP servers).',
+         'protection': 'Mona cannot filter or log these; an agent\'s commands follow your approval rules.'},
+        {'service': 'Small apps an agent builds beside a chat', 'hosts': 'any site the app uses',
+         'when': 'while such an app is open', 'must': 'What the app sends; it can load libraries from the internet.',
+         'protection': 'Closed in a sandbox: it sees its own folder only, not your chats or other files.'},
+        {'service': 'Downloads you ask for', 'hosts': 'github.com, Hugging Face, PyPI, CTAN, languagetool.org, alphacephei.com (voice)',
+         'when': 'when you press Install or Update, or the first time you use LaTeX, its spelling checker, an animation or dictation',
+         'must': 'That this computer asks for the file (and which LaTeX package a document needs, the first time).',
+         'protection': 'Mona\'s own downloads are checked (SHA-256) where a checksum exists; nothing about you.'},
+        {'service': 'Update check and usage refresh at start', 'hosts': 'github.com, Anthropic',
+         'when': 'never, unless you turn them on', 'must': 'Nothing personal.',
+         'protection': 'Off since 0.33.1 (Settings › Updates, Settings › Models & usage).'},
     ]
 
 

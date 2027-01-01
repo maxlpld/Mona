@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.33.2 — No way out for your voice and your words
+
+- **Cloud dictation is removed** (asked for): the option, the account choice, the consent switch and the code. Your
+  voice is turned into text where Mona runs, and nowhere else. An older setting that allowed it is forgotten.
+- **Spelling and grammar use only Mona's own checker** (asked for): the public server and the "Checking server"
+  address are removed, from the settings and from the code, which now refuses any address that is not this computer.
+  Nothing to install by hand: the checker (the open-source LanguageTool, run by Mona) is downloaded once, the first
+  time the LaTeX editor checks a text, and works offline from then on. It is
+  tested for real with the network cut (English, French, German), its download is checked against a fixed SHA-256, and
+  it takes about 0.8 GB of memory while you write, freed after 15 quiet minutes.
+- **The underlines now appear by themselves** once the checker has started (in 0.33.1 you had to type again), and
+  changes are checked faster: the pauses the public server required are gone.
+- **A web proxy no longer sees local text**: with a proxy set on the computer, even requests to the computer itself
+  (the spelling checker, the local model) went through it. This computer is now always excluded.
+- **Mona's page can open a live connection only to your Mona**, no longer to any address.
+- **The list of what can leave is completed** with what it lacked: Git (GitHub, an online LaTeX project, skills),
+  terminals and programs, extra tool servers, and the small apps an agent builds beside a chat.
+- The checker and the local model stop when Mona stops. The voice model's download is in the outbound log.
+
+## 0.33.1 — Spelling and grammar on your computer, and nothing leaves by itself
+
+- **Spelling and grammar in LaTeX work again, entirely on your computer** (reported: 0.33.0 had only turned the public
+  server off). Settings › Privacy & offline AI › **Spelling and grammar** › Install puts LanguageTool 6.6 (and Java 21
+  when the computer has none, checked against its published SHA-256) into Mona's own folder — no administrator. Mona
+  starts it when the editor checks a text (the first check waits a few seconds), on 127.0.0.1 only, and stops it after 15 quiet minutes. Also `python -m agent_hub.documents.grammar_local install`.
+- **Every network call in Mona was checked** (asked for). What stays on the computer and what can leave — with *when*
+  it happens, what the service must receive and what Mona does — is listed in Settings › Privacy & offline AI and in
+  docs/PRIVACY.md. A fresh Mona started and left alone contacts no other computer (a new test checks it).
+- **Two requests that ran by themselves are off** (turned off once for existing installs; each can be turned on
+  again): the usage refresh at start (a tiny Claude request for the usage rings — the rings still follow your own
+  use) and the update check at start (the Update button still checks when you press it).
+- **Two downloads that started by themselves now wait until you need them** (found by the new test): Manim, for
+  Purrsuit's animations, is installed the first time an animation is asked for (it waits for it), no longer 20 seconds
+  after each new version starts; Mona's own LaTeX engine is installed the first time the LaTeX page opens on a
+  computer without LaTeX, no longer at the first start.
+- **The outbound log now covers every way out**: Purrview, Zotero web, Consensus, e-mail, calendar, notifications,
+  printers through an account, cloud dictation, the place search, updates and every download you ask for — service,
+  address and size, never the content; bulk requests once per ten minutes.
+
 ## 0.33.0 — Privacy first, and Mona offline on your own computer
 
 - **Personal details stay on your computer** (asked for). Before a message goes to a cloud model through an API key,

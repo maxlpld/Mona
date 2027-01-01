@@ -50,6 +50,8 @@ def _fetch(url: str, headers: dict | None = None, method: str = 'GET', data: byt
            timeout: int = 45) -> tuple[int, dict, bytes]:
     req = Request(url, data=data, method=method, headers={'User-Agent': 'AgentHub-Calendar/1.0', **(headers or {})})
     try:
+        from .. import privacy
+        privacy.record_url('Calendar', url, 'sync your calendar', len(data or b''))
         with urlopen(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers.items()), resp.read(10 * 2 ** 20)
     except Exception as exc:

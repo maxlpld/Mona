@@ -227,6 +227,14 @@ class Animator:
 
     def _render(self, aid: str, scene: str, quality: str):
         py = self.python()
+        if not py and os.environ.get('MONA_NO_MANIM_INSTALL') != '1' and sys.platform.startswith('linux'):
+            # 0.33.1: installed when first needed (not at start): the animation waits for it
+            self._set(aid, state='rendering')
+            self.install(auto=True)
+            end = time.time() + 20 * 60
+            while self.install_state.get('running') and time.time() < end:
+                time.sleep(1)
+            py = self.python(fresh=True)
         if not py:
             self._finish(aid, 'failed', error='Manim is not installed on the computer where Mona runs '
                          '(Settings › Purrsuit › Install Manim).')

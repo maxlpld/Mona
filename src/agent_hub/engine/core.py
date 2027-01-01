@@ -1668,6 +1668,13 @@ class Engine:
                 'queue': [r.chat_id for r, _ in self.queue]}
 
     def shutdown(self):
+        try:                                            # 0.33.2: nothing Mona started keeps running without her
+            from .. import localai
+            from ..documents import grammar_local
+            grammar_local.SERVER.stop()
+            localai.SERVER.stop()
+        except Exception:
+            pass
         try:
             if getattr(self, '_telescope', None):       # 0.31: a mount never goes on turning by itself
                 self._telescope.shutdown()

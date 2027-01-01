@@ -67,11 +67,8 @@ DEFAULTS = {
     'brainstorm_max_tool_calls': 12,
     'brainstorm_budget_tokens': 60000,     # per brainstorming chat (reported, or estimated)
     # ---- voice
-    'voice_backend': 'vosk',               # vosk (offline) · cloud (OpenAI-compatible, explicit consent)
     'voice_language': 'en',                # en · fr · de
     'voice_device': '',                    # '' = system default microphone
-    'voice_cloud_consent': False,
-    'voice_cloud_connection': '',
     'voice_shortcut': 'F11',               # hold to talk
     # ---- local monitoring
     'monitor': True,
@@ -102,7 +99,7 @@ DEFAULTS = {
     'todo_on_calendar': True,
     'mail_poll': True,                     # background checks only when an account is connected
     'usage_rings': True,                   # per-account usage indicators in the sidebar
-    'usage_auto_refresh': True,            # at start, refresh rings older than 3 h (one tiny Claude request)
+    'usage_auto_refresh': False,           # at start, refresh rings older than 3 h (one tiny Claude request; 0.33.1: off)
     # ---- 0.4: one engine for every client (app window, SPM Studio panel, browser, iPhone)
     'mode': '',                            # '' (first run not done) · direct · local · remote
     'theme_name': '',                      # 0.10, Settings › Personalisation: '' = Mona (light or dark like the
@@ -126,7 +123,7 @@ DEFAULTS = {
     'push_reminder': True,                 # … calendar reminders and to-do deadlines
     'mcp_servers': [],                     # tool servers added from an approval card (disabled until enabled)
     # ---- 0.5
-    'update_check_at_start': True,         # standalone app: look at the GitHub releases once at start
+    'update_check_at_start': False,        # standalone app: look at the GitHub releases once at start (0.33.1: off)
     # ---- 0.7: meeting popups
     # ---- 0.27
     'show_confirmations': False,           # notices such as "Saved" or "Copied" for what you just did and can see
@@ -151,8 +148,8 @@ DEFAULTS = {
     'privacy_agent_telemetry': False,      # Claude Code / Codex may send their own statistics and crash reports
     'privacy_web': True,                   # the local agent may search the web and read pages when online
     'privacy_search_url': '',              # your own SearXNG; '' = DuckDuckGo's HTML page
-    'privacy_public_grammar': False,       # LaTeX spelling and grammar may use the public LanguageTool server
     'local_tools': True,                   # local models use Mona's tools themselves (files, Python, pictures…)
+    'privacy_0331': False,                 # 0.33.1: the automatic requests nobody asked for were turned off once
 }
 EFFORTS = ('', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 
@@ -175,6 +172,10 @@ def load(root: Path) -> dict:
         out['auto_sort'] = 'ask'
     if out['when_busy'] not in BUSY_MODES:
         out['when_busy'] = 'ask'
+    if not found.get('privacy_0331'):                    # 0.33.1: nothing leaves without a reason you gave
+        out['usage_auto_refresh'] = False
+        out['update_check_at_start'] = False
+        out['privacy_0331'] = True
     if not found.get('code_remote_0132'):                # 0.13.2: continue your code from any paired device
         out['code_remote'] = True
         out['code_remote_0132'] = True
@@ -197,8 +198,6 @@ def load(root: Path) -> dict:
         out['app_mode'] = 'chat'
     if out['voice_language'] not in ('en', 'fr', 'de'):
         out['voice_language'] = 'en'
-    if out['voice_backend'] not in ('vosk', 'cloud'):
-        out['voice_backend'] = 'vosk'
     if out['calendar_default_view'] not in ('day', 'week', 'month', 'schedule'):
         out['calendar_default_view'] = 'week'
     out['calendar_week_start'] = 6 if out['calendar_week_start'] == 6 else 0

@@ -3,13 +3,11 @@
 Design constraints (do not relax without updating the privacy notice in Settings › Voice):
   * Audio is captured only while the user records (click the microphone, or hold the push-to-talk key); never
     "always on". It stays in memory and is never written to disk.
-  * Offline backend (default): Qt's own QtMultimedia capture + the local Vosk recognizer with a small model per
+  * Offline only: Qt's own QtMultimedia capture + the local Vosk recognizer with a small model per
     language (English, French, German) cached under ``paths.models_dir()``. No audio or text leaves the
     computer. ``download_model()`` fetches a generic public model (Apache-2.0) once, only after the user
     confirms.
-  * Cloud backend (optional, off): ``transcribe_cloud()`` sends the recording to an OpenAI-compatible
-    transcription endpoint of a connection the user chose — only when they enabled it and gave consent, and
-    never in the "Local only" routing profile.
+  * There is no other way: sending a recording to a cloud service was removed in 0.33.2.
   * The transcript goes into the message box for editing; nothing is sent automatically.
 """
 from __future__ import annotations
@@ -70,6 +68,8 @@ def download_model(progress=None, language: str = 'en') -> Path:
         def _hook(block_num, block_size, total_size):
             if progress and total_size > 0:
                 progress(min(100, int(block_num * block_size * 100 / total_size)))
+        from .. import privacy
+        privacy.record_url('Dictation', model_url(language), 'download the offline language model')
         urllib.request.urlretrieve(model_url(language), str(tmp_path), _hook)
         with zipfile.ZipFile(tmp_path) as zf:
             zf.extractall(models_dir())
@@ -231,37 +231,3 @@ def input_devices() -> list[tuple[str, str]]:
         return [(bytes(d.id()).decode('utf8', 'replace'), d.description()) for d in QMediaDevices.audioInputs()]
     except Exception:
         return []
-
-
-def pcm_to_wav(pcm: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
-    import io
-    import wave
-    buf = io.BytesIO()
-    with wave.open(buf, 'wb') as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(pcm)
-    return buf.getvalue()
-
-
-def transcribe_cloud(pcm: bytes, base: str, api_key: str, language: str = '', model: str = 'whisper-1',
-                     timeout: float = 120) -> str:
-    """OpenAI-compatible ``/audio/transcriptions``. Only called when the user enabled cloud transcription
-    and consented; the WAV exists only in memory."""
-    import json
-    import uuid
-    from urllib.request import Request, urlopen
-    from ..agents.providers import endpoint
-    url = endpoint('openai', base) + '/audio/transcriptions'
-    boundary = uuid.uuid4().hex
-    fields = {'model': model, **({'language': language} if language else {})}
-    body = b''
-    for k, v in fields.items():
-        body += f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
-             'Content-Type: audio/wav\r\n\r\n').encode() + pcm_to_wav(pcm) + f'\r\n--{boundary}--\r\n'.encode()
-    req = Request(url, data=body, method='POST', headers={'Authorization': 'Bearer ' + api_key,
-                                                          'Content-Type': f'multipart/form-data; boundary={boundary}'})
-    with urlopen(req, timeout=timeout) as r:
-        return str(json.load(r).get('text', '')).strip()

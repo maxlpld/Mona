@@ -107,6 +107,9 @@ class Client:
             self._wait_turn(parts.netloc)
             self.log.append((method, url.split('?', 1)[0]))
             try:
+                from .. import privacy
+                privacy.record_url('Purrview', url, 'find and read papers', len(data or b''),
+                                   note='with your contact e-mail' if 'mailto:' in hdrs.get('User-Agent', '') or 'email=' in url else '')
                 status, rheaders, body = self.transport(method, url, hdrs, data, timeout or self.timeout)
             except (OSError, TimeoutError) as exc:
                 if attempt >= self.retries:
