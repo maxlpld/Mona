@@ -166,6 +166,9 @@ class CliBackend(_Base):
         env.update(self.extra_env or {})                         # 0.24: the effort the user chose
         from .. import privacy                                   # 0.33: the agent's own telemetry off
         env.update(privacy.agent_env(self.agent, self._conf()))
+        privacy.record(AGENTS[self.agent]['label'], 'Anthropic' if self.agent == 'claude-code' else 'OpenAI',
+                       'a turn of the agent (it also sends the files and outputs it reads)', len(message.encode('utf8')),
+                       note='not pseudonymised: the agent works on your real files')
         self._buffer.clear()
         self._reducer = CliEvents(self.agent)
         self._had_error = False

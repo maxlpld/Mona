@@ -75,11 +75,11 @@ and why 20B+ models do not fit 16 GB.
 | `src/agent_hub/documents/{service,grammar}.py` | grammar check: local server first, public only when allowed |
 | `src/agent_hub/settings.py`, `settings_layout.py` | `privacy_*`, `local_tools`; the new page |
 | `src/agent_hub/web/src/js/settings.js`, `css/app.css` | Settings › Privacy & offline AI |
-| `tests/test_privacy_033.py`, `tests/test_local_ai_033.py` (new) | 26 tests, one in the browser (desktop and phone width) |
+| `tests/test_privacy_033.py`, `tests/test_local_ai_033.py` (new) | 27 tests, one in the browser (desktop and phone width) |
 
 ## 7. Benchmark and test results
 
-* **Automated tests**: the two new files (26 tests) pass, with the whole suite, CI steps (`build_web --check`,
+* **Automated tests**: the two new files (27 tests) pass, with the whole suite, CI steps (`build_web --check`,
   `privacy_scan`, `pytest`).
 * **Privacy validation on the wire**: a recorded provider receives `[EMAIL_1]`/`[PRIVATE_1]` and never the real
   values; the user reads the real values; the search request carries no personal detail, cookie, referrer or Mona name;

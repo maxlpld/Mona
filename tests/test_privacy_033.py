@@ -222,3 +222,29 @@ def test_a_cloud_model_through_an_api_key_never_sees_the_details(tmp_path, monke
     assert log[0]['service'] == 'Cloud model (API key)' and log[0]['replaced'] == {'PRIVATE': 1, 'EMAIL': 1}
     loop.stop()
     server.shutdown()
+
+
+def test_an_agent_turn_is_logged_and_started_with_its_reporting_off(tmp_path, monkeypatch):
+    from agent_hub.engine import backends
+    privacy.configure(tmp_path)
+    started = {}
+
+    class P:
+        def __init__(self, loop):
+            self.stdout = self.stderr = self.finished = self.failed = type('S', (), {'connect': lambda s, f: None})()
+
+        def start(self, program, args, cwd=None, env=None, stdin_data=b''):
+            started.update(args=args, env=env)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(backends, 'Process', P)
+    monkeypatch.setattr(backends.pu, 'resolve_command', lambda exe: ('/bin/true', []))
+    b = backends.CliBackend(None, 'claude-code', 'claude', tmp_path, tmp_path / 's.json', roots=[tmp_path], full=False)
+    b.privacy_conf = lambda: {}
+    b.prompt('hello')
+    assert started['env']['DISABLE_TELEMETRY'] == '1'
+    assert privacy.recent()[0]['service'] == 'Claude Code' and 'hello' not in json.dumps(privacy.recent())
+    c = backends.CliBackend(None, 'codex', 'codex', tmp_path, tmp_path / 't.json', roots=[tmp_path], full=False)
+    c.privacy_conf = lambda: {}
+    assert 'analytics.enabled=false' in c.build()
