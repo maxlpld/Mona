@@ -13,7 +13,7 @@ import pytest
 from engine_helpers import Api, install_fake
 from test_web_ui import _browser
 
-PAGES = ['general', 'accounts', 'agents', 'routing', 'permissions', 'mode', 'research', 'commands', 'code', 'skills',
+PAGES = ['general', 'accounts', 'agents', 'routing', 'permissions', 'privacy', 'mode', 'research', 'commands', 'code', 'skills',
          'calendar', 'todo', 'email', 'voice', 'newspaper', 'personalization', 'devices', 'updates', 'about']
 # switches that would leave the test's engine unusable (not broken: they do what they say)
 SKIP_LABELS = ('Listen on every network interface', 'Use from paired devices')

@@ -183,7 +183,18 @@ def _nvidia() -> list[dict]:
     return rows
 
 
-def hardware() -> dict:
+_HW: list = [0.0, None]
+
+
+def hardware(fresh: bool = False) -> dict:
+    """Read at most every ten minutes (the hardware does not change; free memory is read again each time)."""
+    if not fresh and _HW[1] is not None and time.monotonic() - _HW[0] < 600:
+        return dict(_HW[1], ram_free_bytes=_meminfo().get('MemAvailable'))
+    _HW[:] = [time.monotonic(), _hardware()]
+    return dict(_HW[1])
+
+
+def _hardware() -> dict:
     mem = _meminfo()
     gpus = _nvidia() or _drm_gpus()
     dmi = _read('/sys/class/dmi/id/product_name')
@@ -617,7 +628,7 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv[0] if argv else 'status'
     if cmd == 'hardware':
-        print(json.dumps(hardware(), indent=2))
+        print(json.dumps(hardware(fresh=True), indent=2))
     elif cmd == 'recommend':
         rec = recommend()
         acc = rec['accelerator']
