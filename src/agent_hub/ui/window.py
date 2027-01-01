@@ -267,7 +267,7 @@ class HubWidget(QWidget):
         row.addWidget(self.layout_button)
         self.secondary.append(self.layout_button)
         self.layout_buttons = {}                  # (0.4: three buttons; one cycling button since 0.5)
-        self.full_button = icon_button('full', 'Full access — like an octopus, the assistant can reach anything: '
+        self.full_button = icon_button('full', 'Full access — like a cat, the assistant can reach anything: '
                                                'commands and file changes anywhere your account can, without '
                                                'asking. Still asked every time: anything that leaves this computer '
                                                '(e-mails, pushes, uploads, form posts). Off: requests appear above '

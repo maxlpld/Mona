@@ -77,6 +77,7 @@ export class CadView {
   away() { clearTimeout(this.homeTimer); if (this.shape) this.leaveEditor(); }
 
   onEvent(e) {
+    if (this.chatView && this.chatHost && this.chatHost.isConnected) this.chatView.onEvent(e);   // 0.32.2: Mona's panel streams live, as in Chats
     if (this.shape) { this.shape.onEvent(e); return; }
     if (e.type !== 'docs.changed' || e.kind !== 'cad') return;
     if (!this.project) {

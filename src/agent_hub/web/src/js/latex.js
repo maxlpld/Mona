@@ -1554,6 +1554,7 @@ export class LatexView {
 
   // ------------------------------------------------------------------ live changes (Mona, a sync, another device)
   onEvent(e) {
+    if (this.chatView && this.chatHost && this.chatHost.isConnected) this.chatView.onEvent(e);   // 0.32.2: Mona's panel streams live, as in Chats
     if (e.type === 'apps.changed' && this.info) this.renderTop();
     if (e.type !== 'docs.changed' || !this.path || e.path !== this.path) return;
     if (e.compiled) {                                     // finished here or on another device: show its result

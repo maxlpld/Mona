@@ -490,7 +490,12 @@ pre.code code { display: block; padding: 10px 12px; background: none; white-spac
 .problem.error { color: var(--error); }
 .problem.warning { color: var(--warning); }
 .profile-select { height: 30px; border-radius: 15px; padding: 0 10px; font-size: 13px; max-width: 132px; }
-.btn.full-access.on { background: var(--accent); color: var(--accent-fg, #fff); }
+/* 0.32.2 full access: the paw. On = only the paw itself is filled, in the text colour of the theme (no disc behind) */
+.btn.full-access, .btn.full-access:hover, .btn.full-access.on, .btn.full-access.on:hover { background: transparent; }
+.btn.full-access { color: var(--muted); }
+.btn.full-access:hover, .btn.full-access:focus-visible { color: var(--text); background: var(--surface-alt); }
+.btn.full-access.on { color: var(--text); }
+.btn.full-access.on svg path, .btn.full-access.on svg ellipse { fill: currentColor; }
 .topbar .sub .model-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .msg .meta .answered-by { color: var(--muted); }
 @media (max-width: 520px) { .profile-select { display: none; } .model-pill { max-width: 42vw; } }
@@ -2262,7 +2267,7 @@ html.frameless body { border-radius: 0; }
 .composer-toggle .toggle-text { display: none; font-size: 13px; }
 .composer-toggle.on { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .composer-toggle.on .toggle-text { display: inline; }
-.composer .full-access.on { color: var(--accent); }
+.composer .full-access.on { color: var(--text); }
 .composer .send-btn { width: 34px; height: 34px; border-radius: 10px; margin-left: 4px; }
 .composer-plus { border-radius: 8px; }
 @container (max-width: 520px) {
@@ -2986,6 +2991,13 @@ html.ie-open .overlay { z-index: 59; }       /* a dialog of the editor goes over
 .ie-obj-row:hover { background: var(--surface-alt); }
 .ie-obj-row.on { background: var(--selection); }
 .ie-obj-row.hidden .ie-obj-name { opacity: .45; }
+/* 0.32.2: dragging layers and shapes in the Layers panel */
+.ie-layer-row, .ie-obj-row { touch-action: none; user-select: none; }
+.ie-layers.ie-dragging { cursor: grabbing; }
+.ie-layer-row.dragging, .ie-obj-row.dragging { opacity: .45; }
+.ie-layer-row.drop-before, .ie-obj-row.drop-before { box-shadow: inset 0 2px 0 var(--text); }
+.ie-layer-row.drop-after, .ie-obj-row.drop-after { box-shadow: inset 0 -2px 0 var(--text); }
+.ie-layer-row.drop-into { box-shadow: inset 0 0 0 2px var(--text); }
 .ie-obj-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ie-obj-toggle { display: inline-flex; align-items: center; gap: 2px; border: 0; background: var(--surface-alt); color: var(--muted); font-size: 11px; border-radius: 999px; padding: 1px 4px 1px 7px; cursor: pointer; }
 .ie-obj-toggle .icon { width: 13px; height: 13px; }

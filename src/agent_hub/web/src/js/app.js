@@ -941,13 +941,9 @@ async function checkUpdates() {
   } catch {}
 }
 
+// 0.32.2: no full-access banner any more: the paw in the message bar shows it (filled = on)
 function renderBanner() {
-  clear(els.banner);
-  if (state.settings.full_access) {
-    els.banner.append(h('div', { class: 'banner' }, icon('full'), h('span', {}, 'Full access is on: agents act without ' +
-      'asking, except anything that sends something away (e-mail, pushes, uploads) — that always asks.'),
-      h('span', { class: 'spacer' }), button('Turn off', { kind: 'small', onclick: () => api.put('/api/v1/settings', { full_access: false }) })));
-  }
+  for (const b of [...els.banner.querySelectorAll('.banner.full-banner')]) b.remove();
 }
 
 // ---------------------------------------------------------------- keyboard

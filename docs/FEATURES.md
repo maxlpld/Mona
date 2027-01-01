@@ -320,9 +320,9 @@ A personalised newspaper of new scientific papers, prepared by the engine every 
 - Sidebar: Projects (each opens its page), then Chats (newest first, with their project). Project page: message box,
   the project's chats, and *Project knowledge* (folder, instructions, playbooks, templates, values). New project asks
   for its folder.
-- Message box: text above, one row below — **+** (files, scan, agents, full access, context), **Brainstorm** toggle,
-  agents, the context ring, the model (with effort), voice, Send. *Chat · Code* switch in a chat with a project folder.
-- Context: the ring shows the share used (reported by Claude Code and Codex at each call); `/context` shows details,
+- Message box: text above, one row below — **+** (files, scan, agents, context), **Brainstorm** toggle,
+  agents, **full access** (the paw, always there: filled when on — no banner), the context ring, the model (with effort), voice, Send. *Chat · Code* switch in a chat with a project folder.
+- Context: the ring shows the share used (reported by Claude Code and Codex at each call, against the model's real window); `/context` shows details,
   `/compact` or *Compact now* summarises and continues with a fresh context (and can update the project's notes).
   Engine: `POST /api/v1/chats/{id}/compact`; the summary is a message of kind `compact_summary`; agents' sessions of
   the chat restart and read it first.

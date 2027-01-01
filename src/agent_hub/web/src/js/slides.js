@@ -2308,6 +2308,7 @@ export class SlidesView {
   }
 
   onEvent(e) {
+    if (this.chatView && this.chatHost && this.chatHost.isConnected) this.chatView.onEvent(e);   // 0.32.2: Mona's panel streams live, as in Chats
     if (e.type === 'apps.changed' && this.deck) this.renderTop();
     if (e.type !== 'docs.changed' || !this.path || (e.path !== this.path && e.path !== this.path.replace(/[\\/][^\\/]+$/, ''))) return;
     if (e.by === 'image') { if (e.media) forgetMedia(e.media); this.renderStage(); if (this.refreshThumbs) this.refreshThumbs(); return; }     // 0.32

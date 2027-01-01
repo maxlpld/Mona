@@ -1,6 +1,6 @@
 """Line icons of Agent Hub: the same 24 px SVG set as SPM Studio (stroke 1.75, round caps and joins),
-coloured from the live theme tokens. Icons that SPM Studio does not have (brainstorm, dock, full access — an
-octopus: its tentacles reach anything —, layouts, archive, help, calendar, to-do, mail …) are drawn in the
+coloured from the live theme tokens. Icons that SPM Studio does not have (brainstorm, dock, full access — a
+cat paw: a cat goes anywhere —, layouts, archive, help, calendar, to-do, mail …) are drawn in the
 same style. No emoji or font glyphs are used anywhere.
 """
 from __future__ import annotations
@@ -78,10 +78,9 @@ ICONS = {
     'run': '<path d="M8 5.5v13l10-6.5z"/>',
     'brainstorm': '<path d="M9.5 17.5h5M10.5 20.5h3"/><path d="M12 3.5a5.8 5.8 0 0 0-3.4 10.5c.6.5.9 1.1.9 1.9v.1h5v-.1c0-.8.3-1.4.9-1.9A5.8 5.8 0 0 0 12 3.5z"/>',
     'dock': '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M20.5 4.5 13.5 11.5"/><path d="M13.5 7.5v4h4"/>',
-    'full': '<path d="M7 12.5V9.3a5 5.3 0 0 1 10 0v3.2"/><path d="M10 9.4v.1M14 9.4v.1"/>'
-            '<path d="M7 12.5c-.2 2.2-2.6 2.6-3.1 4.5-.4 1.4 1 2.3 2.1 1.4"/><path d="M9.5 13c.2 2.6-.6 4.8-2 6.6"/>'
-            '<path d="M12 13.2c-.9 2.2.9 4.3 0 6.8"/><path d="M14.5 13c-.2 2.6.6 4.8 2 6.6"/>'
-            '<path d="M17 12.5c.2 2.2 2.6 2.6 3.1 4.5.4 1.4-1 2.3-2.1 1.4"/>',
+    'full': '<path d="M12 12.2c-2.7 0-5.2 2.6-5.2 4.9 0 1.6 1.2 2.5 2.7 2.5.9 0 1.6-.5 2.5-.5s1.6.5 2.5.5c1.5 0 2.7-.9 2.7-2.5 0-2.3-2.5-4.9-5.2-4.9z"/>'
+            '<ellipse cx="5.6" cy="10.6" rx="1.6" ry="2.1" transform="rotate(-18 5.6 10.6)"/><ellipse cx="9.4" cy="6.6" rx="1.7" ry="2.3" transform="rotate(-6 9.4 6.6)"/>'
+            '<ellipse cx="14.6" cy="6.6" rx="1.7" ry="2.3" transform="rotate(6 14.6 6.6)"/><ellipse cx="18.4" cy="10.6" rx="1.6" ry="2.1" transform="rotate(18 18.4 10.6)"/>',
     'classic': '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M14.5 4.5v15"/><path d="M16.8 8.5h1.7M16.8 11.5h1.7"/>',
     'archive': '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M10 13h4"/>',
     'help': '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 16.9v.1"/>',

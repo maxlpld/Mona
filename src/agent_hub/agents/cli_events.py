@@ -174,6 +174,12 @@ class CliEvents:
             return out
         if typ == 'result':
             out = [('session', str(e.get('session_id', '')))] if e.get('session_id') else []
+            # 0.32.2: the real size of the model's context window, as Claude Code reports it (a 1M model was shown
+            # as "357,822 of 200,000 — full" after a single question)
+            windows = [int((m or {}).get('contextWindow') or 0) for m in (e.get('modelUsage') or {}).values()
+                       if isinstance(m, dict)] if isinstance(e.get('modelUsage'), dict) else []
+            if windows and max(windows) > 0:
+                out.append(('context', {'tokens': 0, 'window': max(windows)}))
             u = e.get('usage') or {}
             if isinstance(u, dict) and u:
                 out.append(('usage', {'input_tokens': int(u.get('input_tokens') or 0),

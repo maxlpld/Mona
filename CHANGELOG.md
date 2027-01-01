@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.32.2 — Full access is a paw, Mona's panel is live, the context is measured right, and the picture editor by hand
+
+- **Full access: the cat's paw, always in the message bar** (asked for): no longer in the **+** menu, no octopus. Off,
+  the paw is drawn in outline; on, only the paw itself is filled, in the text colour of the theme (no white disc
+  behind it), so it reads the same in every theme. The desktop window uses the same paw.
+- **No more "Full access is on" banner**, anywhere: the paw in the bar says it.
+- **Mona beside LaTeX, Presentations, Posters (abstracts) and CAD is as quick as in Chats** (reported: the reply
+  appeared after seconds, sometimes minutes, and approvals showed as "no longer waiting"). These panels did not receive
+  the live events at all and only caught up now and then; they now stream word by word, steps and approval cards
+  included, exactly like a chat opened from a project or New chat.
+- **The context meter** (reported: "full" after one question in a project): it compared what Claude Code reported
+  with a 200,000-token window, while the model used a larger one (it showed 357,822 of 200,000). The window is now the
+  one Claude Code reports for the model, and a reply larger than the assumed window is never shown as full. Agents
+  are also told to keep the context small: search and read only the lines needed, take a PDF's text with pdftotext or
+  render only the pages needed at low resolution instead of reading the whole PDF, look at pictures one at a time,
+  ask literature searches for few results, hand wide searches to a helper agent, and not read the same file twice.
+- **Picture editor, by hand as well as with Mona** (reported): a text written earlier can be picked again and its
+  colour changed — a swatch or the colour well colours the shapes picked (a text its letters, a shape its line or its
+  fill), and a picked text has its own **Text colour**; a text just written stays picked. The **Move** tool picks the
+  shape under the pointer whatever layer is active (it used to move the pixels of the picture instead). In the
+  **Layers** panel, **drag a layer** to change the order in which the layers are drawn, and **drag a shape** to
+  another place in its layer or onto another shapes layer (a line shows where it goes; mouse, pen or finger; one
+  step to undo).
+
 ## 0.32.1 — The picture editor: everything of a paint and a vector program, and nothing lost when you come back
 
 - **Coming back to a picture, everything can still be changed** (reported: an arrow could not be removed after closing

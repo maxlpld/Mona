@@ -28,7 +28,13 @@ WORKING_METHOD_TOOLS = """
 6. Answer with the result first, in a few lines: what you did, where it is, what the user should look at or decide.
    No filler, no repetition of the request.
 7. Facts: give the source (file and line, paper with DOI, page) for what you state; say "I am not sure" rather than
-   fill a gap. Never invent a citation, a measurement or the outcome of a command you did not run."""
+   fill a gap. Never invent a citation, a measurement or the outcome of a command you did not run.
+8. Keep the context small (everything you read stays in it for the rest of the chat): search (grep, rg) and read
+   only the lines you need (offset and limit), never a whole long file, log or data file. Do not open a PDF with the
+   file reader: take its text with pdftotext (only the pages needed) or render just the pages you must see at low
+   resolution (`pdftoppm -r 60 -f N -l N -png`). Look at a picture only when its look matters, one at a time, at a
+   reduced size. Ask literature searches for a few results, and hand wide searches over many files to a helper
+   agent (its reading does not fill this chat). Do not read again what you already read in this chat."""
 WORKING_METHOD_CHAT = """
 ## How to answer
 1. Answer the question that was asked, result first, then the reasoning in as few steps as it needs.

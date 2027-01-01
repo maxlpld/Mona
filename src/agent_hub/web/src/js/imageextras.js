@@ -1127,7 +1127,7 @@ export const extras = {
     };
     for (const el of this.objs(la).reverse()) {
       const on = this.picked.includes(el), hidden = el.getAttribute('visibility') === 'hidden';
-      rows.push(h('div', { class: 'ie-obj-row' + (on ? ' on' : '') + (hidden ? ' hidden' : ''), onclick: (e) => {
+      rows.push(this.dragRow({ el, layer: la }, h('div', { class: 'ie-obj-row' + (on ? ' on' : '') + (hidden ? ' hidden' : ''), onclick: (e) => {
         e.stopPropagation();
         this.active = la.id;
         this.picked = e.shiftKey ? (on ? this.picked.filter((x) => x !== el) : [...this.picked, el]) : [el];
@@ -1137,8 +1137,118 @@ export const extras = {
       h('button', { type: 'button', class: 'ie-eye', 'aria-label': hidden ? 'Show' : 'Hide', onclick: (e) => { e.stopPropagation(); this.step(hidden ? 'Show a shape' : 'Hide a shape', [], () => (hidden ? el.removeAttribute('visibility') : el.setAttribute('visibility', 'hidden'))); this.renderSide(); this.drawUi(); } }, icon(hidden ? 'eye-off' : 'eye')),
       h('span', { class: 'ie-obj-name' }, label(el)),
       el.dataset.locked ? icon('lock') : null,
-      button('Delete', { icon: 'trash', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.step('Delete', [], () => el.remove()); this.picked = this.picked.filter((x) => x !== el); this.renderSide(); this.drawUi(); } })));
+      button('Delete', { icon: 'trash', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.step('Delete', [], () => el.remove()); this.picked = this.picked.filter((x) => x !== el); this.renderSide(); this.drawUi(); } }))));
     }
     return rows;
+  },
+
+  // ================================================================ 0.32.2: by hand as well as Mona
+  // the colour of a swatch, the foreground well or Text colour goes to the shapes picked: a text takes it as its fill,
+  // a shape with a line as its line, a filled shape without a line as its fill
+  colourPicked(c, live = false, textOnly = false) {
+    const els = this.picked.filter((el) => el.isConnected);
+    if (!els.length || !/^#[0-9a-f]{3,8}$/i.test(String(c))) return;
+    const apply = () => {
+      for (const el of els) {
+        const all = el.tagName.toLowerCase() === 'g' ? [el, ...el.querySelectorAll('*')] : [el];
+        for (const x of all) {
+          const tag = x.tagName.toLowerCase();
+          if (tag === 'tspan' || tag === 'defs') continue;
+          const inArrow = x.parentNode && x.parentNode.dataset && x.parentNode.dataset.kind === 'arrow';
+          if (tag === 'text') { x.setAttribute('fill', c); continue; }
+          if (textOnly || tag === 'g' || tag === 'image') continue;
+          if (inArrow && tag === 'polygon') { x.setAttribute('fill', c); continue; }
+          const stroke = x.getAttribute('stroke'), fill = x.getAttribute('fill');
+          if (stroke && stroke !== 'none') x.setAttribute('stroke', c);
+          else if (fill && fill !== 'none') x.setAttribute('fill', c);
+          else x.setAttribute('stroke', c);
+        }
+      }
+    };
+    // while a colour well is dragged, one step for the whole drag (not one per colour passed)
+    if (live && this._liveColour && this._liveColour.els.every((x, i) => x === els[i]) && Date.now() - this._liveColour.at < 1500) {
+      apply(); this._liveColour.at = Date.now(); this.changed([]);
+    } else {
+      this.step('Colour', [], apply);
+      this._liveColour = live ? { els, at: Date.now() } : null;
+    }
+    this.drawUi();
+    this.renderSide();
+  },
+
+  dragRow(item, row) {
+    row._layer = item.layer; row._el = item.el;
+    row.addEventListener('pointerdown', (e) => this.startRowDrag(e, item));
+    return row;
+  },
+
+  // drag a layer (its place in the stack) or a shape (its place in a layer, or into another layer) in the Layers panel
+  startRowDrag(e, item) {
+    if (e.button !== 0 || (e.target.closest && e.target.closest('button, input, select, canvas.mask'))) return;
+    const row = e.currentTarget, list = row.closest('.ie-layers');
+    if (!list) return;
+    const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+    let on = false, target = null;
+    const clearMarks = () => list.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((r) => r.classList.remove('drop-before', 'drop-after', 'drop-into'));
+    const move = (ev) => {
+      if (ev.pointerId !== id) return;
+      if (!on) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        on = true; row.classList.add('dragging'); list.classList.add('ie-dragging');
+        try { row.setPointerCapture(id); } catch {}
+      }
+      ev.preventDefault();
+      clearMarks();
+      target = this.rowTarget(list, ev.clientY, item);
+      if (target) target.row.classList.add(target.into ? 'drop-into' : target.above ? 'drop-before' : 'drop-after');
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
+      window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', end, true); window.removeEventListener('pointercancel', end, true);
+      clearMarks(); row.classList.remove('dragging'); list.classList.remove('ie-dragging');
+      if (!on) return;
+      row.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });     // a drag is not a click
+      if (ev.type === 'pointerup' && target) this.dropRow(item, target);
+    };
+    window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true);
+  },
+
+  rowTarget(list, y, item) {
+    const rows = [...list.querySelectorAll(item.el ? '.ie-layer-row, .ie-obj-row' : '.ie-layer-row')];
+    for (const r of rows) {
+      const b = r.getBoundingClientRect();
+      if (y < b.top || y > b.bottom) continue;
+      const above = y < b.top + b.height / 2;
+      if (!item.el) return r._layer && r._layer !== item.layer ? { row: r, layer: r._layer, above } : null;
+      if (r._el) return r._el !== item.el && !r._layer.locked ? { row: r, layer: r._layer, el: r._el, above } : null;
+      return r._layer && r._layer.kind !== 'raster' && !r._layer.locked ? { row: r, layer: r._layer, into: true } : null;
+    }
+    const last = rows[rows.length - 1];                    // below every row: to the bottom
+    if (!item.el && last && y > last.getBoundingClientRect().bottom && last._layer !== item.layer) return { row: last, layer: last._layer, above: false };
+    return null;
+  },
+
+  dropRow(item, t) {
+    if (!item.el) {                                        // a layer: the list shows the top of the stack first
+      const la = item.layer;
+      this.step('Move a layer', [], () => {
+        this.layers.splice(this.layers.indexOf(la), 1);
+        const i = this.layers.indexOf(t.layer);
+        this.layers.splice(t.above ? i + 1 : i, 0, la);
+        this.layout();
+      });
+      this.renderSide();
+      return;
+    }
+    const el = item.el;
+    this.step('Move a shape', [], () => {
+      if (t.into) t.layer.el.appendChild(el);              // on a layer: on top of its shapes
+      else if (t.above) t.el.after(el);                    // shown above = drawn after
+      else t.el.before(el);
+    });
+    this.active = t.layer.id;
+    this.picked = [el];
+    this.openObjects = { ...(this.openObjects || {}), [t.layer.id]: true };
+    this.renderOpts(); this.drawUi(); this.renderSide();
   },
 };

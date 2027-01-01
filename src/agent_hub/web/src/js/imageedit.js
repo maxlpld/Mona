@@ -780,7 +780,7 @@ export class ImageEditor {
     if (t === 'crop') { this.act = { kind: 'crop', a: p, b: p }; return; }
     if (t === 'move') {
       const la = this.layer();
-      if (la && la.kind !== 'raster') { this.beginObjects(p, e, true); return; }
+      if ((la && la.kind !== 'raster') || this.objectAt(e)) { this.beginObjects(p, e, !!(la && la.kind !== 'raster') && !this.objectAt(e)); return; }
       this.beginMovePixels(p); return;
     }
     if (t === 'bucket') { this.bucket(p); return; }
@@ -1529,7 +1529,9 @@ export class ImageEditor {
         const markup = `<text x="${x}" y="${y}" font-family="${o.font.replace(/"/g, "'")}" font-size="${size}" fill="${colour}"${o.bold ? ' font-weight="bold"' : ''}${o.italic ? ' font-style="italic"' : ''}>${body}</text>`;
         this.step('Text', [], () => { this.picked = this.addSvg(la, markup); });
       }
+      this.renderOpts();
       this.drawUi();
+      this.renderSide();
     };
     ta.addEventListener('blur', commit);
     ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); ta.blur(); } });
@@ -2249,6 +2251,11 @@ export class ImageEditor {
       if (t === 'spray') items.push(num('sprayRadius', 'Radius', 5, 400, 1, ' px'), num('sprayCount', 'Copies', 1, 20), num('sprayScale', 'Size varies', 0, 100, 1, ' %'), num('sprayRotate', 'Turns', 0, 180, 1, '°'),
         h('span', { class: 'muted small-text' }, this.picked.length ? 'Sprays copies of the shape picked' : 'Pick a shape first to spray copies of it (or dots)'));
       if (t === 'text' || picked && this.picked.some((x) => x.tagName.toLowerCase() === 'text')) {
+        // 0.32.2: the colour of a text (its fill), also of a text written earlier and picked again
+        const pickedText = this.picked.find((x) => x.tagName.toLowerCase() === 'text');
+        const tc = (pickedText && pickedText.getAttribute('fill')) || (o.fillOn ? o.fill : this.fg);
+        items.push(h('label', { class: 'ie-opt colour' }, h('span', {}, 'Text colour'), h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(tc) ? tc : '#1a1a1a', 'aria-label': 'Text colour',
+          oninput: (e) => { this.fg = e.target.value; this.opt.fg = this.fg; save(); this.paintWell(); this.colourPicked(e.target.value, true, true); } })));
         const fonts = ['Inter, Helvetica, Arial, sans-serif', 'Times New Roman, Times, serif', 'Georgia, serif', 'Courier New, monospace', 'Latin Modern Roman, CMU Serif, serif', 'Arial, sans-serif', 'Helvetica, sans-serif'];
         items.push(h('label', { class: 'ie-opt' }, h('span', {}, 'Font'), h('select', { 'aria-label': 'Font', onchange: (e) => { o.font = e.target.value; save(); this.applyStyle('font-family', o.font); } },
           fonts.map((f) => h('option', { value: f, selected: o.font === f }, f.split(',')[0])))));
@@ -2293,10 +2300,10 @@ export class ImageEditor {
 
   // ------------------------------------------------------------------ colours
   colourWell() {
-    this.fgIn = h('input', { type: 'color', value: this.fg, class: 'ie-fg', 'aria-label': 'Foreground colour', title: 'Foreground colour (painting, filling)', oninput: (e) => { this.fg = e.target.value; this.opt.fg = this.fg; storeOpt(this.opt); } });
+    this.fgIn = h('input', { type: 'color', value: this.fg, class: 'ie-fg', 'aria-label': 'Foreground colour', title: 'Foreground colour (painting, filling)', oninput: (e) => { this.fg = e.target.value; this.opt.fg = this.fg; storeOpt(this.opt); this.colourPicked(this.fg, true); } });
     this.bgIn = h('input', { type: 'color', value: this.bg, class: 'ie-bg', 'aria-label': 'Background colour', title: 'Background colour (gradients)', oninput: (e) => { this.bg = e.target.value; this.opt.bg = this.bg; storeOpt(this.opt); } });
     const swatches = ['#000000', '#ffffff', '#e03131', '#f08c00', '#fab005', '#2f9e44', '#1971c2', '#7048e8', '#868e96'].map((c) =>
-      h('button', { type: 'button', class: 'ie-swatch', style: { background: c }, 'aria-label': 'Colour ' + c, title: c, onclick: () => { this.fg = c; this.opt.fg = c; storeOpt(this.opt); this.paintWell(); } }));
+      h('button', { type: 'button', class: 'ie-swatch', style: { background: c }, 'aria-label': 'Colour ' + c, title: c, onclick: () => { this.fg = c; this.opt.fg = c; storeOpt(this.opt); this.paintWell(); this.colourPicked(c); } }));
     return h('div', { class: 'ie-colours' }, h('div', { class: 'ie-well' }, this.fgIn, this.bgIn),
       button('Swap the colours (X)', { icon: 'refresh', iconOnly: true, kind: 'ghost tiny', onclick: () => this.swapColours() }), h('div', { class: 'ie-swatches' }, swatches));
   }
@@ -2365,9 +2372,10 @@ export class ImageEditor {
       String(this.objs(la).length), icon((this.openObjects || {})[la.id] ? 'chevron-up' : 'chevron-down')) : null,
       la.locked ? icon('lock') : null,
       button('Layer options', { icon: 'more', iconOnly: true, kind: 'ghost tiny', onclick: (e) => { e.stopPropagation(); this.layerMenu(e.currentTarget, la); } }));
-      row.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', la.id); });
-      row.addEventListener('dragover', (e) => e.preventDefault());
-      row.addEventListener('drop', (e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id && id !== la.id) this.moveLayer(id, la.id); });
+      // 0.32.2: drag a layer up or down (mouse, pen or finger; a line shows where it goes); shapes dropped on it move into it
+      row.draggable = false; row.removeAttribute('draggable');
+      row._layer = la;
+      row.addEventListener('pointerdown', (e) => this.startRowDrag(e, { layer: la }));
       list.append(row);
       // 0.32.1: the shapes of a shapes layer, each one to pick, hide or delete — also the ones drawn days ago
       const showObjs = (this.openObjects || {})[la.id] ?? (la.id === this.active && la.kind !== 'raster');

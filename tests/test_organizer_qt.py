@@ -44,13 +44,13 @@ def test_sidebar_sections_and_project_menu(qt, hub):
     w.close()
 
 
-def test_full_access_button_is_an_octopus_icon(qt, hub, monkeypatch):
+def test_full_access_button_is_an_cat_paw(qt, hub, monkeypatch):
     from agent_hub.ui.window import HubWindow
     from agent_hub.ui import svg_icons
     w = HubWindow(hub)
     b = w.hub.full_button
     assert b.text() == '' and b.property('hubIconName') == 'full'
-    assert 'octopus' in b.toolTip().lower() and 'leaves this computer' in b.toolTip()
+    assert 'cat' in b.toolTip().lower() and 'leaves this computer' in b.toolTip()
     assert 'M13 3.5 5.5 13.5' not in svg_icons.ICONS['full']             # the lightning is gone
     hub.save_settings({**hub.conf, 'full_access': True})
     assert b.isChecked() and b.objectName() == 'hubFullAccess'

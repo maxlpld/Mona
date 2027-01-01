@@ -607,6 +607,7 @@ export class AbstractEditor {
   }
 
   onEvent(e) {
+    if (this.chatView && this.chatHost && this.chatHost.isConnected) this.chatView.onEvent(e);   // 0.32.2: Mona's panel streams live, as in Chats
     if (e.type !== 'docs.changed' || e.kind !== 'poster' || !this.info || e.path !== this.info.path || e.by === 'you') return;
     if (!this.page || !this.page.isConnected) return;
     clearTimeout(this.reloadTimer);

@@ -298,7 +298,7 @@ def test_the_message_box_reads_like_claudes(page, served):  # noqa: F811
     left = page.locator('.composer-left > *:visible').evaluate_all('els => els.map(e => e.className)')
     assert 'composer-plus' in left[0] and any('brainstorm-toggle' in c for c in left)
     assert page.locator('.composer-right .model-pill:not(.effort-pill)').count() == 1 and page.locator('.composer-right .send-btn').count() == 1
-    assert page.locator('.composer-bar .full-access').is_hidden()
+    assert page.locator('.composer-bar .full-access').is_visible()        # 0.32.2: the paw is always in the bar
     page.click('.brainstorm-toggle')
     page.wait_for_selector('.brainstorm-toggle.on')
     page.fill('.composer textarea', 'plan it')
@@ -306,7 +306,7 @@ def test_the_message_box_reads_like_claudes(page, served):  # noqa: F811
     chats = wait(lambda: [c for c in api.get(B + '/chats')['chats'] if c.get('title') == 'plan it'])
     assert chats[0]['mode'] == 'brainstorm'
     page.click('.composer-bar .composer-plus')
-    assert page.locator('.menu-item >> text=Attach files').count() == 1 and page.locator('.menu-item >> text=Full access').count() == 1
+    assert page.locator('.menu-item >> text=Attach files').count() == 1 and page.locator('.menu-item >> text=Full access').count() == 0   # 0.32.2: in the bar
     page.keyboard.press('Escape')
     assert not page.errors, page.errors
 

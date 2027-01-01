@@ -198,7 +198,7 @@ export class ChatView {
       c.mode === 'learn' ? h('a', { class: 'pill', href: '#/learn/' + c.id, title: 'Open this lesson in Purrsuit' }, icon('agent-teacher'), 'Purrsuit') : null,
       wt.branch && wt.path ? h('span', { class: 'pill', title: wt.path }, icon('branch'), `${repoName(wt.repo)} · ${wt.branch}`) : null);
     const conf = this.state.settings || {};
-    this.syncFull();                     // 0.12.1: the octopus (full access) sits in the message box, next to the microphone
+    this.syncFull();                     // 0.12.1: full access (0.32.2: the paw, always in the bar) sits in the message box
     put(this.actionsEl,
       wt.branch && wt.path ? button('Review changes', { icon: 'merge', kind: 'small', onclick: () => this.review() }) : null,
       c.mode !== 'learn' && (c.messages || []).some((m) => m.role === 'assistant') ? button('Learn this', { icon: 'agent-teacher', kind: 'ghost small learn-this', title: 'Learn the subject of this chat step by step in Purrsuit', onclick: () => this.learnThis() }) : null,
@@ -825,8 +825,10 @@ export class ChatView {
     else if (last && ['api', 'ollama'].includes(last.connection || '') && (u.input_tokens || u.output_tokens)) used = (u.input_tokens || 0) + (u.output_tokens || 0);
     else { used = since.length ? estimate(since) + 12000 : 0; how = 'estimated'; }
     const model = String(c.model || '').toLowerCase();
-    const window = u.context_window || b.context_window ||
+    let window = u.context_window || b.context_window ||
       (kind === 'claude-code' ? (model.includes('[1m]') ? 1000000 : 200000) : kind === 'codex' ? 272000 : 0);
+    // 0.32.2: a reply that held more than the assumed window came from a larger one (1M): never show it as "full"
+    if (window && used > window && how === 'reported') window = used <= 1000000 ? 1000000 : used;
     return { used, window, how, kind, last, since: since.filter((m) => ['user', 'assistant'].includes(m.role)).length,
       compacted: c.compact && c.compact.ts ? c.compact.ts : 0, output: u.output_tokens || 0, cached: u.cached_tokens || 0 };
   }
@@ -880,7 +882,7 @@ export class ChatView {
     catch (e) { toast(e.message, 'error'); }
   }
 
-  // 0.27: "+" in the message box: files, the active scan, full access (the octopus) and the agents
+  // 0.27: "+" in the message box: files, the active scan, and the agents (full access: the paw, always in the bar)
   plusMenu(anchor) {
     const on = !!(this.state.settings || {}).full_access;
     menu(anchor, [
@@ -891,7 +893,6 @@ export class ChatView {
       '-',
       { label: this.isBrainstorm() ? 'Brainstorming: on' : 'Brainstorming', icon: 'brainstorm', onclick: () => this.toggleBrainstorm() },
       { label: 'Agents…', icon: 'users', onclick: () => this.agentSel.open() },
-      { label: on ? 'Full access: on' : 'Full access', icon: 'full', onclick: () => this.toggleFull() },
       '-',
       { label: 'Context and compacting', icon: 'layers', hint: '/context', onclick: () => this.showContext() },
     ]);
@@ -937,14 +938,14 @@ export class ChatView {
       : 'Brainstorming: plan together, nothing is run';
   }
 
-  // the octopus: full access on / off (0.12.1: in the message box · 0.27: in its "+" menu, lit up in the bar while on)
+  // the paw: full access on / off (0.12.1: in the message box · 0.27: in its "+" menu, lit up in the bar while on)
   syncFull() {
     if (!this.fullBtn) return;
     const on = !!(this.state.settings || {}).full_access;
     this.fullBtn.classList.toggle('on', on);
-    this.fullBtn.hidden = !on;                         // 0.27: shown in the bar only while it is on
+    this.fullBtn.hidden = false;                       // 0.32.2: always in the bar (no longer in "+"); filled paw = on
     this.fullBtn.title = on ? 'Full access is on (click to turn off)'
-      : 'Full access: like an octopus, agents can reach anything without asking; sending anything still asks';
+      : 'Full access: like a cat, agents go anywhere without asking; sending anything away still asks';
     this.fullBtn.setAttribute('aria-label', on ? 'Full access is on' : 'Full access');
     this.fullBtn.setAttribute('aria-pressed', String(on));
   }
