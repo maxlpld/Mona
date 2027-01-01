@@ -144,6 +144,15 @@ DEFAULTS = {
     # ---- 0.24
     'app_mode': 'chat',                    # the switch at the top left: chat (assistant) · code
     'mail_watches': True,                  # "wait for the answer" watches continue a chat when the e-mail arrives
+    # ---- 0.33: privacy and the offline AI (Settings › Privacy & offline AI); strict by default
+    'privacy_pseudonymise': True,          # personal details replaced before a cloud model (API key) or a search
+    'privacy_terms': [],                   # your own private words (names, employer, code names…)
+    'privacy_local_filter': True,          # a running local model also finds names, places, organisations
+    'privacy_agent_telemetry': False,      # Claude Code / Codex may send their own statistics and crash reports
+    'privacy_web': True,                   # the local agent may search the web and read pages when online
+    'privacy_search_url': '',              # your own SearXNG; '' = DuckDuckGo's HTML page
+    'privacy_public_grammar': False,       # LaTeX spelling and grammar may use the public LanguageTool server
+    'local_tools': True,                   # local models use Mona's tools themselves (files, Python, pictures…)
 }
 EFFORTS = ('', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 
@@ -217,6 +226,10 @@ def load(root: Path) -> dict:
     out['extra_folders'] = [str(f) for f in out['extra_folders'] if str(f).strip()][:50]
     out['file_search_roots'] = [str(f) for f in out['file_search_roots'] if str(f).strip()][:20]
     out['always_rules'] = [r for r in out['always_rules'] if isinstance(r, dict) and r.get('tool')][:200]
+    out['privacy_terms'] = [str(t).strip()[:80] for t in out['privacy_terms'] if str(t).strip()][:300]
+    out['privacy_search_url'] = str(out['privacy_search_url']).strip()[:300]
+    if out['privacy_search_url'] and not out['privacy_search_url'].startswith(('http://', 'https://')):
+        out['privacy_search_url'] = ''
     import re as _re
     out['agent_accounts'] = [{'id': str(a['id']), 'kind': a['kind'], 'name': str(a.get('name') or '')[:40]}
                              for a in out['agent_accounts'] if isinstance(a, dict) and a.get('kind') in ('claude-code', 'codex')

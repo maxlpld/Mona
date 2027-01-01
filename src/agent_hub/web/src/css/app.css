@@ -3033,3 +3033,16 @@ html.ie-open .overlay { z-index: 59; }       /* a dialog of the editor goes over
   .ie .ie-top .ie-zoom, .ie .ie-top button[aria-label="Zoom in"], .ie .ie-top button[aria-label="Zoom out"] { display: none; }
   .ie .ie-tools { width: 100% !important; }
 }
+
+/* 0.33: Settings › Privacy & offline AI */
+.privacy-services { display: grid; gap: 8px; margin: 8px 0 12px; }
+.privacy-service { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: grid; gap: 3px; }
+.privacy-service.picked { border-color: var(--accent); }
+.privacy-service .chip { margin-left: 8px; }
+.privacy-log { display: grid; gap: 2px; max-height: 320px; overflow: auto; margin: 6px 0; }
+.privacy-log-row { display: grid; grid-template-columns: minmax(110px, auto) 1.2fr 1fr 1fr; gap: 10px; padding: 3px 0;
+  border-bottom: 1px solid var(--border); }
+@media (max-width: 700px) { .privacy-log-row { grid-template-columns: 1fr; gap: 0; } }
+.privacy-preview, .privacy-job pre { white-space: pre-wrap; word-break: break-word; background: var(--bg-soft, transparent);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 12.5px; }
+.privacy-job progress { width: 100%; accent-color: var(--accent); }

@@ -22,6 +22,8 @@ PAGES = [
      'intro': 'Default model, effort and agents, work at once, and usage.'},
     {'key': 'permissions', 'title': 'Permissions', 'icon': 'shield',
      'intro': 'What agents may do without asking for your approval.'},
+    {'key': 'privacy', 'title': 'Privacy & offline AI', 'icon': 'eye-off',
+     'intro': 'What leaves this computer, and a model that works offline.'},
     {'key': 'mode', 'title': 'Mode & server', 'icon': 'server',
      'intro': 'Where the AI runs, and which devices can reach it.'},
     {'key': 'research', 'title': 'Research sources', 'icon': 'book',
@@ -189,6 +191,24 @@ SETTINGS = {
                          'for paired devices (the new default); your later choice is kept.'),
     'code_python': ('code', 'Python', 'Python interpreter', 'Used to create a .venv and to run code in a folder '
                     'without one. Empty: found automatically.'),
+    # ---- 0.33: Privacy & offline AI
+    'privacy_pseudonymise': ('privacy', 'Protections', 'Hide personal details',
+                             'Addresses, numbers, host names and your words become placeholders before a cloud model '
+                             'or a search sees them.'),
+    'privacy_terms': ('privacy', 'Protections', 'Private words', 'Names, your employer, code names: always replaced '
+                      'before anything leaves this computer.'),
+    'privacy_local_filter': ('privacy', 'Protections', 'Local model finds names',
+                             'A running local model also looks for names of people and places, on this computer.'),
+    'privacy_agent_telemetry': ('privacy', 'Protections', 'Agents\' own statistics',
+                                'Off: Claude Code and Codex run with their telemetry and crash reports turned off.'),
+    'privacy_web': ('privacy', 'Protections', 'Local model uses web',
+                    'When online: a private search and public pages, without cookies or your home network.'),
+    'privacy_search_url': ('privacy', 'Protections', 'Own search (SearXNG)',
+                           'The address of your SearXNG; empty: DuckDuckGo\'s page without cookies.'),
+    'privacy_public_grammar': ('privacy', 'Protections', 'Public grammar server',
+                               'The LaTeX editor may send the text it checks to api.languagetool.org.'),
+    'local_tools': ('privacy', 'Offline AI', 'Local models use tools',
+                    'A model on this computer edits files, runs Python and uses the picture editor, with approvals.'),
     'code_remote': ('code', 'Access', 'Use from paired devices', 'Your paired phones, laptops and browsers may '
                     'open folders, edit files and run programs here (on by default).'),
     # ---- Code › Git (0.24: moved from the old Agents page)

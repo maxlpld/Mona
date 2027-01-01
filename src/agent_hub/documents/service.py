@@ -591,8 +591,20 @@ class Documents:
             return {'matches': [], 'off': True}
         if not conf.get('latex_grammar_server') and os.environ.get('MONA_NO_PUBLIC_GRAMMAR'):
             return {'matches': [], 'off': True}
-        return grammar.check(text, language or conf.get('latex_grammar_language') or 'auto',
-                             conf.get('latex_grammar_server') or grammar.DEFAULT_SERVER,
+        from .. import privacy
+        server = conf.get('latex_grammar_server') or ''
+        if not server and grammar.local_server():       # 0.33: a LanguageTool running here is used first
+            server = grammar.local_server()
+        if not server:
+            main = dict(getattr(self.engine, 'conf', {}) or {}) if not isinstance(self.engine, str) else {}
+            if not privacy.setting(main, 'privacy_public_grammar'):
+                raise ValueError('checking would send this text to api.languagetool.org. Allow it in Settings › '
+                                 'Privacy & offline AI, or run your own LanguageTool server (LaTeX settings).')
+            server = grammar.DEFAULT_SERVER
+        if not privacy.is_local_url(server):
+            from urllib.parse import urlsplit
+            privacy.record('Spelling and grammar', urlsplit(server).hostname or server, 'check a LaTeX text', len(text))
+        return grammar.check(text, language or conf.get('latex_grammar_language') or 'auto', server,
                              mother=conf.get('latex_grammar_mother') or '')
 
     def latex_complete(self, path: str, kind: str, texts: list | None = None) -> dict:

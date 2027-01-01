@@ -34,7 +34,8 @@ def test_registry_texts_follow_the_rules():
 
 def test_calendar_todo_email_are_separate_pages():
     keys = [p['key'] for p in settings_layout.PAGES]
-    assert keys == ['general', 'accounts', 'agents', 'routing', 'permissions', 'mode', 'research', 'commands',
+    # 0.33: + Privacy & offline AI (asked for: privacy settings, and the offline model)
+    assert keys == ['general', 'accounts', 'agents', 'routing', 'permissions', 'privacy', 'mode', 'research', 'commands',
                     'code', 'skills', 'calendar', 'todo', 'email', 'voice', 'newspaper', 'personalization', 'devices',
                     'github', 'updates', 'about']   # 0.9: Purrview; 0.10: Personalisation, Devices; 0.12: Research sources,
     #                                       Commands (asked for); 0.13: Code (asked for); 0.27: GitHub (asked for)
